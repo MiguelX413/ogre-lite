@@ -172,26 +172,34 @@ pub fn parse_escapes(s: &str) -> Result<Cow<'_, str>, ParseEscapesError> {
     if !s.contains('\\') {
         return Ok(Cow::Borrowed(s));
     }
-    let mut parsed = String::with_capacity(s.len());
-    let mut chars = s.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            parsed.push(c);
-            continue;
-        }
-        let escaped = chars.next().ok_or(ParseEscapesError('\\'))?;
-        parsed.push(match escaped {
-            '\\' => '\\',
-            '\n' => continue,
-            'n' => '\n',
-            't' => '\t',
-            '0' => '\0',
-            '"' => '"',
-            '\'' => '\'',
-            other => return Err(ParseEscapesError(other)),
-        });
+    let mut escaped = false;
+    let parsed = s
+        .chars()
+        .filter_map(|c| match (c, escaped) {
+            ('\\', false) => {
+                escaped = true;
+                None
+            }
+            (c, true) => {
+                escaped = false;
+                match c {
+                    '\\' => Some(Ok('\\')),
+                    '\n' => None,
+                    'n' => Some(Ok('\n')),
+                    't' => Some(Ok('\t')),
+                    '0' => Some(Ok('\0')),
+                    '"' => Some(Ok('"')),
+                    '\'' => Some(Ok('\'')),
+                    other => Some(Err(ParseEscapesError(other))),
+                }
+            }
+            (c, false) => Some(Ok(c)),
+        })
+        .collect::<Result<Cow<'_, str>, _>>()?;
+    if escaped {
+        return Err(ParseEscapesError('\\'));
     }
-    Ok(Cow::Owned(parsed))
+    Ok(parsed)
 }
 
 impl<'a> SplitTokens<'a> {
