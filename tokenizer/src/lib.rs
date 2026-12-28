@@ -1,33 +1,3 @@
-#![warn(
-    clippy::pedantic,
-    clippy::decimal_literal_representation,
-    clippy::format_push_string,
-    clippy::print_stderr,
-    clippy::print_stdout,
-    clippy::str_to_string,
-    clippy::string_add,
-    clippy::string_lit_chars_any,
-    clippy::string_to_string,
-    clippy::suspicious_xor_used_as_pow,
-    clippy::tests_outside_test_module,
-    clippy::todo,
-    clippy::try_err,
-    clippy::undocumented_unsafe_blocks,
-    clippy::todo,
-    clippy::unimplemented,
-    clippy::unnecessary_self_imports,
-    clippy::unneeded_field_pattern,
-    clippy::unseparated_literal_suffix,
-    clippy::unreadable_literal,
-    clippy::if_then_some_else_none,
-    clippy::impl_trait_in_params,
-    clippy::default_numeric_fallback,
-    clippy::self_named_module_files,
-    clippy::suboptimal_flops,
-    clippy::style,
-    unused_must_use
-)]
-
 pub use crate::types::{
     Comment, Delimiter, Keyword, LineColumn, Literal, Punct, Span, Token, TokenType,
 };
@@ -47,7 +17,7 @@ pub enum ParseTokenError<'a> {
     InvalidEscape(char),
 }
 
-impl<'a> Display for ParseTokenError<'a> {
+impl Display for ParseTokenError<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidChar(c, _) => write!(f, "Invalid char: {c}"),
@@ -64,7 +34,7 @@ impl<'a> Display for ParseTokenError<'a> {
     }
 }
 
-impl<'a> std::error::Error for ParseTokenError<'a> {}
+impl std::error::Error for ParseTokenError<'_> {}
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct SplitTokens<'a> {
@@ -189,7 +159,7 @@ macro_rules! find_unescaped {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct ParseEscapesError(char);
 
-impl<'a> From<ParseEscapesError> for ParseTokenError<'a> {
+impl From<ParseEscapesError> for ParseTokenError<'_> {
     fn from(parse_escapes_error: ParseEscapesError) -> Self {
         Self::InvalidEscape(parse_escapes_error.0)
     }
@@ -198,7 +168,7 @@ impl<'a> From<ParseEscapesError> for ParseTokenError<'a> {
 /// This function is meant to be used on the content between the terminators of string and character literals.
 /// # Errors
 /// Returns `Err` if there is an invalid escape in `s`.
-pub fn parse_escapes(s: &str) -> Result<Cow<str>, ParseEscapesError> {
+pub fn parse_escapes(s: &str) -> Result<Cow<'_, str>, ParseEscapesError> {
     if !s.contains('\\') {
         return Ok(Cow::Borrowed(s));
     }
@@ -249,12 +219,12 @@ impl<'a> Iterator for SplitTokens<'a> {
                     let mut char_indices = self.remainder.char_indices();
                     let _ = char_indices.next(); // Skip 1
                     let (i, lit) = match (
-                        char_indices.find(|&(_, c)| !(c.is_ascii_digit() | (c == '_'))),
+                        char_indices.find(|&(_, c)| !(c.is_ascii_digit() || (c == '_'))),
                         char_indices.next(),
                     ) {
                         (Some((_, '.')), Some((_, '0'..='9'))) => (
                             char_indices
-                                .find(|&(_, c)| !(c.is_ascii_digit() | (c == '_')))
+                                .find(|&(_, c)| !(c.is_ascii_digit() || (c == '_')))
                                 .map_or(self.remainder.len(), |(i, _)| i),
                             Literal::NonInt,
                         ),
@@ -377,10 +347,10 @@ impl<'a> Iterator for SplitTokens<'a> {
                     ))
                 }
                 // Proper Ident
-                (c, _) if c.is_alphabetic() & c.is_uppercase() => {
+                (c, _) if c.is_alphabetic() && c.is_uppercase() => {
                     let (token, remainder) = self.remainder.split_at(
                         self.remainder
-                            .find(|c: char| !(c.is_alphanumeric() | (c == '_')))
+                            .find(|c: char| !(c.is_alphanumeric() || (c == '_')))
                             .unwrap_or(self.remainder.len()),
                     );
                     if let Some(i) = token.find('_') {
@@ -392,10 +362,10 @@ impl<'a> Iterator for SplitTokens<'a> {
                     ))
                 }
                 // Ident
-                (c, _) if c.is_alphabetic() | (c == '_') => {
+                (c, _) if c.is_alphabetic() || (c == '_') => {
                     let (token, remainder) = self.remainder.split_at(
                         self.remainder
-                            .find(|c: char| !(c.is_alphanumeric() | (c == '_')))
+                            .find(|c: char| !(c.is_alphanumeric() || (c == '_')))
                             .unwrap_or(self.remainder.len()),
                     );
                     if let Some(i) = token.find(char::is_uppercase) {
@@ -447,9 +417,9 @@ impl<'a> Iterator for SplitTokens<'a> {
     }
 }
 
-impl<'a> FusedIterator for SplitTokens<'a> {}
+impl FusedIterator for SplitTokens<'_> {}
 
 #[must_use]
-pub fn split_tokens(string: &str) -> SplitTokens {
+pub fn split_tokens(string: &str) -> SplitTokens<'_> {
     SplitTokens::new(string, string, LineColumn::new(0, 0))
 }
