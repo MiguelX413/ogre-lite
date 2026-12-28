@@ -601,3 +601,112 @@ fn every_lexeme_borrows_the_original_source() {
         assert_eq!(token.lexeme.as_ptr(), slice.as_ptr());
     }
 }
+
+#[test]
+fn decimal_exponents_preserve_their_raw_lexemes() {
+    for source in [
+        "1e6",
+        "1E+6",
+        "1.5E-3",
+        "1_000.2_5e1_0",
+        "0e0",
+        "1e000",
+        "1e99999999999999999999999999999999999999999999999999",
+    ] {
+        let result = tokens(source);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].token_type, float(), "{source}");
+        assert_eq!(result[0].lexeme, source);
+        assert_eq!(result[0].lexeme.as_ptr(), source.as_ptr());
+    }
+}
+
+#[test]
+fn exponent_signs_belong_to_literals_but_leading_signs_do_not() {
+    let result = tokens("-1e-3+2E+4");
+    assert_eq!(
+        result.iter().map(|t| t.lexeme).collect::<Vec<_>>(),
+        ["-", "1e-3", "+", "2E+4"]
+    );
+    assert_eq!(result[0].token_type, TokenType::Punct(Punct::Minus));
+    assert_eq!(result[1].token_type, float());
+    assert_eq!(
+        result[1].span,
+        Span::new((0, 1).into(), (0, 5).into(), 1, 5)
+    );
+    assert_eq!(result[2].token_type, TokenType::Punct(Punct::Plus));
+    assert_eq!(result[3].token_type, float());
+    assert_eq!(
+        result[3].span,
+        Span::new((0, 6).into(), (0, 10).into(), 6, 10)
+    );
+}
+
+#[test]
+fn exponent_issues_are_independent_and_use_source_byte_offsets() {
+    for (source, empty_exponent, invalid_digit, invalid_underscore) in [
+        ("1e", Some(2), None, None),
+        ("1e+", Some(3), None, None),
+        ("1e-", Some(3), None, None),
+        ("1efoo", Some(5), Some(2), None),
+        ("1e2foo", None, Some(3), None),
+        ("1efoo2", None, Some(2), None),
+        ("1_e3", None, None, Some(1)),
+        ("1e_3", None, None, Some(2)),
+        ("1e+_3", None, None, Some(3)),
+        ("1e3_", None, None, Some(3)),
+        ("1e3__0", None, None, Some(3)),
+        ("1_e+__foo", Some(9), Some(6), Some(1)),
+    ] {
+        let result = tokens(source);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].lexeme, source);
+        assert_eq!(
+            result[0].token_type,
+            TokenType::Literal(Literal::Float {
+                base: Base::Decimal,
+                issues: NumericIssues {
+                    empty_exponent,
+                    invalid_digit,
+                    invalid_underscore,
+                    ..NumericIssues::default()
+                },
+            }),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn exponent_recovery_preserves_following_operators_and_delimiters() {
+    for (source, expected) in [
+        ("1e++2", vec!["1e+", "+", "2"]),
+        ("1e--2", vec!["1e-", "-", "2"]),
+        ("1e+-2", vec!["1e+", "-", "2"]),
+        ("1e+;next", vec!["1e+", ";", "next"]),
+        ("1e2.3", vec!["1e2", ".", "3"]),
+        ("1.e3", vec!["1", ".", "e3"]),
+        ("1e3é", vec!["1e3", "é"]),
+        ("0x1e+2", vec!["0x1e", "+", "2"]),
+        ("0b1e-2", vec!["0b1e", "-", "2"]),
+    ] {
+        let result = tokens(source);
+        assert_eq!(
+            result.iter().map(|t| t.lexeme).collect::<Vec<_>>(),
+            expected,
+            "{source}"
+        );
+    }
+    let result = tokens("1e++2");
+    assert_eq!(
+        result[0].token_type,
+        TokenType::Literal(Literal::Float {
+            base: Base::Decimal,
+            issues: NumericIssues {
+                empty_exponent: Some(3),
+                ..NumericIssues::default()
+            },
+        })
+    );
+    assert_eq!(tokens("0x1e+2")[0].token_type, int(Base::Hexadecimal));
+}

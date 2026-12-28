@@ -244,15 +244,43 @@ impl<'a> Iterator for SplitTokens<'a> {
                         .find(|c: char| !(c.is_ascii_digit() || c == '_'))
                         .unwrap_or(self.remainder.len() - end);
                 }
+                let mantissa_end = end;
+                let mut exponent_start = None;
+                if self.remainder[end..].starts_with(['e', 'E']) {
+                    end += 1;
+                    if self.remainder[end..].starts_with(['+', '-']) {
+                        end += 1;
+                    }
+                    exponent_start = Some(end);
+                }
                 end += self.remainder[end..]
                     .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
                     .unwrap_or(self.remainder.len() - end);
-                let literal = if let Some(start) = fraction_start {
+                let literal = if fraction_start.is_some() || exponent_start.is_some() {
                     let mut issues = digit_issues(&self.remainder[..integer_end], Base::Decimal, 0);
-                    let fraction = digit_issues(&self.remainder[start..end], Base::Decimal, start);
-                    issues.invalid_digit = issues.invalid_digit.or(fraction.invalid_digit);
-                    issues.invalid_underscore =
-                        issues.invalid_underscore.or(fraction.invalid_underscore);
+                    if let Some(start) = fraction_start {
+                        let fraction_end = if exponent_start.is_some() {
+                            mantissa_end
+                        } else {
+                            end
+                        };
+                        let fraction = digit_issues(
+                            &self.remainder[start..fraction_end],
+                            Base::Decimal,
+                            start,
+                        );
+                        issues.invalid_digit = issues.invalid_digit.or(fraction.invalid_digit);
+                        issues.invalid_underscore =
+                            issues.invalid_underscore.or(fraction.invalid_underscore);
+                    }
+                    if let Some(start) = exponent_start {
+                        let exponent =
+                            digit_issues(&self.remainder[start..end], Base::Decimal, start);
+                        issues.empty_exponent = exponent.empty_digits;
+                        issues.invalid_digit = issues.invalid_digit.or(exponent.invalid_digit);
+                        issues.invalid_underscore =
+                            issues.invalid_underscore.or(exponent.invalid_underscore);
+                    }
                     Literal::Float {
                         base: Base::Decimal,
                         issues,
