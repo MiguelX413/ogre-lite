@@ -165,7 +165,8 @@ impl From<ParseEscapesError> for ParseTokenError<'_> {
     }
 }
 
-/// This function is meant to be used on the content between the terminators of string and character literals.
+/// Decodes escapes in the content between string or character literal delimiters.
+/// Tokenization preserves the raw source and does not call this function.
 /// # Errors
 /// Returns `Err` if there is an invalid escape in `s`.
 pub fn parse_escapes(s: &str) -> Result<Cow<'_, str>, ParseEscapesError> {
@@ -218,23 +219,25 @@ impl<'a> SplitTokens<'a> {
         let mut chars = self.remainder.chars();
         Some(
             match (chars.next()?, chars.next().map(|c| (c, chars.next()))) {
-                // Decimal Integer Literals
-                sp!('0'..='9') | sp!('+' | '-', '0'..='9') => {
+                // Decimal literals
+                sp!('0'..='9') => {
                     let mut char_indices = self.remainder.char_indices();
-                    let _ = char_indices.next(); // Skip 1
-                    let (i, lit) = match (
-                        char_indices.find(|&(_, c)| !(c.is_ascii_digit() || (c == '_'))),
-                        char_indices.next(),
-                    ) {
-                        (Some((_, '.')), Some((_, '0'..='9'))) => (
-                            char_indices
-                                .find(|&(_, c)| !(c.is_ascii_digit() || (c == '_')))
-                                .map_or(self.remainder.len(), |(i, _)| i),
-                            Literal::NonInt,
-                        ),
-                        (Some((i, _)), _) => (i, Literal::DecInt),
-                        (None, _) => (self.remainder.len(), Literal::DecInt),
-                    };
+                    let (i, lit) =
+                        match char_indices.find(|&(_, c)| !(c.is_ascii_digit() || c == '_')) {
+                            Some((i, '.'))
+                                if self.remainder[i + 1..]
+                                    .starts_with(|c: char| c.is_ascii_digit()) =>
+                            {
+                                (
+                                    char_indices
+                                        .find(|&(_, c)| !(c.is_ascii_digit() || c == '_'))
+                                        .map_or(self.remainder.len(), |(i, _)| i),
+                                    Literal::NonInt,
+                                )
+                            }
+                            Some((i, _)) => (i, Literal::DecInt),
+                            None => (self.remainder.len(), Literal::DecInt),
+                        };
                     let (token, remainder) = self.remainder.split_at(i);
                     Ok((
                         Token::new_auto_span(TokenType::Literal(lit), token, self.line_column),
@@ -445,6 +448,8 @@ impl<'a> Iterator for SplitTokens<'a> {
 
 impl FusedIterator for SplitTokens<'_> {}
 
+/// Splits source into borrowed tokens, preserving literal text and source spans.
+/// Leading numeric signs are separate operators; quoted literals include their delimiters.
 #[must_use]
 pub fn split_tokens(string: &str) -> SplitTokens<'_> {
     SplitTokens::new(string, string, LineColumn::new(0, 0))
@@ -493,10 +498,23 @@ mod tests {
 
     #[test]
     fn unterminated_literals_error_once() {
-        for input in ["\"unfinished", "'unfinished"] {
+        for (input, error) in [
+            ("\"unfinished", ParseTokenError::UnterminatedStrLit),
+            ("'unfinished", ParseTokenError::UnterminatedChrLit),
+            (r#""escaped\""#, ParseTokenError::UnterminatedStrLit),
+            (r"'escaped\'", ParseTokenError::UnterminatedChrLit),
+            ("\"trailing\\", ParseTokenError::UnterminatedStrLit),
+            ("'trailing\\", ParseTokenError::UnterminatedChrLit),
+        ] {
             let mut tokens = split_tokens(input);
-            assert!(tokens.next().unwrap().is_err());
+            assert_eq!(tokens.next(), Some(Err(error)));
+            assert_eq!(
+                tokens.line_column(),
+                LineColumn::new(0, input.chars().count())
+            );
+            assert_eq!(tokens.remainder(), "");
             assert_eq!(tokens.size_hint(), (0, Some(0)));
+            assert_eq!(tokens.next(), None);
             assert_eq!(tokens.next(), None);
         }
     }
@@ -508,5 +526,213 @@ mod tests {
         assert_eq!(parse_escapes("a\\\nb").unwrap(), "ab");
         assert_eq!(parse_escapes("trailing\\"), Err(ParseEscapesError('\\')));
         assert_eq!(parse_escapes(r"\x"), Err(ParseEscapesError('x')));
+    }
+
+    #[test]
+    fn signs_are_separate_from_numbers() {
+        let int = TokenType::Literal(Literal::DecInt);
+        let non_int = TokenType::Literal(Literal::NonInt);
+        let plus = TokenType::Punct(Punct::Plus);
+        let minus = TokenType::Punct(Punct::Minus);
+        for (input, expected) in [
+            ("-42", vec![(minus, "-"), (int, "42")]),
+            ("+0_01.20", vec![(plus, "+"), (non_int, "0_01.20")]),
+            (
+                "a-1+2",
+                vec![
+                    (TokenType::Ident, "a"),
+                    (minus, "-"),
+                    (int, "1"),
+                    (plus, "+"),
+                    (int, "2"),
+                ],
+            ),
+            (
+                "1+-2",
+                vec![(int, "1"), (plus, "+"), (minus, "-"), (int, "2")],
+            ),
+            (
+                "--3 ++4",
+                vec![
+                    (TokenType::Punct(Punct::MinusMinus), "--"),
+                    (int, "3"),
+                    (TokenType::Punct(Punct::PlusPlus), "++"),
+                    (int, "4"),
+                ],
+            ),
+        ] {
+            let tokens = split_tokens(input).collect::<Result<Vec<_>, _>>().unwrap();
+            assert_eq!(
+                tokens
+                    .iter()
+                    .map(|t| (t.token_type, t.lexeme))
+                    .collect::<Vec<_>>(),
+                expected,
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn numbers_keep_their_source_lexemes() {
+        for (input, literal) in [
+            ("0", Literal::DecInt),
+            ("000_123", Literal::DecInt),
+            (
+                "99999999999999999999999999999999999999999999999999",
+                Literal::DecInt,
+            ),
+            ("1__2_", Literal::DecInt),
+            ("001_2.030_0", Literal::NonInt),
+            (
+                "9.99999999999999999999999999999999999999999999999999",
+                Literal::NonInt,
+            ),
+        ] {
+            let mut tokens = split_tokens(input);
+            let token = tokens.next().unwrap().unwrap();
+            assert_eq!(token.token_type, TokenType::Literal(literal));
+            assert_eq!(token.lexeme, input);
+            assert_eq!(token.lexeme.as_ptr(), input.as_ptr());
+            assert_eq!(
+                token.span,
+                Span::new((0, 0).into(), (0, input.len()).into())
+            );
+            assert_eq!(tokens.next(), None);
+        }
+    }
+
+    #[test]
+    fn decimal_points_leave_punctuation_and_identifiers_intact() {
+        let int = TokenType::Literal(Literal::DecInt);
+        let dot = TokenType::Punct(Punct::Dot);
+        for (input, expected) in [
+            (
+                "123.count_ones",
+                vec![(int, "123"), (dot, "."), (TokenType::Ident, "count_ones")],
+            ),
+            ("1.", vec![(int, "1"), (dot, ".")]),
+            (".5", vec![(dot, "."), (int, "5")]),
+            ("1..2", vec![(int, "1"), (dot, "."), (dot, "."), (int, "2")]),
+            (
+                "1._2",
+                vec![(int, "1"), (dot, "."), (TokenType::Ident, "_2")],
+            ),
+            ("12é", vec![(int, "12"), (TokenType::Ident, "é")]),
+            (
+                "1.25.3",
+                vec![
+                    (TokenType::Literal(Literal::NonInt), "1.25"),
+                    (dot, "."),
+                    (int, "3"),
+                ],
+            ),
+        ] {
+            let tokens = split_tokens(input).collect::<Result<Vec<_>, _>>().unwrap();
+            assert_eq!(
+                tokens
+                    .iter()
+                    .map(|t| (t.token_type, t.lexeme))
+                    .collect::<Vec<_>>(),
+                expected,
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn signed_expressions_have_separate_source_spans() {
+        let input = "-12 +3.0\n-004";
+        let tokens = split_tokens(input).collect::<Result<Vec<_>, _>>().unwrap();
+        let expected = [
+            ("-", (0, 0), (0, 1), 0),
+            ("12", (0, 1), (0, 3), 1),
+            ("+", (0, 4), (0, 5), 4),
+            ("3.0", (0, 5), (0, 8), 5),
+            ("-", (1, 0), (1, 1), 9),
+            ("004", (1, 1), (1, 4), 10),
+        ];
+        assert_eq!(tokens.len(), expected.len());
+        for (token, (lexeme, start, end, offset)) in tokens.iter().zip(expected) {
+            assert_eq!(token.lexeme, lexeme);
+            assert_eq!(token.span, Span::new(start.into(), end.into()));
+            assert_eq!(token.lexeme.as_ptr(), input[offset..].as_ptr());
+        }
+    }
+
+    #[test]
+    fn quoted_literals_remain_raw_even_with_invalid_escapes() {
+        let input = r#""a\n\"b\\c\q" '\n' '\'' '\\' '\q' '' 'ab' "é""#;
+        let expected = [
+            r#""a\n\"b\\c\q""#,
+            r"'\n'",
+            r"'\''",
+            r"'\\'",
+            r"'\q'",
+            "''",
+            "'ab'",
+            "\"é\"",
+        ];
+        let tokens = split_tokens(input).collect::<Result<Vec<_>, _>>().unwrap();
+        assert_eq!(tokens.len(), expected.len());
+        let mut offset = 0;
+        for (token, lexeme) in tokens.iter().zip(expected) {
+            let literal = if lexeme.starts_with('"') {
+                Literal::String
+            } else {
+                Literal::Character
+            };
+            assert_eq!(token.token_type, TokenType::Literal(literal));
+            assert_eq!(token.lexeme, lexeme);
+            offset += input[offset..].find(lexeme).unwrap();
+            assert_eq!(token.lexeme.as_ptr(), input[offset..].as_ptr());
+            offset += lexeme.len();
+        }
+    }
+
+    #[test]
+    fn escaped_delimiters_and_backslashes_preserve_boundaries() {
+        for (input, lexeme) in [
+            (r#""a\\" tail"#, r#""a\\""#),
+            (r#""a\"b" tail"#, r#""a\"b""#),
+            (r"'\\' tail", r"'\\'"),
+            (r"'\'' tail", r"'\''"),
+        ] {
+            let tokens = split_tokens(input).collect::<Result<Vec<_>, _>>().unwrap();
+            assert_eq!(tokens.len(), 2);
+            assert_eq!(tokens[0].lexeme, lexeme);
+            assert_eq!(tokens[1].lexeme, "tail");
+        }
+    }
+
+    #[test]
+    fn multiline_literals_count_source_characters() {
+        let input = "\"é\\\nβ\" '\\\n字' end";
+        let tokens = split_tokens(input).collect::<Result<Vec<_>, _>>().unwrap();
+        assert_eq!(tokens.len(), 3);
+        assert_eq!(tokens[0].lexeme, "\"é\\\nβ\"");
+        assert_eq!(tokens[0].span, Span::new((0, 0).into(), (1, 2).into()));
+        assert_eq!(tokens[1].lexeme, "'\\\n字'");
+        assert_eq!(tokens[1].span, Span::new((1, 3).into(), (2, 2).into()));
+        assert_eq!(tokens[2].span, Span::new((2, 3).into(), (2, 6).into()));
+    }
+
+    #[test]
+    fn errors_recover_before_operators_and_raw_literals() {
+        let mut tokens = split_tokens("😀-12\n+\"\\q\"");
+        assert_eq!(
+            tokens.next(),
+            Some(Err(ParseTokenError::InvalidChar('😀', "😀")))
+        );
+        assert_eq!(tokens.remainder(), "-12\n+\"\\q\"");
+        let tokens = tokens.collect::<Result<Vec<_>, _>>().unwrap();
+        assert_eq!(
+            tokens.iter().map(|t| t.lexeme).collect::<Vec<_>>(),
+            ["-", "12", "+", "\"\\q\""]
+        );
+        assert_eq!(tokens[0].span, Span::new((0, 1).into(), (0, 2).into()));
+        assert_eq!(tokens[1].span, Span::new((0, 2).into(), (0, 4).into()));
+        assert_eq!(tokens[2].span, Span::new((1, 0).into(), (1, 1).into()));
+        assert_eq!(tokens[3].span, Span::new((1, 1).into(), (1, 5).into()));
     }
 }
