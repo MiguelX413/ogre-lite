@@ -15,6 +15,10 @@ pub enum ParseTokenError<'a> {
     UnterminatedStrLit,
     UnterminatedChrLit,
     InvalidEscape(char),
+    /// Raw literal, radix, and byte offset of the invalid digit.
+    InvalidRadixDigit(&'a str, u32, usize),
+    /// Raw literal and radix when the prefix is followed by no digits.
+    MissingRadixDigits(&'a str, u32),
 }
 
 impl Display for ParseTokenError<'_> {
@@ -30,6 +34,12 @@ impl Display for ParseTokenError<'_> {
             Self::UnterminatedStrLit => write!(f, "No string terminator found!"),
             Self::UnterminatedChrLit => write!(f, "No char terminator found!"),
             Self::InvalidEscape(c) => write!(f, "Invalid escape \\{c}"),
+            Self::InvalidRadixDigit(token, radix, i) => {
+                write!(f, "Invalid base-{radix} digit in {token:?} at pos {i}")
+            }
+            Self::MissingRadixDigits(token, radix) => {
+                write!(f, "Missing base-{radix} digits in {token:?}")
+            }
         }
     }
 }
@@ -219,6 +229,29 @@ impl<'a> SplitTokens<'a> {
         let mut chars = self.remainder.chars();
         Some(
             match (chars.next()?, chars.next().map(|c| (c, chars.next()))) {
+                // Radix-prefixed integer literals
+                sp!('0', prefix @ ('x' | 'b' | 'o')) => {
+                    let (radix, lit) = match prefix {
+                        'x' => (16, Literal::HexInt),
+                        'b' => (2, Literal::BinInt),
+                        _ => (8, Literal::OctInt),
+                    };
+                    let end = self.remainder[2..]
+                        .find(|c: char| c == '不' || !(c.is_alphanumeric() || c == '_'))
+                        .map_or(self.remainder.len(), |i| i + 2);
+                    let (token, remainder) = self.remainder.split_at(end);
+                    let digits = &token[2..];
+                    if let Some(i) = digits.find(|c: char| c != '_' && !c.is_digit(radix)) {
+                        return Some(Err(ParseTokenError::InvalidRadixDigit(token, radix, i + 2)));
+                    }
+                    if digits.chars().all(|c| c == '_') {
+                        return Some(Err(ParseTokenError::MissingRadixDigits(token, radix)));
+                    }
+                    Ok((
+                        Token::new_auto_span(TokenType::Literal(lit), token, self.line_column),
+                        remainder,
+                    ))
+                }
                 // Decimal literals
                 sp!('0'..='9') => {
                     let mut char_indices = self.remainder.char_indices();
@@ -429,7 +462,9 @@ impl<'a> Iterator for SplitTokens<'a> {
             let len = match error {
                 ParseTokenError::InvalidChar(c, _) => c.len_utf8(),
                 ParseTokenError::CapsInImproperIdent(token, _)
-                | ParseTokenError::UnderscoreInProper(token, _) => token.len(),
+                | ParseTokenError::UnderscoreInProper(token, _)
+                | ParseTokenError::InvalidRadixDigit(token, _, _)
+                | ParseTokenError::MissingRadixDigits(token, _) => token.len(),
                 _ => self.remainder.len(),
             };
             let (invalid, remainder) = self.remainder.split_at(len);
@@ -450,6 +485,7 @@ impl FusedIterator for SplitTokens<'_> {}
 
 /// Splits source into borrowed tokens, preserving literal text and source spans.
 /// Leading numeric signs are separate operators; quoted literals include their delimiters.
+/// Integer prefixes `0x`, `0b`, and `0o` select hexadecimal, binary, and octal digits.
 #[must_use]
 pub fn split_tokens(string: &str) -> SplitTokens<'_> {
     SplitTokens::new(string, string, LineColumn::new(0, 0))
@@ -734,5 +770,225 @@ mod tests {
         assert_eq!(tokens[1].span, Span::new((0, 2).into(), (0, 4).into()));
         assert_eq!(tokens[2].span, Span::new((1, 0).into(), (1, 1).into()));
         assert_eq!(tokens[3].span, Span::new((1, 1).into(), (1, 5).into()));
+    }
+
+    #[test]
+    fn radix_literals_keep_raw_lexemes() {
+        for (input, literal) in [
+            ("0x0", Literal::HexInt),
+            ("0xDEad_beEF", Literal::HexInt),
+            ("0x_fF__", Literal::HexInt),
+            (
+                "0xffffffffffffffffffffffffffffffffffffffffffffffff",
+                Literal::HexInt,
+            ),
+            ("0b0", Literal::BinInt),
+            ("0b0010_1101", Literal::BinInt),
+            ("0b_1__", Literal::BinInt),
+            ("0o0", Literal::OctInt),
+            ("0o007_654_321", Literal::OctInt),
+            ("0o_7__", Literal::OctInt),
+        ] {
+            let mut tokens = split_tokens(input);
+            let token = tokens.next().unwrap().unwrap();
+            assert_eq!(token.token_type, TokenType::Literal(literal));
+            assert_eq!(token.lexeme, input);
+            assert_eq!(token.lexeme.as_ptr(), input.as_ptr());
+            assert_eq!(
+                token.span,
+                Span::new((0, 0).into(), (0, input.len()).into())
+            );
+            assert_eq!(tokens.next(), None);
+        }
+    }
+
+    #[test]
+    fn radix_literals_reject_invalid_digits() {
+        for (input, radix, offset) in [
+            ("0b2", 2, 2),
+            ("0b102foo", 2, 4),
+            ("0b10_2", 2, 5),
+            ("0b١", 2, 2),
+            ("0o8", 8, 2),
+            ("0o79", 8, 3),
+            ("0o7A", 8, 3),
+            ("0xG", 16, 2),
+            ("0x1g", 16, 3),
+            ("0x_é", 16, 3),
+            ("0x0x1", 16, 3),
+        ] {
+            let mut tokens = split_tokens(input);
+            assert_eq!(
+                tokens.next(),
+                Some(Err(ParseTokenError::InvalidRadixDigit(
+                    input, radix, offset
+                )))
+            );
+            assert_eq!(tokens.remainder(), "");
+            assert_eq!(
+                tokens.line_column(),
+                LineColumn::new(0, input.chars().count())
+            );
+            assert_eq!(tokens.next(), None);
+            assert_eq!(tokens.next(), None);
+        }
+    }
+
+    #[test]
+    fn radix_literals_require_a_digit() {
+        for (input, radix) in [
+            ("0x", 16),
+            ("0x___", 16),
+            ("0b", 2),
+            ("0b___", 2),
+            ("0o", 8),
+            ("0o___", 8),
+        ] {
+            let mut tokens = split_tokens(input);
+            assert_eq!(
+                tokens.next(),
+                Some(Err(ParseTokenError::MissingRadixDigits(input, radix)))
+            );
+            assert_eq!(tokens.line_column(), LineColumn::new(0, input.len()));
+            assert_eq!(tokens.remainder(), "");
+            assert_eq!(tokens.next(), None);
+        }
+    }
+
+    #[test]
+    fn radix_literals_leave_operators_and_delimiters_intact() {
+        let hex = TokenType::Literal(Literal::HexInt);
+        let bin = TokenType::Literal(Literal::BinInt);
+        let oct = TokenType::Literal(Literal::OctInt);
+        for (input, expected) in [
+            (
+                "0xFF.foo",
+                vec![
+                    (hex, "0xFF"),
+                    (TokenType::Punct(Punct::Dot), "."),
+                    (TokenType::Ident, "foo"),
+                ],
+            ),
+            (
+                "0b1.0",
+                vec![
+                    (bin, "0b1"),
+                    (TokenType::Punct(Punct::Dot), "."),
+                    (TokenType::Literal(Literal::DecInt), "0"),
+                ],
+            ),
+            (
+                "0o7+0x1",
+                vec![
+                    (oct, "0o7"),
+                    (TokenType::Punct(Punct::Plus), "+"),
+                    (hex, "0x1"),
+                ],
+            ),
+            (
+                "(0xA)[0b1]",
+                vec![
+                    (TokenType::Delimiter(Delimiter::ParLeft), "("),
+                    (hex, "0xA"),
+                    (TokenType::Delimiter(Delimiter::ParRight), ")"),
+                    (TokenType::Delimiter(Delimiter::SquareLeft), "["),
+                    (bin, "0b1"),
+                    (TokenType::Delimiter(Delimiter::SquareRight), "]"),
+                ],
+            ),
+            (
+                "0b1不0o7",
+                vec![
+                    (bin, "0b1"),
+                    (TokenType::Punct(Punct::Not), "不"),
+                    (oct, "0o7"),
+                ],
+            ),
+            (
+                "0xF// hi",
+                vec![
+                    (hex, "0xF"),
+                    (TokenType::Comment(Comment::Comment), "// hi"),
+                ],
+            ),
+        ] {
+            let tokens = split_tokens(input).collect::<Result<Vec<_>, _>>().unwrap();
+            assert_eq!(
+                tokens
+                    .iter()
+                    .map(|t| (t.token_type, t.lexeme))
+                    .collect::<Vec<_>>(),
+                expected,
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn radix_literal_signs_and_spans_are_separate() {
+        let input = "-0xFF+0b10\n0o7-3";
+        let tokens = split_tokens(input).collect::<Result<Vec<_>, _>>().unwrap();
+        let expected = [
+            (TokenType::Punct(Punct::Minus), "-", (0, 0), (0, 1)),
+            (TokenType::Literal(Literal::HexInt), "0xFF", (0, 1), (0, 5)),
+            (TokenType::Punct(Punct::Plus), "+", (0, 5), (0, 6)),
+            (TokenType::Literal(Literal::BinInt), "0b10", (0, 6), (0, 10)),
+            (TokenType::Literal(Literal::OctInt), "0o7", (1, 0), (1, 3)),
+            (TokenType::Punct(Punct::Minus), "-", (1, 3), (1, 4)),
+            (TokenType::Literal(Literal::DecInt), "3", (1, 4), (1, 5)),
+        ];
+        assert_eq!(tokens.len(), expected.len());
+        for (token, (kind, lexeme, start, end)) in tokens.iter().zip(expected) {
+            assert_eq!(token.token_type, kind);
+            assert_eq!(token.lexeme, lexeme);
+            assert_eq!(token.span, Span::new(start.into(), end.into()));
+        }
+    }
+
+    #[test]
+    fn radix_errors_recover_at_the_end_of_the_literal() {
+        let mut tokens = split_tokens("-0b102+0x2A\n0o_ -5");
+        assert_eq!(tokens.next().unwrap().unwrap().lexeme, "-");
+        assert_eq!(
+            tokens.next(),
+            Some(Err(ParseTokenError::InvalidRadixDigit("0b102", 2, 4)))
+        );
+        assert_eq!(tokens.remainder(), "+0x2A\n0o_ -5");
+        assert_eq!(tokens.line_column(), LineColumn::new(0, 6));
+        let plus = tokens.next().unwrap().unwrap();
+        assert_eq!(plus.token_type, TokenType::Punct(Punct::Plus));
+        assert_eq!(plus.span, Span::new((0, 6).into(), (0, 7).into()));
+        let hex = tokens.next().unwrap().unwrap();
+        assert_eq!(hex.lexeme, "0x2A");
+        assert_eq!(hex.span, Span::new((0, 7).into(), (0, 11).into()));
+        assert_eq!(
+            tokens.next(),
+            Some(Err(ParseTokenError::MissingRadixDigits("0o_", 8)))
+        );
+        assert_eq!(tokens.line_column(), LineColumn::new(1, 3));
+        let minus = tokens.next().unwrap().unwrap();
+        assert_eq!(minus.token_type, TokenType::Punct(Punct::Minus));
+        assert_eq!(minus.span, Span::new((1, 4).into(), (1, 5).into()));
+        assert_eq!(tokens.next().unwrap().unwrap().lexeme, "5");
+        assert_eq!(tokens.next(), None);
+    }
+
+    #[test]
+    fn empty_radix_prefix_does_not_consume_punctuation() {
+        let mut tokens = split_tokens("0x.5;0b+1;0o)");
+        for (prefix, radix, suffix) in [
+            ("0x", 16, vec![".", "5", ";"]),
+            ("0b", 2, vec!["+", "1", ";"]),
+            ("0o", 8, vec![")"]),
+        ] {
+            assert_eq!(
+                tokens.next(),
+                Some(Err(ParseTokenError::MissingRadixDigits(prefix, radix)))
+            );
+            for lexeme in suffix {
+                assert_eq!(tokens.next().unwrap().unwrap().lexeme, lexeme);
+            }
+        }
+        assert_eq!(tokens.next(), None);
     }
 }
