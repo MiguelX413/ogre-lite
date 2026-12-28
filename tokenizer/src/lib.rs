@@ -97,52 +97,41 @@ macro_rules! sp {
 }
 macro_rules! st {
     ($char:expr, $token_type:expr, $self:expr) => {{
-        let char: char = $char;
-        let len: usize = char.len_utf8();
-        let token_type: crate::types::TokenType = $token_type;
-        let (token, remainder): (&str, &str) = $self.remainder.split_at(len);
+        let (token, remainder) = $self.remainder.split_at(($char).len_utf8());
         Ok((
-            Token::new(
-                token_type,
+            Token::new_auto_span(
+                $token_type,
                 token,
-                Span::new(
-                    $self.line_column,
-                    LineColumn::new($self.line_column.line, $self.line_column.column + 1),
-                ),
+                $self.line_column,
+                $self.original.len() - $self.remainder.len(),
             ),
             remainder,
         ))
     }};
     ($char1:expr, $char2:expr, $token_type:expr, $self:expr) => {{
-        let (char1, char2): (char, char) = ($char1, $char2);
-        let len: usize = char1.len_utf8() + char2.len_utf8();
-        let token_type: crate::types::TokenType = $token_type;
-        let (token, remainder): (&str, &str) = $self.remainder.split_at(len);
+        let (token, remainder) = $self
+            .remainder
+            .split_at(($char1).len_utf8() + ($char2).len_utf8());
         Ok((
-            Token::new(
-                token_type,
+            Token::new_auto_span(
+                $token_type,
                 token,
-                Span::new(
-                    $self.line_column,
-                    LineColumn::new($self.line_column.line, $self.line_column.column + 2),
-                ),
+                $self.line_column,
+                $self.original.len() - $self.remainder.len(),
             ),
             remainder,
         ))
     }};
     ($char1:expr, $char2:expr, $char3:expr, $token_type:expr, $self:expr) => {{
-        let (char1, char2, char3): (char, char, char) = ($char1, $char2, $char3);
-        let len: usize = char1.len_utf8() + char2.len_utf8() + char3.len_utf8();
-        let token_type: crate::types::TokenType = $token_type;
-        let (token, remainder): (&str, &str) = $self.remainder.split_at(len);
+        let (token, remainder) = $self
+            .remainder
+            .split_at(($char1).len_utf8() + ($char2).len_utf8() + ($char3).len_utf8());
         Ok((
-            Token::new(
-                token_type,
+            Token::new_auto_span(
+                $token_type,
                 token,
-                Span::new(
-                    $self.line_column,
-                    LineColumn::new($self.line_column.line, $self.line_column.column + 3),
-                ),
+                $self.line_column,
+                $self.original.len() - $self.remainder.len(),
             ),
             remainder,
         ))
@@ -221,15 +210,10 @@ pub fn parse_escapes(s: &str) -> Result<Cow<'_, str>, ParseEscapesError> {
 impl<'a> SplitTokens<'a> {
     #[allow(clippy::too_many_lines)]
     fn next_token(&mut self) -> Option<Result<Token<'a>, ParseTokenError<'a>>> {
-        self.remainder = self.remainder.trim_start_matches(|c: char| {
-            if c == '\n' {
-                self.line_column.column = 0;
-                self.line_column.line += 1;
-            } else {
-                self.line_column.column += usize::from(c.is_whitespace());
-            }
-            c.is_whitespace()
-        });
+        let remainder = self.remainder.trim_start_matches(char::is_whitespace);
+        let skipped = self.remainder.len() - remainder.len();
+        self.line_column.advance(&self.remainder[..skipped]);
+        self.remainder = remainder;
 
         let mut chars = self.remainder.chars();
         Some(
@@ -265,7 +249,12 @@ impl<'a> SplitTokens<'a> {
                         )));
                     }
                     Ok((
-                        Token::new_auto_span(TokenType::Literal(lit), token, self.line_column),
+                        Token::new_auto_span(
+                            TokenType::Literal(lit),
+                            token,
+                            self.line_column,
+                            self.original.len() - self.remainder.len(),
+                        ),
                         remainder,
                     ))
                 }
@@ -300,33 +289,44 @@ impl<'a> SplitTokens<'a> {
                         return Some(Err(ParseTokenError::InvalidNumericUnderscore(token, i)));
                     }
                     Ok((
-                        Token::new_auto_span(TokenType::Literal(lit), token, self.line_column),
+                        Token::new_auto_span(
+                            TokenType::Literal(lit),
+                            token,
+                            self.line_column,
+                            self.original.len() - self.remainder.len(),
+                        ),
                         remainder,
                     ))
                 }
                 // Comments
                 sp!('/', '/', '/') => {
-                    let (token, remainder) = self
-                        .remainder
-                        .split_at(self.remainder.find('\n').unwrap_or(self.remainder.len()));
+                    let (token, remainder) = self.remainder.split_at(
+                        self.remainder
+                            .find(['\r', '\n'])
+                            .unwrap_or(self.remainder.len()),
+                    );
                     Ok((
                         Token::new_auto_span(
                             TokenType::Comment(Comment::DocComment),
                             token,
                             self.line_column,
+                            self.original.len() - self.remainder.len(),
                         ),
                         remainder,
                     ))
                 }
                 sp!('/', '/') => {
-                    let (token, remainder) = self
-                        .remainder
-                        .split_at(self.remainder.find('\n').unwrap_or(self.remainder.len()));
+                    let (token, remainder) = self.remainder.split_at(
+                        self.remainder
+                            .find(['\r', '\n'])
+                            .unwrap_or(self.remainder.len()),
+                    );
                     Ok((
                         Token::new_auto_span(
                             TokenType::Comment(Comment::Comment),
                             token,
                             self.line_column,
+                            self.original.len() - self.remainder.len(),
                         ),
                         remainder,
                     ))
@@ -395,6 +395,7 @@ impl<'a> SplitTokens<'a> {
                             TokenType::Literal(Literal::String),
                             &self.remainder[..=index],
                             self.line_column,
+                            self.original.len() - self.remainder.len(),
                         ),
                         &self.remainder[index + 1..],
                     ))
@@ -409,6 +410,7 @@ impl<'a> SplitTokens<'a> {
                             TokenType::Literal(Literal::Character),
                             &self.remainder[..=index],
                             self.line_column,
+                            self.original.len() - self.remainder.len(),
                         ),
                         &self.remainder[index + 1..],
                     ))
@@ -424,7 +426,12 @@ impl<'a> SplitTokens<'a> {
                         return Some(Err(ParseTokenError::UnderscoreInProper(token, i)));
                     }
                     Ok((
-                        Token::new_auto_span(TokenType::ProperIdent, token, self.line_column),
+                        Token::new_auto_span(
+                            TokenType::ProperIdent,
+                            token,
+                            self.line_column,
+                            self.original.len() - self.remainder.len(),
+                        ),
                         remainder,
                     ))
                 }
@@ -463,6 +470,7 @@ impl<'a> SplitTokens<'a> {
                             },
                             token,
                             self.line_column,
+                            self.original.len() - self.remainder.len(),
                         ),
                         remainder,
                     ))
@@ -496,9 +504,14 @@ impl<'a> Iterator for SplitTokens<'a> {
                 _ => self.remainder.len(),
             };
             let (invalid, remainder) = self.remainder.split_at(len);
-            self.line_column = Token::new_auto_span(TokenType::Ident, invalid, self.line_column)
-                .span
-                .end;
+            self.line_column = Token::new_auto_span(
+                TokenType::Ident,
+                invalid,
+                self.line_column,
+                self.original.len() - self.remainder.len(),
+            )
+            .span
+            .end;
             self.remainder = remainder;
         }
         Some(result)
@@ -529,8 +542,14 @@ mod tests {
         let tokens = split_tokens("  α \n  beta \n")
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
-        assert_eq!(tokens[0].span, Span::new((0, 2).into(), (0, 3).into()));
-        assert_eq!(tokens[1].span, Span::new((1, 2).into(), (1, 6).into()));
+        assert_eq!(
+            tokens[0].span,
+            Span::new((0, 2).into(), (0, 3).into(), 2, 4)
+        );
+        assert_eq!(
+            tokens[1].span,
+            Span::new((1, 2).into(), (1, 6).into(), 8, 12)
+        );
         let comment = split_tokens("// text  \n  ").next().unwrap().unwrap();
         assert_eq!(comment.lexeme, "// text  ");
         assert_eq!(
@@ -661,7 +680,7 @@ mod tests {
             assert_eq!(token.lexeme.as_ptr(), input.as_ptr());
             assert_eq!(
                 token.span,
-                Span::new((0, 0).into(), (0, input.len()).into())
+                Span::new((0, 0).into(), (0, input.len()).into(), 0, input.len())
             );
             assert_eq!(tokens.next(), None);
         }
@@ -720,7 +739,10 @@ mod tests {
         assert_eq!(tokens.len(), expected.len());
         for (token, (lexeme, start, end, offset)) in tokens.iter().zip(expected) {
             assert_eq!(token.lexeme, lexeme);
-            assert_eq!(token.span, Span::new(start.into(), end.into()));
+            assert_eq!(
+                token.span,
+                Span::new(start.into(), end.into(), offset, offset + lexeme.len())
+            );
             assert_eq!(token.lexeme.as_ptr(), input[offset..].as_ptr());
         }
     }
@@ -776,10 +798,19 @@ mod tests {
         let tokens = split_tokens(input).collect::<Result<Vec<_>, _>>().unwrap();
         assert_eq!(tokens.len(), 3);
         assert_eq!(tokens[0].lexeme, "\"é\\\nβ\"");
-        assert_eq!(tokens[0].span, Span::new((0, 0).into(), (1, 2).into()));
+        assert_eq!(
+            tokens[0].span,
+            Span::new((0, 0).into(), (1, 2).into(), 0, 8)
+        );
         assert_eq!(tokens[1].lexeme, "'\\\n字'");
-        assert_eq!(tokens[1].span, Span::new((1, 3).into(), (2, 2).into()));
-        assert_eq!(tokens[2].span, Span::new((2, 3).into(), (2, 6).into()));
+        assert_eq!(
+            tokens[1].span,
+            Span::new((1, 3).into(), (2, 2).into(), 9, 16)
+        );
+        assert_eq!(
+            tokens[2].span,
+            Span::new((2, 3).into(), (2, 6).into(), 17, 20)
+        );
     }
 
     #[test]
@@ -795,10 +826,22 @@ mod tests {
             tokens.iter().map(|t| t.lexeme).collect::<Vec<_>>(),
             ["-", "12", "+", "\"\\q\""]
         );
-        assert_eq!(tokens[0].span, Span::new((0, 1).into(), (0, 2).into()));
-        assert_eq!(tokens[1].span, Span::new((0, 2).into(), (0, 4).into()));
-        assert_eq!(tokens[2].span, Span::new((1, 0).into(), (1, 1).into()));
-        assert_eq!(tokens[3].span, Span::new((1, 1).into(), (1, 5).into()));
+        assert_eq!(
+            tokens[0].span,
+            Span::new((0, 1).into(), (0, 2).into(), 4, 5)
+        );
+        assert_eq!(
+            tokens[1].span,
+            Span::new((0, 2).into(), (0, 4).into(), 5, 7)
+        );
+        assert_eq!(
+            tokens[2].span,
+            Span::new((1, 0).into(), (1, 1).into(), 8, 9)
+        );
+        assert_eq!(
+            tokens[3].span,
+            Span::new((1, 1).into(), (1, 5).into(), 9, 13)
+        );
     }
 
     #[test]
@@ -828,7 +871,7 @@ mod tests {
             assert_eq!(token.lexeme.as_ptr(), input.as_ptr());
             assert_eq!(
                 token.span,
-                Span::new((0, 0).into(), (0, input.len()).into())
+                Span::new((0, 0).into(), (0, input.len()).into(), 0, input.len())
             );
             assert_eq!(tokens.next(), None);
         }
@@ -979,7 +1022,15 @@ mod tests {
         for (token, (kind, lexeme, start, end)) in tokens.iter().zip(expected) {
             assert_eq!(token.token_type, kind);
             assert_eq!(token.lexeme, lexeme);
-            assert_eq!(token.span, Span::new(start.into(), end.into()));
+            assert_eq!(
+                token.span,
+                Span::new(
+                    start.into(),
+                    end.into(),
+                    if start.0 == 0 { start.1 } else { 11 + start.1 },
+                    if end.0 == 0 { end.1 } else { 11 + end.1 }
+                )
+            );
         }
     }
 
@@ -995,10 +1046,10 @@ mod tests {
         assert_eq!(tokens.line_column(), LineColumn::new(0, 6));
         let plus = tokens.next().unwrap().unwrap();
         assert_eq!(plus.token_type, TokenType::Punct(Punct::Plus));
-        assert_eq!(plus.span, Span::new((0, 6).into(), (0, 7).into()));
+        assert_eq!(plus.span, Span::new((0, 6).into(), (0, 7).into(), 6, 7));
         let hex = tokens.next().unwrap().unwrap();
         assert_eq!(hex.lexeme, "0x2A");
-        assert_eq!(hex.span, Span::new((0, 7).into(), (0, 11).into()));
+        assert_eq!(hex.span, Span::new((0, 7).into(), (0, 11).into(), 7, 11));
         assert_eq!(
             tokens.next(),
             Some(Err(ParseTokenError::MissingRadixDigits("0o_", 8)))
@@ -1006,7 +1057,7 @@ mod tests {
         assert_eq!(tokens.line_column(), LineColumn::new(1, 3));
         let minus = tokens.next().unwrap().unwrap();
         assert_eq!(minus.token_type, TokenType::Punct(Punct::Minus));
-        assert_eq!(minus.span, Span::new((1, 4).into(), (1, 5).into()));
+        assert_eq!(minus.span, Span::new((1, 4).into(), (1, 5).into(), 16, 17));
         assert_eq!(tokens.next().unwrap().unwrap().lexeme, "5");
         assert_eq!(tokens.next(), None);
     }
@@ -1097,7 +1148,7 @@ mod tests {
         let token = tokens.next().unwrap().unwrap();
         assert_eq!(token.token_type, TokenType::Literal(Literal::BinInt));
         assert_eq!(token.lexeme, "0B10");
-        assert_eq!(token.span, Span::new((1, 0).into(), (1, 4).into()));
+        assert_eq!(token.span, Span::new((1, 0).into(), (1, 4).into(), 12, 16));
         assert_eq!(tokens.next(), None);
     }
 
@@ -1132,6 +1183,53 @@ mod tests {
             assert_eq!(number.token_type, TokenType::Literal(Literal::DecInt));
             assert_eq!(number.lexeme, "2");
             assert_eq!(tokens.next(), None);
+        }
+    }
+
+    #[test]
+    fn spans_track_byte_ranges_and_all_line_endings() {
+        let input = " \tα\r\nbeta\rgamma\n+0";
+        let tokens = split_tokens(input).collect::<Result<Vec<_>, _>>().unwrap();
+        let expected = [
+            ("α", (0, 2), (0, 3), 2, 4),
+            ("beta", (1, 0), (1, 4), 6, 10),
+            ("gamma", (2, 0), (2, 5), 11, 16),
+            ("+", (3, 0), (3, 1), 17, 18),
+            ("0", (3, 1), (3, 2), 18, 19),
+        ];
+        assert_eq!(tokens.len(), expected.len());
+        for (token, (lexeme, start, end, byte_start, byte_end)) in tokens.iter().zip(expected) {
+            assert_eq!(token.lexeme, lexeme);
+            assert_eq!(
+                token.span,
+                Span::new(start.into(), end.into(), byte_start, byte_end)
+            );
+            assert_eq!(token.lexeme.as_ptr(), input[byte_start..byte_end].as_ptr());
+        }
+    }
+
+    #[test]
+    fn multiline_spans_count_crlf_once() {
+        let input = "\"é\r\nβ\ré\n字\"";
+        let token = split_tokens(input).next().unwrap().unwrap();
+        assert_eq!(token.span, Span::new((0, 0).into(), (3, 2).into(), 0, 15));
+        assert_eq!(token.lexeme, input);
+    }
+
+    #[test]
+    fn line_comments_stop_before_each_line_ending() {
+        for ending in ["\n", "\r\n", "\r"] {
+            let source = format!("// text  {ending}next");
+            let tokens = split_tokens(&source)
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            assert_eq!(tokens[0].lexeme, "// text  ");
+            assert_eq!(tokens[0].span.byte_end, 9);
+            assert_eq!(tokens[1].lexeme, "next");
+            assert_eq!(
+                tokens[1].span,
+                Span::new((1, 0).into(), (1, 4).into(), 9 + ending.len(), source.len())
+            );
         }
     }
 }

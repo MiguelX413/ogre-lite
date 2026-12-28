@@ -2,24 +2,19 @@
 pub struct Span {
     pub start: LineColumn,
     pub end: LineColumn,
+    pub byte_start: usize,
+    pub byte_end: usize,
 }
 
 impl Span {
     #[must_use]
-    pub fn new(start: LineColumn, end: LineColumn) -> Self {
-        Self { start, end }
-    }
-}
-
-impl From<(LineColumn, LineColumn)> for Span {
-    fn from((start, end): (LineColumn, LineColumn)) -> Self {
-        Self { start, end }
-    }
-}
-
-impl From<Span> for (LineColumn, LineColumn) {
-    fn from(span: Span) -> Self {
-        (span.start, span.end)
+    pub fn new(start: LineColumn, end: LineColumn, byte_start: usize, byte_end: usize) -> Self {
+        Self {
+            start,
+            end,
+            byte_start,
+            byte_end,
+        }
     }
 }
 
@@ -33,6 +28,24 @@ impl LineColumn {
     #[must_use]
     pub fn new(line: usize, column: usize) -> Self {
         Self { line, column }
+    }
+
+    pub(crate) fn advance(&mut self, text: &str) {
+        let mut previous_cr = false;
+        for c in text.chars() {
+            match c {
+                '\r' => {
+                    self.line += 1;
+                    self.column = 0;
+                }
+                '\n' => {
+                    self.line += usize::from(!previous_cr);
+                    self.column = 0;
+                }
+                _ => self.column += 1,
+            }
+            previous_cr = c == '\r';
+        }
     }
 }
 
@@ -70,21 +83,14 @@ impl<'a> Token<'a> {
         token_type: TokenType,
         lexeme: &'a str,
         mut line_column: LineColumn,
+        byte_start: usize,
     ) -> Self {
+        let start = line_column;
+        line_column.advance(lexeme);
         Self {
             token_type,
             lexeme,
-            span: Span::new(line_column, {
-                lexeme.chars().for_each(|c| {
-                    if c == '\n' {
-                        line_column.column = 0;
-                        line_column.line += 1;
-                    } else {
-                        line_column.column += 1;
-                    }
-                });
-                line_column
-            }),
+            span: Span::new(start, line_column, byte_start, byte_start + lexeme.len()),
         }
     }
 }
