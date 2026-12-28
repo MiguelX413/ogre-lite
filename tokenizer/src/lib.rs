@@ -1,3 +1,19 @@
+//! Zero-copy lexical analysis with source spans and token-specific validity offsets.
+//!
+//! ```
+//! use tokenizer::{split_tokens, Base, Literal, TokenType};
+//!
+//! let tokens: Vec<_> = split_tokens("-1e-3 0B102foo").collect();
+//! assert_eq!(tokens[0].token_type, TokenType::Punct(tokenizer::Punct::Minus));
+//! assert!(matches!(tokens[1].token_type,
+//!     TokenType::Literal(Literal::Float { base: Base::Decimal, .. })));
+//! let TokenType::Literal(Literal::Int { issues, .. }) = tokens[2].token_type else {
+//!     panic!("expected an integer-form literal");
+//! };
+//! assert_eq!(issues.invalid_digit, Some(4));
+//! assert_eq!(tokens[3].token_type, TokenType::Eof);
+//! ```
+
 pub use crate::types::{
     Base, Comment, Delimiter, Keyword, LineColumn, Literal, NumericIssues, Punct, Span, Token,
     TokenType,

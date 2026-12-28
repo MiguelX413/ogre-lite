@@ -1,31 +1,24 @@
-# Ogre Compiler
+# Ogre
 
-## Introduction
+Ogre is an experimental programming language implementation. The workspace
+currently contains a zero-copy tokenizer and a demo that prints its token stream.
+Parsing, type checking, and code generation are not implemented yet.
 
-Welcome to the Ogre Compiler project! Ogre is an innovative programming language that
-seamlessly integrates systems programming with advanced academic and theoretical computer science concepts. This
-language is designed to offer a unique blend of features like dependent types, function currying, and functional
-programming, catering to both practical and theoretical applications in computer science.
+The [lexical specification](docs/lexical-spec.md) defines identifiers, literals,
+comments, source positions, validity metadata, and recovery behavior.
 
-## Current Status
+Run the examples:
 
-As of now, the project is in its early stages, focusing on the foundational aspects of the language compiler. The
-tokenizer, a crucial component for parsing the language, has been implemented. Future developments will include the
-construction of the Abstract Syntax Tree (AST) and the LLVM front-end.
+```sh
+cargo run --locked --package demo
+```
 
-### Completed Features
+Run the same checks as CI:
 
-- **Tokenizer**: The tokenizer is responsible for breaking down the source code into tokens, which are the basic
-  building blocks for further
-  parsing. [View Tokenizer Code](https://github.com/MiguelX413/ogre/blob/master/tokenizer/src/lib.rs)
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo test --locked --workspace --all-features
+```
 
-### Upcoming Features
-
-- **Abstract Syntax Tree (AST)**: The AST will represent the hierarchical syntactic structure of the source code, which
-  is essential for the subsequent stages of compilation.
-- **LLVM Front-End**: Integration with LLVM will enable the compiler to generate efficient machine code, leveraging
-  LLVM's powerful optimization and code generation capabilities.
-
-## License
-
-This project is licensed under [AGPL-3.0-only License](https://github.com/MiguelX413/ogre/blob/master/LICENSE).
+Licensed under [AGPL-3.0-only](LICENSE).

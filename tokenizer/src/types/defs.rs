@@ -2,7 +2,9 @@
 pub struct Span {
     pub start: LineColumn,
     pub end: LineColumn,
+    /// Inclusive UTF-8 byte offset into the original source.
     pub byte_start: usize,
+    /// Exclusive UTF-8 byte offset into the original source.
     pub byte_end: usize,
 }
 
@@ -152,9 +154,13 @@ impl Base {
 /// Missing digits are reported at the end of their digit body.
 #[derive(Copy, Clone, Default, Debug, Eq, Hash, PartialEq)]
 pub struct NumericIssues {
+    /// End of the integer digit body when it contains no valid digit.
     pub empty_digits: Option<usize>,
+    /// End of an exponent body that contains no valid decimal digit.
     pub empty_exponent: Option<usize>,
+    /// First invalid digit or attached ASCII identifier character.
     pub invalid_digit: Option<usize>,
+    /// First underscore that does not separate two valid digits.
     pub invalid_underscore: Option<usize>,
 }
 
