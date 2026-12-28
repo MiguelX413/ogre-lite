@@ -19,6 +19,8 @@ pub enum ParseTokenError<'a> {
     InvalidRadixDigit(&'a str, u32, usize),
     /// Raw literal and radix when the prefix is followed by no digits.
     MissingRadixDigits(&'a str, u32),
+    /// Raw literal and byte offset of a misplaced underscore.
+    InvalidNumericUnderscore(&'a str, usize),
 }
 
 impl Display for ParseTokenError<'_> {
@@ -39,6 +41,9 @@ impl Display for ParseTokenError<'_> {
             }
             Self::MissingRadixDigits(token, radix) => {
                 write!(f, "Missing base-{radix} digits in {token:?}")
+            }
+            Self::InvalidNumericUnderscore(token, i) => {
+                write!(f, "Misplaced underscore in {token:?} at pos {i}")
             }
         }
     }
@@ -230,10 +235,10 @@ impl<'a> SplitTokens<'a> {
         Some(
             match (chars.next()?, chars.next().map(|c| (c, chars.next()))) {
                 // Radix-prefixed integer literals
-                sp!('0', prefix @ ('x' | 'b' | 'o')) => {
+                sp!('0', prefix @ ('x' | 'X' | 'b' | 'B' | 'o' | 'O')) => {
                     let (radix, lit) = match prefix {
-                        'x' => (16, Literal::HexInt),
-                        'b' => (2, Literal::BinInt),
+                        'x' | 'X' => (16, Literal::HexInt),
+                        'b' | 'B' => (2, Literal::BinInt),
                         _ => (8, Literal::OctInt),
                     };
                     let end = self.remainder[2..]
@@ -247,6 +252,18 @@ impl<'a> SplitTokens<'a> {
                     if digits.chars().all(|c| c == '_') {
                         return Some(Err(ParseTokenError::MissingRadixDigits(token, radix)));
                     }
+                    if digits.starts_with('_') {
+                        return Some(Err(ParseTokenError::InvalidNumericUnderscore(token, 2)));
+                    }
+                    if let Some(i) = digits.find("__") {
+                        return Some(Err(ParseTokenError::InvalidNumericUnderscore(token, i + 2)));
+                    }
+                    if digits.ends_with('_') {
+                        return Some(Err(ParseTokenError::InvalidNumericUnderscore(
+                            token,
+                            token.len() - 1,
+                        )));
+                    }
                     Ok((
                         Token::new_auto_span(TokenType::Literal(lit), token, self.line_column),
                         remainder,
@@ -259,6 +276,7 @@ impl<'a> SplitTokens<'a> {
                         match char_indices.find(|&(_, c)| !(c.is_ascii_digit() || c == '_')) {
                             Some((i, '.'))
                                 if self.remainder[i + 1..]
+                                    .trim_start_matches('_')
                                     .starts_with(|c: char| c.is_ascii_digit()) =>
                             {
                                 (
@@ -272,6 +290,15 @@ impl<'a> SplitTokens<'a> {
                             None => (self.remainder.len(), Literal::DecInt),
                         };
                     let (token, remainder) = self.remainder.split_at(i);
+                    if let Some((i, _)) = token.char_indices().find(|&(i, c)| {
+                        c == '_'
+                            && (i + 1 == token.len()
+                                || token[..i].ends_with('.')
+                                || token[i + 1..].starts_with('.')
+                                || token[i + 1..].starts_with('_'))
+                    }) {
+                        return Some(Err(ParseTokenError::InvalidNumericUnderscore(token, i)));
+                    }
                     Ok((
                         Token::new_auto_span(TokenType::Literal(lit), token, self.line_column),
                         remainder,
@@ -464,7 +491,8 @@ impl<'a> Iterator for SplitTokens<'a> {
                 ParseTokenError::CapsInImproperIdent(token, _)
                 | ParseTokenError::UnderscoreInProper(token, _)
                 | ParseTokenError::InvalidRadixDigit(token, _, _)
-                | ParseTokenError::MissingRadixDigits(token, _) => token.len(),
+                | ParseTokenError::MissingRadixDigits(token, _)
+                | ParseTokenError::InvalidNumericUnderscore(token, _) => token.len(),
                 _ => self.remainder.len(),
             };
             let (invalid, remainder) = self.remainder.split_at(len);
@@ -485,7 +513,8 @@ impl FusedIterator for SplitTokens<'_> {}
 
 /// Splits source into borrowed tokens, preserving literal text and source spans.
 /// Leading numeric signs are separate operators; quoted literals include their delimiters.
-/// Integer prefixes `0x`, `0b`, and `0o` select hexadecimal, binary, and octal digits.
+/// Integer prefixes `0x`, `0b`, and `0o` are case-insensitive.
+/// A single underscore may separate digits; it cannot border a prefix or decimal point.
 #[must_use]
 pub fn split_tokens(string: &str) -> SplitTokens<'_> {
     SplitTokens::new(string, string, LineColumn::new(0, 0))
@@ -618,7 +647,7 @@ mod tests {
                 "99999999999999999999999999999999999999999999999999",
                 Literal::DecInt,
             ),
-            ("1__2_", Literal::DecInt),
+            ("1_2", Literal::DecInt),
             ("001_2.030_0", Literal::NonInt),
             (
                 "9.99999999999999999999999999999999999999999999999999",
@@ -651,8 +680,8 @@ mod tests {
             (".5", vec![(dot, "."), (int, "5")]),
             ("1..2", vec![(int, "1"), (dot, "."), (dot, "."), (int, "2")]),
             (
-                "1._2",
-                vec![(int, "1"), (dot, "."), (TokenType::Ident, "_2")],
+                "1._field",
+                vec![(int, "1"), (dot, "."), (TokenType::Ident, "_field")],
             ),
             ("12é", vec![(int, "12"), (TokenType::Ident, "é")]),
             (
@@ -776,18 +805,21 @@ mod tests {
     fn radix_literals_keep_raw_lexemes() {
         for (input, literal) in [
             ("0x0", Literal::HexInt),
+            ("0XDEad_beEF", Literal::HexInt),
             ("0xDEad_beEF", Literal::HexInt),
-            ("0x_fF__", Literal::HexInt),
+            ("0xF_f", Literal::HexInt),
             (
                 "0xffffffffffffffffffffffffffffffffffffffffffffffff",
                 Literal::HexInt,
             ),
             ("0b0", Literal::BinInt),
+            ("0B10_01", Literal::BinInt),
             ("0b0010_1101", Literal::BinInt),
-            ("0b_1__", Literal::BinInt),
+            ("0b1_0", Literal::BinInt),
             ("0o0", Literal::OctInt),
+            ("0O007_654", Literal::OctInt),
             ("0o007_654_321", Literal::OctInt),
-            ("0o_7__", Literal::OctInt),
+            ("0o7_0", Literal::OctInt),
         ] {
             let mut tokens = split_tokens(input);
             let token = tokens.next().unwrap().unwrap();
@@ -807,6 +839,9 @@ mod tests {
         for (input, radix, offset) in [
             ("0b2", 2, 2),
             ("0b102foo", 2, 4),
+            ("0B102foo", 2, 4),
+            ("0O89", 8, 2),
+            ("0Xg", 16, 2),
             ("0b10_2", 2, 5),
             ("0b١", 2, 2),
             ("0o8", 8, 2),
@@ -838,6 +873,9 @@ mod tests {
     fn radix_literals_require_a_digit() {
         for (input, radix) in [
             ("0x", 16),
+            ("0X", 16),
+            ("0B", 2),
+            ("0O", 8),
             ("0x___", 16),
             ("0b", 2),
             ("0b___", 2),
@@ -990,5 +1028,110 @@ mod tests {
             }
         }
         assert_eq!(tokens.next(), None);
+    }
+
+    #[test]
+    fn numeric_underscores_cannot_border_prefixes_points_or_ends() {
+        for (input, offset) in [
+            ("1_", 1),
+            ("1__", 1),
+            ("1_.2", 1),
+            ("1._2", 2),
+            ("1.__2", 2),
+            ("1.2_", 3),
+            ("1_2.3__", 5),
+            ("0x_FF", 2),
+            ("0XFF_", 4),
+            ("0b_10", 2),
+            ("0B10_", 4),
+            ("0o_70", 2),
+            ("0O70_", 4),
+        ] {
+            let mut tokens = split_tokens(input);
+            assert_eq!(
+                tokens.next(),
+                Some(Err(ParseTokenError::InvalidNumericUnderscore(
+                    input, offset
+                ))),
+                "{input:?}"
+            );
+            assert_eq!(tokens.remainder(), "");
+            assert_eq!(tokens.line_column(), LineColumn::new(0, input.len()));
+            assert_eq!(tokens.next(), None);
+        }
+    }
+
+    #[test]
+    fn single_internal_underscores_are_preserved() {
+        for (input, literal) in [
+            ("1_000", Literal::DecInt),
+            ("1_000.25_0", Literal::NonInt),
+            ("0XF_f", Literal::HexInt),
+            ("0B1_0", Literal::BinInt),
+            ("0O7_0", Literal::OctInt),
+        ] {
+            let mut tokens = split_tokens(input);
+            let token = tokens.next().unwrap().unwrap();
+            assert_eq!(token.token_type, TokenType::Literal(literal));
+            assert_eq!(token.lexeme, input);
+            assert_eq!(token.lexeme.as_ptr(), input.as_ptr());
+            assert_eq!(tokens.next(), None);
+        }
+    }
+
+    #[test]
+    fn numeric_underscore_errors_preserve_following_tokens_and_spans() {
+        let mut tokens = split_tokens("-1._2+0XFF_\n0B10");
+        assert_eq!(tokens.next().unwrap().unwrap().lexeme, "-");
+        assert_eq!(
+            tokens.next(),
+            Some(Err(ParseTokenError::InvalidNumericUnderscore("1._2", 2)))
+        );
+        assert_eq!(tokens.line_column(), LineColumn::new(0, 5));
+        assert_eq!(tokens.next().unwrap().unwrap().lexeme, "+");
+        assert_eq!(
+            tokens.next(),
+            Some(Err(ParseTokenError::InvalidNumericUnderscore("0XFF_", 4)))
+        );
+        assert_eq!(tokens.line_column(), LineColumn::new(0, 11));
+        let token = tokens.next().unwrap().unwrap();
+        assert_eq!(token.token_type, TokenType::Literal(Literal::BinInt));
+        assert_eq!(token.lexeme, "0B10");
+        assert_eq!(token.span, Span::new((1, 0).into(), (1, 4).into()));
+        assert_eq!(tokens.next(), None);
+    }
+
+    #[test]
+    fn consecutive_numeric_underscores_are_errors_and_allow_recovery() {
+        for (input, offset) in [
+            ("1__000", 1),
+            ("1___000", 1),
+            ("1__000.25", 1),
+            ("1.25__0", 4),
+            ("0xF__f", 3),
+            ("0XF___f", 3),
+            ("0b1__0", 3),
+            ("0B1___0", 3),
+            ("0o7__0", 3),
+            ("0O7___0", 3),
+        ] {
+            let source = format!("{input}+2");
+            let mut tokens = split_tokens(&source);
+            assert_eq!(
+                tokens.next(),
+                Some(Err(ParseTokenError::InvalidNumericUnderscore(
+                    input, offset
+                ))),
+                "{input:?}"
+            );
+            assert_eq!(tokens.remainder(), "+2");
+            assert_eq!(tokens.line_column(), LineColumn::new(0, input.len()));
+            let plus = tokens.next().unwrap().unwrap();
+            assert_eq!(plus.token_type, TokenType::Punct(Punct::Plus));
+            let number = tokens.next().unwrap().unwrap();
+            assert_eq!(number.token_type, TokenType::Literal(Literal::DecInt));
+            assert_eq!(number.lexeme, "2");
+            assert_eq!(tokens.next(), None);
+        }
     }
 }
