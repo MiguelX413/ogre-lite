@@ -34,11 +34,11 @@ pub struct SplitTokens<'a> {
 
 impl<'a> SplitTokens<'a> {
     #[must_use]
-    pub(crate) fn new(remainder: &'a str, original: &'a str, line_column: LineColumn) -> Self {
+    fn new(source: &'a str) -> Self {
         Self {
-            remainder,
-            original,
-            line_column,
+            remainder: source,
+            original: source,
+            line_column: LineColumn::new(0, 0),
             eof_emitted: false,
         }
     }
@@ -71,13 +71,13 @@ macro_rules! sp {
     };
 }
 macro_rules! st {
-    ($char:expr, $token_type:expr, $self:expr) => {
+    ($char:expr, $token_type:expr) => {
         ($token_type, ($char).len_utf8())
     };
-    ($char1:expr, $char2:expr, $token_type:expr, $self:expr) => {
+    ($char1:expr, $char2:expr, $token_type:expr) => {
         ($token_type, ($char1).len_utf8() + ($char2).len_utf8())
     };
-    ($char1:expr, $char2:expr, $char3:expr, $token_type:expr, $self:expr) => {
+    ($char1:expr, $char2:expr, $char3:expr, $token_type:expr) => {
         (
             $token_type,
             ($char1).len_utf8() + ($char2).len_utf8() + ($char3).len_utf8(),
@@ -352,59 +352,59 @@ impl<'a> Iterator for SplitTokens<'a> {
                     .unwrap_or(self.remainder.len()),
             ),
             // Puncts
-            sp!('不') => st!('不', TokenType::Punct(Punct::Not), self),
-            sp!('≥') => st!('≥', TokenType::Punct(Punct::Ge), self),
-            sp!('≤') => st!('≤', TokenType::Punct(Punct::Le), self),
-            sp!('≔') => st!('≔', TokenType::Punct(Punct::Assign), self),
-            sp!('∨') => st!('∨', TokenType::Punct(Punct::Or), self),
-            sp!('∧') => st!('∧', TokenType::Punct(Punct::And), self),
-            sp!('∃') => st!('∃', TokenType::Punct(Punct::Exists), self),
-            sp!('∀') => st!('∀', TokenType::Punct(Punct::ForAll), self),
-            sp!('¬') => st!('¬', TokenType::Punct(Punct::Not), self),
-            sp!('~') => st!('~', TokenType::Punct(Punct::Tilde), self),
-            sp!('|') => st!('|', TokenType::Punct(Punct::Or), self),
-            sp!('^') => st!('^', TokenType::Punct(Punct::Caret), self),
-            sp!('@') => st!('@', TokenType::Punct(Punct::At), self),
-            sp!('>', '>') => st!('>', '>', TokenType::Punct(Punct::Shr), self),
-            sp!('>', '=') => st!('>', '=', TokenType::Punct(Punct::Ge), self),
-            sp!('>') => st!('>', TokenType::Punct(Punct::Gt), self),
-            sp!('=', '>') => st!('=', '>', TokenType::Punct(Punct::FatArrow), self),
-            sp!('=', '=') => st!('=', '=', TokenType::Punct(Punct::EqEq), self),
-            sp!('=') => st!('=', TokenType::Punct(Punct::Eq), self),
-            sp!('<', '=') => st!('<', '=', TokenType::Punct(Punct::Le), self),
-            sp!('<', '<', '|') => st!('<', '<', '|', TokenType::Punct(Punct::ShlPipe), self),
-            sp!('<', '<') => st!('<', '<', TokenType::Punct(Punct::Shl), self),
-            sp!('<') => st!('<', TokenType::Punct(Punct::Lt), self),
-            sp!(';') => st!(';', TokenType::Punct(Punct::Semi), self),
-            sp!(':', '=') => st!(':', '=', TokenType::Punct(Punct::Assign), self),
-            sp!(':', ':') => st!(':', ':', TokenType::Punct(Punct::ColonColon), self),
-            sp!(':') => st!(':', TokenType::Punct(Punct::Colon), self),
-            sp!('/') => st!('/', TokenType::Punct(Punct::Slash), self),
-            sp!('.') => st!('.', TokenType::Punct(Punct::Dot), self),
-            sp!('-', '|') => st!('-', '|', TokenType::Punct(Punct::MinusPipe), self),
-            sp!('-', '>') => st!('-', '>', TokenType::Punct(Punct::RArrow), self),
-            sp!('-', '-') => st!('-', '-', TokenType::Punct(Punct::MinusMinus), self),
-            sp!('-', '%') => st!('-', '%', TokenType::Punct(Punct::MinusPercent), self),
-            sp!('-') => st!('-', TokenType::Punct(Punct::Minus), self),
-            sp!(',') => st!(',', TokenType::Punct(Punct::Comma), self),
-            sp!('+', '|') => st!('+', '|', TokenType::Punct(Punct::PlusPipe), self),
-            sp!('+', '+') => st!('+', '+', TokenType::Punct(Punct::PlusPlus), self),
-            sp!('+', '%') => st!('+', '%', TokenType::Punct(Punct::PlusPercent), self),
-            sp!('+') => st!('+', TokenType::Punct(Punct::Plus), self),
-            sp!('*', '|') => st!('*', '|', TokenType::Punct(Punct::StarPipe), self),
-            sp!('*', '*') => st!('*', '*', TokenType::Punct(Punct::StarStar), self),
-            sp!('*', '%') => st!('*', '%', TokenType::Punct(Punct::StarPercent), self),
-            sp!('*') => st!('*', TokenType::Punct(Punct::Star), self),
-            sp!('&') => st!('&', TokenType::Punct(Punct::And), self),
-            sp!('%') => st!('%', TokenType::Punct(Punct::Percent), self),
-            sp!('!') => st!('!', TokenType::Punct(Punct::Not), self),
+            sp!('不') => st!('不', TokenType::Punct(Punct::Not)),
+            sp!('≥') => st!('≥', TokenType::Punct(Punct::Ge)),
+            sp!('≤') => st!('≤', TokenType::Punct(Punct::Le)),
+            sp!('≔') => st!('≔', TokenType::Punct(Punct::Assign)),
+            sp!('∨') => st!('∨', TokenType::Punct(Punct::Or)),
+            sp!('∧') => st!('∧', TokenType::Punct(Punct::And)),
+            sp!('∃') => st!('∃', TokenType::Punct(Punct::Exists)),
+            sp!('∀') => st!('∀', TokenType::Punct(Punct::ForAll)),
+            sp!('¬') => st!('¬', TokenType::Punct(Punct::Not)),
+            sp!('~') => st!('~', TokenType::Punct(Punct::Tilde)),
+            sp!('|') => st!('|', TokenType::Punct(Punct::Or)),
+            sp!('^') => st!('^', TokenType::Punct(Punct::Caret)),
+            sp!('@') => st!('@', TokenType::Punct(Punct::At)),
+            sp!('>', '>') => st!('>', '>', TokenType::Punct(Punct::Shr)),
+            sp!('>', '=') => st!('>', '=', TokenType::Punct(Punct::Ge)),
+            sp!('>') => st!('>', TokenType::Punct(Punct::Gt)),
+            sp!('=', '>') => st!('=', '>', TokenType::Punct(Punct::FatArrow)),
+            sp!('=', '=') => st!('=', '=', TokenType::Punct(Punct::EqEq)),
+            sp!('=') => st!('=', TokenType::Punct(Punct::Eq)),
+            sp!('<', '=') => st!('<', '=', TokenType::Punct(Punct::Le)),
+            sp!('<', '<', '|') => st!('<', '<', '|', TokenType::Punct(Punct::ShlPipe)),
+            sp!('<', '<') => st!('<', '<', TokenType::Punct(Punct::Shl)),
+            sp!('<') => st!('<', TokenType::Punct(Punct::Lt)),
+            sp!(';') => st!(';', TokenType::Punct(Punct::Semi)),
+            sp!(':', '=') => st!(':', '=', TokenType::Punct(Punct::Assign)),
+            sp!(':', ':') => st!(':', ':', TokenType::Punct(Punct::ColonColon)),
+            sp!(':') => st!(':', TokenType::Punct(Punct::Colon)),
+            sp!('/') => st!('/', TokenType::Punct(Punct::Slash)),
+            sp!('.') => st!('.', TokenType::Punct(Punct::Dot)),
+            sp!('-', '|') => st!('-', '|', TokenType::Punct(Punct::MinusPipe)),
+            sp!('-', '>') => st!('-', '>', TokenType::Punct(Punct::RArrow)),
+            sp!('-', '-') => st!('-', '-', TokenType::Punct(Punct::MinusMinus)),
+            sp!('-', '%') => st!('-', '%', TokenType::Punct(Punct::MinusPercent)),
+            sp!('-') => st!('-', TokenType::Punct(Punct::Minus)),
+            sp!(',') => st!(',', TokenType::Punct(Punct::Comma)),
+            sp!('+', '|') => st!('+', '|', TokenType::Punct(Punct::PlusPipe)),
+            sp!('+', '+') => st!('+', '+', TokenType::Punct(Punct::PlusPlus)),
+            sp!('+', '%') => st!('+', '%', TokenType::Punct(Punct::PlusPercent)),
+            sp!('+') => st!('+', TokenType::Punct(Punct::Plus)),
+            sp!('*', '|') => st!('*', '|', TokenType::Punct(Punct::StarPipe)),
+            sp!('*', '*') => st!('*', '*', TokenType::Punct(Punct::StarStar)),
+            sp!('*', '%') => st!('*', '%', TokenType::Punct(Punct::StarPercent)),
+            sp!('*') => st!('*', TokenType::Punct(Punct::Star)),
+            sp!('&') => st!('&', TokenType::Punct(Punct::And)),
+            sp!('%') => st!('%', TokenType::Punct(Punct::Percent)),
+            sp!('!') => st!('!', TokenType::Punct(Punct::Not)),
             // Delimiters
-            sp!('{') => st!('{', TokenType::Delimiter(Delimiter::CurlyLeft), self),
-            sp!('}') => st!('}', TokenType::Delimiter(Delimiter::CurlyRight), self),
-            sp!('[') => st!('[', TokenType::Delimiter(Delimiter::SquareLeft), self),
-            sp!(']') => st!(']', TokenType::Delimiter(Delimiter::SquareRight), self),
-            sp!('(') => st!('(', TokenType::Delimiter(Delimiter::ParLeft), self),
-            sp!(')') => st!(')', TokenType::Delimiter(Delimiter::ParRight), self),
+            sp!('{') => st!('{', TokenType::Delimiter(Delimiter::CurlyLeft)),
+            sp!('}') => st!('}', TokenType::Delimiter(Delimiter::CurlyRight)),
+            sp!('[') => st!('[', TokenType::Delimiter(Delimiter::SquareLeft)),
+            sp!(']') => st!(']', TokenType::Delimiter(Delimiter::SquareRight)),
+            sp!('(') => st!('(', TokenType::Delimiter(Delimiter::ParLeft)),
+            sp!(')') => st!(')', TokenType::Delimiter(Delimiter::ParRight)),
 
             // Quoted literals retain their delimiters and escapes.
             sp!(quote @ ('"' | '\'')) => {
@@ -519,7 +519,7 @@ impl FusedIterator for SplitTokens<'_> {}
 /// Emits one Eof token at the physical source end, followed by None forever.
 #[must_use]
 pub fn split_tokens(string: &str) -> SplitTokens<'_> {
-    SplitTokens::new(string, string, LineColumn::new(0, 0))
+    SplitTokens::new(string)
 }
 
 #[cfg(test)]
