@@ -172,36 +172,32 @@ pub fn parse_escapes(s: &str) -> Result<Cow<'_, str>, ParseEscapesError> {
     if !s.contains('\\') {
         return Ok(Cow::Borrowed(s));
     }
-    let mut escaped = false;
-    s.chars()
-        .filter_map(|c| match (c, escaped) {
-            ('\\', false) => {
-                escaped = true;
-                None
-            }
-            (cc, true) => {
-                escaped = false;
-                match cc {
-                    '\\' => Some(Ok('\\')),
-                    '\n' => None,
-                    'n' => Some(Ok('\n')),
-                    't' => Some(Ok('\t')),
-                    '0' => Some(Ok('\0')),
-                    '"' => Some(Ok('"')),
-                    '\'' => Some(Ok('\'')),
-                    ccc => Some(Err(ParseEscapesError(ccc))),
-                }
-            }
-            (cc, false) => Some(Ok(cc)),
-        })
-        .collect()
+    let mut parsed = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            parsed.push(c);
+            continue;
+        }
+        let escaped = chars.next().ok_or(ParseEscapesError('\\'))?;
+        parsed.push(match escaped {
+            '\\' => '\\',
+            '\n' => continue,
+            'n' => '\n',
+            't' => '\t',
+            '0' => '\0',
+            '"' => '"',
+            '\'' => '\'',
+            other => return Err(ParseEscapesError(other)),
+        });
+    }
+    Ok(Cow::Owned(parsed))
 }
 
-impl<'a> Iterator for SplitTokens<'a> {
-    type Item = Result<Token<'a>, ParseTokenError<'a>>;
+impl<'a> SplitTokens<'a> {
     #[allow(clippy::too_many_lines)]
-    fn next(&mut self) -> Option<Self::Item> {
-        self.remainder = self.remainder.trim_matches(|c: char| {
+    fn next_token(&mut self) -> Option<Result<Token<'a>, ParseTokenError<'a>>> {
+        self.remainder = self.remainder.trim_start_matches(|c: char| {
             if c == '\n' {
                 self.line_column.column = 0;
                 self.line_column.line += 1;
@@ -411,6 +407,28 @@ impl<'a> Iterator for SplitTokens<'a> {
             }),
         )
     }
+}
+
+impl<'a> Iterator for SplitTokens<'a> {
+    type Item = Result<Token<'a>, ParseTokenError<'a>>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let result = self.next_token()?;
+        if let Err(error) = &result {
+            let len = match error {
+                ParseTokenError::InvalidChar(c, _) => c.len_utf8(),
+                ParseTokenError::CapsInImproperIdent(token, _)
+                | ParseTokenError::UnderscoreInProper(token, _) => token.len(),
+                _ => self.remainder.len(),
+            };
+            let (invalid, remainder) = self.remainder.split_at(len);
+            self.line_column = Token::new_auto_span(TokenType::Ident, invalid, self.line_column)
+                .span
+                .end;
+            self.remainder = remainder;
+        }
+        Some(result)
+    }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
         (0, Some(self.remainder.len()))
@@ -422,4 +440,65 @@ impl FusedIterator for SplitTokens<'_> {}
 #[must_use]
 pub fn split_tokens(string: &str) -> SplitTokens<'_> {
     SplitTokens::new(string, string, LineColumn::new(0, 0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whitespace_preserves_token_positions_and_contents() {
+        let tokens = split_tokens("  α \n  beta \n")
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(tokens[0].span, Span::new((0, 2).into(), (0, 3).into()));
+        assert_eq!(tokens[1].span, Span::new((1, 2).into(), (1, 6).into()));
+        let comment = split_tokens("// text  \n  ").next().unwrap().unwrap();
+        assert_eq!(comment.lexeme, "// text  ");
+        assert_eq!(
+            split_tokens("\"unfinished \n  ").next(),
+            Some(Err(ParseTokenError::UnterminatedStrLit))
+        );
+    }
+
+    #[test]
+    fn errors_consume_invalid_input_and_allow_recovery() {
+        let mut tokens = split_tokens("? éBad Bad_name ok");
+        assert_eq!(
+            tokens.next(),
+            Some(Err(ParseTokenError::InvalidChar('?', "?")))
+        );
+        assert_eq!(
+            tokens.next(),
+            Some(Err(ParseTokenError::CapsInImproperIdent("éBad", 2)))
+        );
+        assert_eq!(
+            tokens.next(),
+            Some(Err(ParseTokenError::UnderscoreInProper("Bad_name", 3)))
+        );
+        let token = tokens.next().unwrap().unwrap();
+        assert_eq!(token.lexeme, "ok");
+        assert_eq!(token.span.start, LineColumn::new(0, 16));
+        assert_eq!(tokens.next(), None);
+        assert_eq!(tokens.next(), None);
+    }
+
+    #[test]
+    fn unterminated_literals_error_once() {
+        for input in ["\"unfinished", "'unfinished"] {
+            let mut tokens = split_tokens(input);
+            assert!(tokens.next().unwrap().is_err());
+            assert_eq!(tokens.size_hint(), (0, Some(0)));
+            assert_eq!(tokens.next(), None);
+        }
+    }
+
+    #[test]
+    fn escapes_are_decoded_or_rejected() {
+        assert_eq!(parse_escapes("plain"), Ok(Cow::Borrowed("plain")));
+        assert_eq!(parse_escapes(r#"\n\t\0\\\"\'"#).unwrap(), "\n\t\0\\\"'");
+        assert_eq!(parse_escapes("a\\\nb").unwrap(), "ab");
+        assert_eq!(parse_escapes("trailing\\"), Err(ParseEscapesError('\\')));
+        assert_eq!(parse_escapes(r"\x"), Err(ParseEscapesError('x')));
+    }
 }
