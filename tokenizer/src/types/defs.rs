@@ -98,12 +98,14 @@ impl<'a> Token<'a> {
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub enum TokenType {
     Keyword(Keyword),
-    Ident,
-    ProperIdent,
+    Ident { uppercase: Option<usize> },
+    ProperIdent { underscore: Option<usize> },
     Literal(Literal),
     Punct(Punct),
     Delimiter(Delimiter),
     Comment(Comment),
+    Unknown,
+    Eof,
 }
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
@@ -127,14 +129,52 @@ pub enum Keyword {
 }
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub enum Base {
+    Binary,
+    Octal,
+    Decimal,
+    Hexadecimal,
+}
+
+impl Base {
+    #[must_use]
+    pub const fn radix(self) -> u32 {
+        match self {
+            Self::Binary => 2,
+            Self::Octal => 8,
+            Self::Decimal => 10,
+            Self::Hexadecimal => 16,
+        }
+    }
+}
+
+/// First issue offsets in bytes relative to the literal. None means no issue.
+/// Missing digits are reported at the end of their digit body.
+#[derive(Copy, Clone, Default, Debug, Eq, Hash, PartialEq)]
+pub struct NumericIssues {
+    pub empty_digits: Option<usize>,
+    pub empty_exponent: Option<usize>,
+    pub invalid_digit: Option<usize>,
+    pub invalid_underscore: Option<usize>,
+}
+
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Literal {
-    Character,
-    String,
-    DecInt,
-    HexInt,
-    OctInt,
-    BinInt,
-    NonInt,
+    Character {
+        unterminated: Option<usize>,
+        line_break: Option<usize>,
+    },
+    String {
+        unterminated: Option<usize>,
+    },
+    Int {
+        base: Base,
+        issues: NumericIssues,
+    },
+    Float {
+        base: Base,
+        issues: NumericIssues,
+    },
 }
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
@@ -193,6 +233,5 @@ pub enum Delimiter {
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Comment {
-    Comment,
-    DocComment,
+    Line { doc: bool },
 }
