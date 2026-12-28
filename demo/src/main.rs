@@ -21,6 +21,7 @@ sus";"#,
         "34_2 432.2_34 234.count_ones() 3424.",
         "240",
         "1e6 -1.5E-3 1e++2",
+        "let x := 0Xff; # line comment\n/* outer /* inner */ comment */ x",
     ]
     .into_iter()
     .for_each(|string| println!("{string:?}: {:?}", split_tokens(string).collect::<Vec<_>>()));

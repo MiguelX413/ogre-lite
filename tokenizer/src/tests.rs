@@ -710,3 +710,143 @@ fn exponent_recovery_preserves_following_operators_and_delimiters() {
     );
     assert_eq!(tokens("0x1e+2")[0].token_type, int(Base::Hexadecimal));
 }
+
+#[test]
+fn block_comments_nest_and_keep_the_outer_documentation_marker() {
+    for (source, doc) in [
+        ("/* */", false),
+        ("/**/", true),
+        ("/***/", true),
+        ("/* outer /* inner */ outer */", false),
+        ("/** outer /* inner */ outer */", true),
+        ("/* outer /** inner */ outer */", false),
+        ("/*/**/*/", false),
+    ] {
+        let result = tokens(source);
+        assert_eq!(result.len(), 1, "{source}");
+        assert_eq!(result[0].lexeme, source);
+        assert_eq!(
+            result[0].token_type,
+            TokenType::Comment(Comment::Block {
+                doc,
+                unterminated: None
+            }),
+            "{source}"
+        );
+        assert_eq!(result[0].lexeme.as_ptr(), source.as_ptr());
+    }
+}
+
+#[test]
+fn block_comment_quotes_and_backslashes_do_not_shield_delimiters() {
+    for (source, lexeme) in [
+        (r#"/* "*/ tail"#, r#"/* "*/"#),
+        (r"/* '\*/ tail", r"/* '\*/"),
+        (r#"/* " /* inner */ " */ tail"#, r#"/* " /* inner */ " */"#),
+    ] {
+        let result = tokens(source);
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0].lexeme, lexeme);
+        assert_eq!(
+            result[0].token_type,
+            TokenType::Comment(Comment::Block {
+                doc: false,
+                unterminated: None
+            })
+        );
+        assert_eq!(result[1].lexeme, "tail");
+    }
+}
+
+#[test]
+fn unterminated_block_comments_are_one_flagged_token_before_eof() {
+    for source in [
+        "/*",
+        "/**",
+        "/*/",
+        "/* outer /* inner */",
+        "/** outer /* inner */",
+        "/*é\r\nβ\rend",
+        "/*/*/",
+    ] {
+        let result = tokens(source);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].lexeme, source);
+        assert_eq!(
+            result[0].token_type,
+            TokenType::Comment(Comment::Block {
+                doc: source.starts_with("/**"),
+                unterminated: Some(source.len()),
+            })
+        );
+    }
+}
+
+#[test]
+fn block_comments_preserve_multiline_byte_and_scalar_positions() {
+    let source = "/*é\r\n/*β*/\r字*/x";
+    let result = tokens(source);
+    assert_eq!(result.len(), 2);
+    assert_eq!(
+        result[0].span,
+        Span::new((0, 0).into(), (2, 3).into(), 0, 18)
+    );
+    assert_eq!(
+        result[1].span,
+        Span::new((2, 3).into(), (2, 4).into(), 18, 19)
+    );
+    assert_eq!(result[1].lexeme, "x");
+}
+
+#[test]
+fn hash_comments_are_ordinary_line_comments_at_any_position() {
+    for ending in ["\n", "\r\n", "\r"] {
+        for prefix in [
+            "# text  ",
+            "## docs are not special",
+            "#!/usr/bin/ogre",
+            "# /* \" ' */ // text",
+        ] {
+            let source = format!("x{prefix}{ending}next");
+            let result = tokens(&source);
+            assert_eq!(result.len(), 3);
+            assert_eq!(result[0].lexeme, "x");
+            assert_eq!(
+                result[1].token_type,
+                TokenType::Comment(Comment::Line { doc: false })
+            );
+            assert_eq!(result[1].lexeme, prefix);
+            assert_eq!(result[2].lexeme, "next");
+            assert_eq!(result[2].span.start, LineColumn::new(1, 0));
+        }
+    }
+    let result = tokens("☃#comment");
+    assert_eq!(result[0].token_type, TokenType::Unknown);
+    assert_eq!(result[1].lexeme, "#comment");
+}
+
+#[test]
+fn comment_markers_are_raw_inside_quotes_and_line_comments() {
+    let result = tokens(r##""# /* // */" '#' // /* no nesting"##);
+    assert_eq!(result.len(), 3);
+    assert_eq!(
+        result[0].token_type,
+        TokenType::Literal(Literal::String { unterminated: None })
+    );
+    assert_eq!(
+        result[1].token_type,
+        TokenType::Literal(Literal::Character {
+            unterminated: None,
+            line_break: None
+        })
+    );
+    assert_eq!(result[2].lexeme, "// /* no nesting");
+    assert_eq!(
+        result[2].token_type,
+        TokenType::Comment(Comment::Line { doc: false })
+    );
+    assert_eq!(
+        tokens("*/").iter().map(|t| t.lexeme).collect::<Vec<_>>(),
+        ["*", "/"]
+    );
+}

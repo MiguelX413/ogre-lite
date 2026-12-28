@@ -233,5 +233,11 @@ pub enum Delimiter {
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Comment {
-    Line { doc: bool },
+    Line {
+        doc: bool,
+    },
+    Block {
+        doc: bool,
+        unterminated: Option<usize>,
+    },
 }

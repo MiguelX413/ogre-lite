@@ -147,6 +147,7 @@ fn is_token_start(c: char) -> bool {
         || matches!(
             c,
             '\u{b}'
+                | '#'
                 | '_'
                 | '"'
                 | '\''
@@ -293,8 +294,40 @@ impl<'a> Iterator for SplitTokens<'a> {
                 };
                 (TokenType::Literal(literal), end)
             }
+            // Block comments nest; quotes and escapes do not shield delimiters.
+            sp!('/', '*') => {
+                let mut chars = self.remainder.char_indices().skip(2).peekable();
+                let mut depth: usize = 1;
+                let mut end = self.remainder.len();
+                let mut unterminated = Some(end);
+                while let Some((i, c)) = chars.next() {
+                    match (c, chars.peek().copied()) {
+                        ('/', Some((_, '*'))) => {
+                            depth += 1;
+                            let _ = chars.next();
+                        }
+                        ('*', Some((_, '/'))) => {
+                            depth -= 1;
+                            let _ = chars.next();
+                            if depth == 0 {
+                                end = i + 2;
+                                unterminated = None;
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                (
+                    TokenType::Comment(Comment::Block {
+                        doc: self.remainder.starts_with("/**"),
+                        unterminated,
+                    }),
+                    end,
+                )
+            }
             // Line comments
-            sp!('/', '/') => (
+            sp!('/', '/') | sp!('#') => (
                 TokenType::Comment(Comment::Line {
                     doc: self.remainder.starts_with("///"),
                 }),
