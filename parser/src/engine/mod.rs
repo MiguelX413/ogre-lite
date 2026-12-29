@@ -18,6 +18,7 @@ use syntax::{Comment, Delimiter, Keyword, Literal, Punct, Span, Token, TokenType
 
 const POSTFIX: u8 = 23;
 const PREFIX: u8 = 21;
+const TRAILING_IF: u8 = 1;
 
 enum Infix {
     Binary(BinaryOp, u8, bool),
@@ -394,6 +395,7 @@ impl<'src> Parser<'src> {
                     token.token_type,
                     TokenType::Delimiter(Delimiter::ParLeft | Delimiter::SquareLeft)
                         | TokenType::Punct(Punct::Dot)
+                        | TokenType::Keyword(Keyword::If)
                 )
             {
                 break;
@@ -622,6 +624,10 @@ impl<'src> Parser<'src> {
                     }
                     _ => {}
                 }
+            }
+            if TRAILING_IF >= min_bp && self.at_trailing_if() {
+                left = self.trailing_conditional(left, depth)?;
+                continue;
             }
             match infix(token.token_type) {
                 Some(Infix::Binary(op, bp, right)) if bp >= min_bp => {

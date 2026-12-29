@@ -99,6 +99,31 @@ impl Parser<'_> {
             cover(keyword, self.span(end)),
         )
     }
+    /// An `if` with a `then` begins another expression instead.
+    pub(super) fn at_trailing_if(&mut self) -> bool {
+        self.current().token_type == TokenType::Keyword(Keyword::If)
+            && self.conditionals.then(self.cursor).is_none()
+    }
+    pub(super) fn trailing_conditional(
+        &mut self,
+        then_branch: ExprId,
+        depth: usize,
+    ) -> Option<ExprId> {
+        let keyword = self.take().span;
+        let condition = self.expression(0, depth + 1)?;
+        let else_branch = self.else_branch(depth).ok()?;
+        let end = else_branch.map_or(condition, |branch| branch.expression);
+        self.alloc(
+            ExprKind::If {
+                form: IfForm::Trailing,
+                keyword,
+                condition,
+                then_branch,
+                else_branch,
+            },
+            cover(self.span(then_branch), self.span(end)),
+        )
+    }
     fn then_keyword(&mut self, expected: Option<usize>) -> Option<Span> {
         let token = self.current();
         if token.token_type != TokenType::Keyword(Keyword::Then) {
@@ -145,10 +170,18 @@ impl Parser<'_> {
             match &self.builder.get(id).expect("allocated expression").kind {
                 ExprKind::Block { .. } => return true,
                 ExprKind::If {
+                    form,
+                    condition,
                     then_branch,
                     else_branch,
                     ..
-                } => id = else_branch.map_or(*then_branch, |branch| branch.expression),
+                } => {
+                    id = match (else_branch, form) {
+                        (Some(branch), _) => branch.expression,
+                        (None, IfForm::Leading { .. }) => *then_branch,
+                        (None, IfForm::Trailing) => *condition,
+                    };
+                }
                 _ => return false,
             }
         }

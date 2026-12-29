@@ -126,7 +126,17 @@ operators and calls: `if x then { a } else { b } + 1` adds to the else branch.
 Group the conditional to use its result as an operand. `else` belongs to the
 nearest `if` that can take it, and `else if` chains need no extra syntax.
 
-A non-final conditional may omit its semicolon when its last branch is a block.
+The trailing form is `a if condition else b`, again with an optional `else`. It
+binds more loosely than every operator, so `a + 1 if x else b` chooses between
+`a + 1` and `b`. Its condition is also a whole expression: `a if b if c` means
+`a if (b if c)`.
+
+A non-final conditional may omit its semicolon when it ends with a block. If the
+next token is `if`, a matching `then` makes it a new expression; without one, it
+is a trailing `if`. Thus `{ a } if x then b` contains two expressions, while
+`{ a } if x else b` is one. Statements not ending with a block still require
+semicolons before a new `if`.
+
 A return is a statement, so an early return is `if done then { ret; }`.
 
 ## AST and public API

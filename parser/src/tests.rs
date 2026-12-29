@@ -960,6 +960,8 @@ fn deeply_nested_blocks_and_lambdas_stop_at_the_default_limit() {
         "if ".repeat(1000),
         "if a then ".repeat(1000),
         "if a then b else ".repeat(1000),
+        "a if ".repeat(1000),
+        "a if b else ".repeat(1000),
     ] {
         let parsed = parse_expression_with_options(&source, options(256, 100_000, 1000));
         assert!(kinds(&parsed).contains(&DiagnosticKind::Limit(LimitKind::Depth)));
@@ -1151,4 +1153,157 @@ fn malformed_conditionals_keep_their_remaining_parts() {
     }
     let parsed = parse_file("const a: U1 := if b then { c; const d: U1 := if e then f;");
     assert_eq!(parsed.declarations().len(), 2);
+}
+
+#[test]
+fn trailing_conditionals_bind_more_loosely_than_operators() {
+    for (source, expected) in [
+        ("a if b else c", "trailing(b, a, c)"),
+        ("a if b", "trailing(b, a)"),
+        ("{} if a else {}", "trailing(a, block, block)"),
+        (
+            "a + 1 if b < c else d | e",
+            "trailing(chain(b, Lt c), Plus(a, 1), Or(d, e))",
+        ),
+        ("-a if b", "trailing(b, Minus(a))"),
+        (
+            "a if b else c if d else e",
+            "trailing(b, a, trailing(d, c, e))",
+        ),
+        ("a if b if c", "trailing(trailing(c, b), a)"),
+        (
+            "a if b if c else d else e",
+            "trailing(trailing(c, b, d), a, e)",
+        ),
+        ("if a then b if c else d", "if(a, trailing(c, b, d))"),
+        (
+            "if a then b if c else d else e",
+            "if(a, trailing(c, b, d), e)",
+        ),
+        ("if a then b else c if d", "if(a, b, trailing(d, c))"),
+        ("if a if b else c then d", "if(trailing(b, a, c), d)"),
+        (
+            "a if if b then c else d else e",
+            "trailing(if(b, c, d), a, e)",
+        ),
+        ("f(a if b, c)", "call(f, [trailing(b, a), c])"),
+    ] {
+        clean(source, expected);
+    }
+    let source = " a if b else c ";
+    let parsed = parse_expression(source);
+    let span = parsed.ast().get(parsed.root()).unwrap().span;
+    assert_eq!(&source[span.byte_start..span.byte_end], "a if b else c");
+    let parsed = parse_expression("|x| x if a else b");
+    let ExprKind::Lambda { body, .. } = parsed.ast().get(parsed.root()).unwrap().kind else {
+        panic!()
+    };
+    assert_eq!(shape(&parsed, body), "trailing(a, x, b)");
+}
+
+#[test]
+fn then_decides_whether_if_continues_a_braced_statement() {
+    for (source, expected) in [
+        ("{ {} if a then b }", vec!["block", "if(a, b)"]),
+        ("{ {} if a else b }", vec!["trailing(a, block, b)"]),
+        (
+            "{ {} if a; if b then c }",
+            vec!["trailing(a, block)", "if(b, c)"],
+        ),
+        (
+            "{ if a then {} if b then {} }",
+            vec!["if(a, block)", "if(b, block)"],
+        ),
+        (
+            "{ if a then {} if b else {} c }",
+            vec!["if(a, trailing(b, block, block))", "c"],
+        ),
+        (
+            "{ {} if a else {} if b then c }",
+            vec!["trailing(a, block, block)", "if(b, c)"],
+        ),
+        (
+            "{ {} if if a then b else c then d }",
+            vec!["block", "if(if(a, b, c), d)"],
+        ),
+        (
+            "{ {} if if a then b else c }",
+            vec!["trailing(if(a, b, c), block)"],
+        ),
+        (
+            "{ {} if a if b else c then d }",
+            vec!["block", "if(trailing(b, a, c), d)"],
+        ),
+        (
+            "{ {} if f(|x, y| x) then d }",
+            vec!["block", "if(call(f, [lambda]), d)"],
+        ),
+    ] {
+        let expected: Vec<_> = expected.iter().map(ToString::to_string).collect();
+        assert_eq!(block_shapes(source), (expected, vec![]), "{source}");
+    }
+    for (source, expected) in [
+        ("{ a if b then c }", ["a", "if(b, c)"]),
+        ("{ {} if a b }", ["trailing(a, block)", "b"]),
+    ] {
+        let (shapes, diagnostics) = block_shapes(source);
+        assert_eq!(shapes, expected, "{source}");
+        assert_eq!(diagnostics, [DiagnosticKind::MissingSemicolon], "{source}");
+    }
+}
+
+#[test]
+fn malformed_trailing_conditionals_keep_their_remaining_parts() {
+    for (source, expected, diagnostic) in [
+        (
+            "a if",
+            "trailing(error, a)",
+            DiagnosticKind::ExpectedExpression,
+        ),
+        (
+            "a if else b",
+            "trailing(error, a, b)",
+            DiagnosticKind::ExpectedExpression,
+        ),
+        (
+            "a if b else",
+            "trailing(b, a, error)",
+            DiagnosticKind::ExpectedExpression,
+        ),
+        (
+            "@ if a else b",
+            "trailing(a, error, b)",
+            DiagnosticKind::UnsupportedOperator(Punct::At),
+        ),
+        (
+            "f(a if b then c)",
+            "call(f, [a, if(b, c)])",
+            DiagnosticKind::MissingComma,
+        ),
+    ] {
+        recovers(source, expected, &[diagnostic]);
+    }
+}
+
+#[test]
+fn conditional_token_soup_terminates_with_consistent_results() {
+    let pieces = [
+        "if", "then", "else", "a", "{", "}", "(", ")", ";", ",", "|", "+", ".",
+    ];
+    let mut state = 1_usize;
+    for _ in 0..20_000_u32 {
+        let mut source = String::from("|| { ");
+        for _ in 0..12_u32 {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345) % (1 << 31_u32);
+            source.push_str(pieces[(state >> 16_u32) % pieces.len()]);
+            source.push(' ');
+        }
+        let parsed = parse_expression(&source);
+        assert!(parsed.ast().get(parsed.root()).is_some());
+        assert!(parse_file(&source).has_errors());
+        assert_eq!(
+            parse_tokens(&source, parsed.tokens().to_vec()).unwrap(),
+            parsed
+        );
+    }
 }

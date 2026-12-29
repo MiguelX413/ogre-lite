@@ -122,6 +122,15 @@ const conditionals: (U24) -> U24 := |x| {
     in_else + whole
 };
 
+# The trailing form binds more loosely than operators; else is optional here too.
+const trailing: (U24) -> U24 := |x| {
+    sink(x) if x > 9;
+    { sink(x); } if x > 5 else { sink(0); }
+    # This if has a then, so it starts a new statement after the brace.
+    if x == 0 then { ret 1; }
+    x + 1 if x < 9 else 0
+};
+
 # Unit has primitive spelling (); Unit is an ordinary core alias.
 const sink: (U24) -> Unit := |_| {};
 const explicit_unit: () -> () := || ();
