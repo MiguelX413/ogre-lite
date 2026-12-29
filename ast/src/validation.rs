@@ -1,6 +1,6 @@
 use crate::{
-    Annotation, Ast, AstBuilder, Binding, BindingName, BuildError, Declaration, ExprKind, Stmt,
-    StmtId, StmtKind, TypeAlias, TypeExpr, TypeKind,
+    Annotation, Ast, AstBuilder, Binding, BindingName, BuildError, Declaration, ExprKind, IfForm,
+    Stmt, StmtId, StmtKind, TypeAlias, TypeExpr, TypeKind,
 };
 use syntax::Span;
 
@@ -235,6 +235,24 @@ impl<'src> AstBuilder<'src> {
                 }
                 if let Some(a) = result {
                     self.check_annotation(span, a)?;
+                }
+            }
+            ExprKind::If {
+                form,
+                keyword,
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                self.check_span(span, *keyword)?;
+                if let IfForm::Leading { then } = form {
+                    self.check_optional(span, *then)?;
+                }
+                self.check_expression(span, *condition)?;
+                self.check_expression(span, *then_branch)?;
+                if let Some(branch) = else_branch {
+                    self.check_span(span, branch.keyword)?;
+                    self.check_expression(span, branch.expression)?;
                 }
             }
             _ => {}

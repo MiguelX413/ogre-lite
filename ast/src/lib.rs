@@ -86,6 +86,20 @@ pub struct ComparisonLink {
     pub next: ExprId,
 }
 
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum IfForm {
+    /// `if condition then a else b`, retaining a missing `then` as `None`.
+    Leading { then: Option<Span> },
+    /// `a if condition else b`.
+    Trailing,
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct ElseBranch {
+    pub keyword: Span,
+    pub expression: ExprId,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ExprKind<'src> {
     Error,
@@ -107,6 +121,13 @@ pub enum ExprKind<'src> {
         close: Option<Span>,
         result: Option<Box<Annotation<'src>>>,
         body: ExprId,
+    },
+    If {
+        form: IfForm,
+        keyword: Span,
+        condition: ExprId,
+        then_branch: ExprId,
+        else_branch: Option<ElseBranch>,
     },
     Name(Name<'src>),
     Literal {

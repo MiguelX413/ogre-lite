@@ -274,3 +274,39 @@ fn inline_declarations_reject_invalid_initializers_and_types() {
         Err(BuildError::InvalidSpan)
     );
 }
+
+#[test]
+fn conditionals_check_children_and_keyword_spans() {
+    let mut builder = AstBuilder::new("if a then b else c");
+    let condition = builder.alloc(ExprKind::Error, span(3, 4)).unwrap();
+    let then_branch = builder.alloc(ExprKind::Error, span(10, 11)).unwrap();
+    let conditional = |then, else_keyword, expression| ExprKind::If {
+        form: IfForm::Leading { then: Some(then) },
+        keyword: span(0, 2),
+        condition,
+        then_branch,
+        else_branch: Some(ElseBranch {
+            keyword: else_keyword,
+            expression,
+        }),
+    };
+    let missing = conditional(span(5, 9), span(12, 16), ExprId(2));
+    assert_eq!(
+        builder.alloc(missing, span(0, 18)),
+        Err(BuildError::InvalidChild)
+    );
+    let otherwise = builder.alloc(ExprKind::Error, span(17, 18)).unwrap();
+    for (then, else_keyword) in [(span(5, 99), span(12, 16)), (span(5, 9), span(12, 99))] {
+        assert_eq!(
+            builder.alloc(conditional(then, else_keyword, otherwise), span(0, 18)),
+            Err(BuildError::InvalidSpan)
+        );
+    }
+    let valid = conditional(span(5, 9), span(12, 16), otherwise);
+    assert_eq!(
+        builder.alloc(valid.clone(), span(0, 17)),
+        Err(BuildError::InvalidSpan)
+    );
+    assert_eq!(builder.len(), 3);
+    assert!(builder.alloc(valid, span(0, 18)).is_ok());
+}

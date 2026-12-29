@@ -117,7 +117,8 @@ and retain unreachable syntax for later analysis.
 
 The AST stores expressions and statements in separate arenas with ExprId and
 StmtId indices. Children must exist before parents, including across arenas.
-Lambda and Block are expression nodes. Blocks retain ordered statements and an optional final ExprId.
+Lambda, Block, and If are expression nodes. If records its leading or trailing
+form, its keyword spans, and an optional else branch. Blocks retain ordered statements and an optional final ExprId.
 Files retain ordered inline declarations referencing expressions. No FunctionId
 arena is needed. Alias statements/file declarations retain inline type syntax.
 

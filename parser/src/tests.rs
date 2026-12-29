@@ -1,5 +1,5 @@
 use super::*;
-use ast::{ExprId, ExprKind};
+use ast::{ExprId, ExprKind, IfForm};
 use syntax::{Base, Delimiter, LineColumn, Literal, NumericIssues, Punct, TokenType};
 
 fn shape(parsed: &ParsedExpression<'_>, id: ExprId) -> String {
@@ -9,6 +9,23 @@ fn shape(parsed: &ParsedExpression<'_>, id: ExprId) -> String {
         ExprKind::Unit { .. } => "unit".into(),
         ExprKind::Block { .. } => "block".into(),
         ExprKind::Lambda { .. } => "lambda".into(),
+        ExprKind::If {
+            form,
+            condition,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            let form = match form {
+                IfForm::Leading { .. } => "if",
+                IfForm::Trailing => "trailing",
+            };
+            let condition = child(*condition);
+            let then_branch = child(*then_branch);
+            let else_branch =
+                else_branch.map_or_else(String::new, |b| format!(", {}", child(b.expression)));
+            format!("{form}({condition}, {then_branch}{else_branch})")
+        }
         ExprKind::Name(name) => name.text.into(),
         ExprKind::Literal { text, .. } => (*text).into(),
         ExprKind::Group { expression, .. } => format!("group({})", child(*expression)),
