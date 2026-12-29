@@ -101,8 +101,6 @@ fn keywords_are_exact_and_lowercase() {
         Keyword::Class,
         Keyword::Ret,
         Keyword::Where,
-        Keyword::Miguel,
-        Keyword::Kyasig,
         Keyword::Claim,
         Keyword::Cardinality,
         Keyword::Bytes,
@@ -114,7 +112,7 @@ fn keywords_are_exact_and_lowercase() {
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].token_type, TokenType::Keyword(keyword));
     }
-    let result = tokens("If ifx fn fun constx");
+    let result = tokens("If ifx fn fun constx miguel kyasig");
     assert_eq!(
         result[0].token_type,
         TokenType::ProperIdent { underscore: None }

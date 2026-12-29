@@ -469,8 +469,6 @@ impl<'a> Iterator for SplitTokens<'a> {
                         "class" => TokenType::Keyword(Keyword::Class),
                         "ret" => TokenType::Keyword(Keyword::Ret),
                         "where" => TokenType::Keyword(Keyword::Where),
-                        "miguel" => TokenType::Keyword(Keyword::Miguel),
-                        "kyasig" => TokenType::Keyword(Keyword::Kyasig),
                         "claim" => TokenType::Keyword(Keyword::Claim),
                         "cardinality" => TokenType::Keyword(Keyword::Cardinality),
                         "bytes" => TokenType::Keyword(Keyword::Bytes),

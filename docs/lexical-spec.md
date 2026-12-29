@@ -45,7 +45,7 @@ These exact lowercase spellings are keywords:
 
 ```text
 if else match loop let const type class ret where
-miguel kyasig claim cardinality bytes bits
+claim cardinality bytes bits
 ```
 
 ## Numbers

@@ -127,8 +127,6 @@ pub enum Keyword {
     Class,
     Ret,
     Where,
-    Miguel,
-    Kyasig,
     Claim,
     Cardinality,
     Bytes,
