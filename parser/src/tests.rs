@@ -504,3 +504,116 @@ fn issue_positions_handle_offsets_inside_crlf() {
     assert_eq!(detail.span.start, LineColumn::new(1, 0));
     assert_eq!(detail.span.end, LineColumn::new(1, 0));
 }
+
+#[test]
+fn synchronization_reports_nested_mismatched_closers() {
+    for (source, expected, open, closer, found) in [
+        ("(a b {c])", "group(a)", 5, 7, Delimiter::SquareRight),
+        (
+            "items[a b {c)]",
+            "index(items, a)",
+            10,
+            12,
+            Delimiter::ParRight,
+        ),
+        (
+            "f(a @ {b], c)",
+            "call(f, [a, c])",
+            6,
+            8,
+            Delimiter::SquareRight,
+        ),
+    ] {
+        let parsed = parse_expression(source);
+        assert_eq!(root_shape(&parsed), expected, "{source}");
+        assert_eq!(
+            kinds(&parsed),
+            [
+                DiagnosticKind::UnexpectedToken,
+                DiagnosticKind::MismatchedClosing {
+                    expected: Delimiter::CurlyRight,
+                    found,
+                },
+            ],
+            "{source}"
+        );
+        let mismatch = &parsed.diagnostics()[1];
+        assert_eq!(mismatch.span.byte_start, closer);
+        assert_eq!(mismatch.span.byte_end, closer + 1);
+        assert_eq!(mismatch.details[0].kind, DetailKind::OpeningDelimiter);
+        assert_eq!(mismatch.details[0].span.byte_start, open);
+        assert_eq!(mismatch.details[0].span.byte_end, open + 1);
+        assert_eq!(
+            parse_tokens(source, parsed.tokens().to_vec()).unwrap(),
+            parsed
+        );
+    }
+}
+
+#[test]
+fn synchronization_unwinds_to_matching_skipped_openers() {
+    for (source, mismatches) in [
+        ("f(a @ [b(c], d)", 1),
+        ("f(a @ [b({c], d)", 2),
+        ("f(a @ [b(c)], d)", 0),
+        ("f(a @ [b(c{x], d)", 2),
+    ] {
+        let parsed = parse_expression(source);
+        assert_eq!(root_shape(&parsed), "call(f, [a, d])", "{source}");
+        assert_eq!(
+            parsed
+                .diagnostics()
+                .iter()
+                .filter(|d| matches!(d.kind, DiagnosticKind::MismatchedClosing { .. }))
+                .count(),
+            mismatches,
+            "{source}"
+        );
+        assert_eq!(
+            parse_tokens(source, parsed.tokens().to_vec()).unwrap(),
+            parsed
+        );
+    }
+}
+
+#[test]
+fn synchronization_preserves_closers_owned_by_enclosing_expressions() {
+    let source = "f(a[b @ {c), d)";
+    let parsed = parse_expression(source);
+    assert_eq!(root_shape(&parsed), "call(f, [index(a, b)])");
+    let ExprKind::Call {
+        arguments, close, ..
+    } = &parsed.ast().get(parsed.root()).unwrap().kind
+    else {
+        panic!()
+    };
+    assert_eq!(close.unwrap().byte_start, 10);
+    assert!(matches!(
+        parsed.ast().get(arguments[0]).unwrap().kind,
+        ExprKind::Index { close: None, .. }
+    ));
+    assert_eq!(
+        kinds(&parsed),
+        [
+            DiagnosticKind::UnexpectedToken,
+            DiagnosticKind::MismatchedClosing {
+                expected: Delimiter::SquareRight,
+                found: Delimiter::ParRight
+            },
+            DiagnosticKind::TrailingInput
+        ]
+    );
+}
+
+#[test]
+fn long_delimiter_recovery_respects_the_diagnostic_budget() {
+    let source = format!("f(a @ {}{}, d)", "[".repeat(10_000), "}".repeat(10_000));
+    let parsed = parse_expression_with_options(&source, options(2, 4, 3));
+    assert_eq!(root_shape(&parsed), "call(f, [a, d])");
+    assert_eq!(parsed.diagnostics().len(), 3);
+    assert_eq!(
+        parsed.diagnostics().last().unwrap().kind,
+        DiagnosticKind::Limit(LimitKind::Diagnostics)
+    );
+    assert_eq!(parsed.tokens().last().unwrap().token_type, TokenType::Eof);
+}

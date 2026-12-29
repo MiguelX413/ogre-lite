@@ -154,6 +154,7 @@ Recovery preserves useful structure:
 | `f(a,,b)` | An Error argument between `a` and `b` |
 | `f(a b)` | Two arguments with a missing-comma diagnostic |
 | `f(a[b)` | Index without `]`; the enclosing Call still consumes `)` |
+| `f(a @ [b(c], d)` | Two arguments; recovery diagnoses the skipped mismatch and retains `d` |
 | `(a b)` or `items[i j]` | The first expression is retained; extra text is diagnosed |
 | `value.` | Member with its base and dot, but no name |
 | `a b` | Root `a`, with one trailing-input diagnostic covering `b` |

@@ -56,6 +56,13 @@ fn opening(kind: TokenType) -> Option<Delimiter> {
         _ => None,
     }
 }
+fn delimiter_index(delimiter: Delimiter) -> usize {
+    match delimiter {
+        Delimiter::ParLeft | Delimiter::ParRight => 0,
+        Delimiter::SquareLeft | Delimiter::SquareRight => 1,
+        Delimiter::CurlyLeft | Delimiter::CurlyRight => 2,
+    }
+}
 fn point(span: Span) -> Span {
     Span::new(span.start, span.start, span.byte_start, span.byte_start)
 }
@@ -244,6 +251,7 @@ impl<'src> Parser<'src> {
     }
     fn synchronize(&mut self, expected: Option<Delimiter>, stop_comma: bool) {
         let mut nested = Vec::new();
+        let mut pending = [0_usize; 3];
         loop {
             let token = self.current();
             if token.token_type == TokenType::Eof {
@@ -254,15 +262,36 @@ impl<'src> Parser<'src> {
                 break;
             }
             if let Some(close) = closing(token.token_type) {
-                if nested.last() == Some(&close) {
-                    nested.pop();
-                } else if nested.is_empty() || Some(close) == expected || self.outer_closer(close) {
+                let matches_top = nested
+                    .last()
+                    .is_some_and(|(expected, _)| *expected == close);
+                if !matches_top
+                    && (nested.is_empty() || Some(close) == expected || self.outer_closer(close))
+                {
                     break;
-                } else {
-                    nested.pop();
+                }
+                // Counts avoid rescanning the stack for each unmatched closer.
+                let has_match = pending[delimiter_index(close)] > 0;
+                while let Some((expected, open)) = nested.pop() {
+                    pending[delimiter_index(expected)] -= 1;
+                    if expected == close {
+                        break;
+                    }
+                    self.delimiter_diagnostic(
+                        DiagnosticKind::MismatchedClosing {
+                            expected,
+                            found: close,
+                        },
+                        token.span,
+                        open,
+                    );
+                    if !has_match {
+                        break;
+                    }
                 }
             } else if let Some(close) = opening(token.token_type) {
-                nested.push(close);
+                nested.push((close, token.span));
+                pending[delimiter_index(close)] += 1;
             }
             self.take();
         }
