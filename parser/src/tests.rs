@@ -620,3 +620,29 @@ fn long_delimiter_recovery_respects_the_diagnostic_budget() {
     );
     assert_eq!(parsed.tokens().last().unwrap().token_type, TokenType::Eof);
 }
+
+#[test]
+fn consuming_builder_matches_expression_convenience_apis() {
+    let source = "f(a[b) /* retained */";
+    let opts = options(16, 100, 10);
+    let expected = parse_expression_with_options(source, opts);
+    assert_eq!(
+        Parser::new(source)
+            .with_options(opts)
+            .parse_expression()
+            .unwrap(),
+        expected
+    );
+    assert_eq!(
+        Parser::from_tokens(source, expected.tokens().to_vec())
+            .with_options(opts)
+            .parse_expression()
+            .unwrap(),
+        expected
+    );
+    let builder = Parser::from_tokens(source, vec![]).with_options(opts);
+    assert_eq!(
+        builder.parse_expression().unwrap_err().kind,
+        TokenInputErrorKind::MissingEof
+    );
+}

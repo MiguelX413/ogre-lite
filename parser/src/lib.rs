@@ -81,6 +81,59 @@ impl<'src> ParsedExpression<'src> {
     }
 }
 
+/// Configures one parse. Tokenization and supplied-buffer validation are lazy.
+#[derive(Debug)]
+pub struct Parser<'src> {
+    source: &'src str,
+    tokens: Option<Vec<Token<'src>>>,
+    options: ParseOptions,
+}
+
+impl<'src> Parser<'src> {
+    #[must_use]
+    pub fn new(source: &'src str) -> Self {
+        Self {
+            source,
+            tokens: None,
+            options: ParseOptions::default(),
+        }
+    }
+
+    /// Takes an unfiltered buffer, checked only when a parse method is called.
+    #[must_use]
+    pub fn from_tokens(source: &'src str, tokens: Vec<Token<'src>>) -> Self {
+        Self {
+            source,
+            tokens: Some(tokens),
+            options: ParseOptions::default(),
+        }
+    }
+
+    #[must_use]
+    pub fn with_options(mut self, options: ParseOptions) -> Self {
+        self.options = options;
+        self
+    }
+
+    fn into_tokens(self) -> Result<(&'src str, Vec<Token<'src>>, ParseOptions), TokenInputError> {
+        let tokens = if let Some(mut tokens) = self.tokens {
+            input::validate(self.source, &mut tokens)?;
+            tokens
+        } else {
+            tokenizer::split_tokens(self.source).collect()
+        };
+        Ok((self.source, tokens, self.options))
+    }
+
+    /// Parses one complete expression with recovery.
+    /// # Errors
+    /// Returns an input error if a supplied token buffer is inconsistent.
+    pub fn parse_expression(self) -> Result<ParsedExpression<'src>, TokenInputError> {
+        let (source, tokens, options) = self.into_tokens()?;
+        Ok(engine::parse(source, tokens, options))
+    }
+}
+
 /// Parses exactly one expression, diagnosing any trailing non-comment tokens.
 #[must_use]
 pub fn parse_expression(source: &str) -> ParsedExpression<'_> {
@@ -110,11 +163,12 @@ pub fn parse_tokens<'src>(
 /// Returns an input error if the buffer is structurally inconsistent with source.
 pub fn parse_tokens_with_options<'src>(
     source: &'src str,
-    mut tokens: Vec<Token<'src>>,
+    tokens: Vec<Token<'src>>,
     options: ParseOptions,
 ) -> Result<ParsedExpression<'src>, TokenInputError> {
-    input::validate(source, &mut tokens)?;
-    Ok(engine::parse(source, tokens, options))
+    Parser::from_tokens(source, tokens)
+        .with_options(options)
+        .parse_expression()
 }
 
 #[cfg(test)]
