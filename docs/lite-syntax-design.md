@@ -159,6 +159,8 @@ declarations. Max_depth covers types, lambdas, and blocks. Defaults remain depth
 256, nodes 100,000, diagnostics 100. Hard limits stop structural parsing, preserve
 completed file declarations and all tokens/comments, and maintain the expression
 root guarantee. Existing diagnostic ordering/truncation and token validation stay.
+Very large custom depth limits can exceed the thread stack during expression
+parsing or recursive operations on boxed type trees, including destruction.
 
 Tests cover keywords, lambdas/types/currying syntax, aliases, blocks, statements,
 raw metadata/spans, recovery, API equivalence, supplied buffers, and shared budgets.

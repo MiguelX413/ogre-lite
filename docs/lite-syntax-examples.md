@@ -1,8 +1,8 @@
-# Ogre Lite runtime-foundation review
+# Ogre Lite syntax examples
 
-Approved syntax examples. The parser recognizes these forms; semantic analysis
-and executable behavior are not implemented yet. Compile-time type functions and kinds
-are deferred separately in [the exploration note](lite-type-functions-exploration.md).
+The parser accepts the main program below. Type checking and execution are not
+implemented yet. Compile-time type functions and kinds are deferred separately
+in [the exploration note](lite-type-functions-exploration.md).
 
 These examples avoid undecided string and floating-point types.
 Integer operations illustrate syntax; overflow, conversions, and code generation
@@ -40,7 +40,7 @@ const call_examples: () -> U24 := || {
     a + b + c
 };
 
-# Returning closures retains captured immutable values.
+# Returned closures retain captured immutable values.
 const make_adder := |x: U24| => (U24) -> U24 |y| x + y;
 const captured_local: (U24) -> (U24) -> U24 := |x| {
     let base := x;
@@ -141,7 +141,8 @@ const incomplete := |x: U24| x;
 const Answer: U24 := 42;
 type word := U24;
 
-# No declarations without initializers, assignment, or named-function syntax.
+# Bindings require initializers. Assignment and named-function syntax
+# are unsupported.
 const missing: (U24) -> U24;
 fun old_definition(x: U24) -> U24 { x }
 
@@ -156,5 +157,5 @@ const cycle_b: U24 := cycle_a;
 
 Member/index syntax remains available from the existing expression grammar, but
 records, indexable types, and their semantic protocols are not defined here.
-Capturing mutable variables, generic inference, type functions, modules,
-primitive conversions are not silently selected by this catalog.
+Mutable captures, generic inference, type functions, modules, and primitive
+conversions remain deferred.

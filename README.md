@@ -11,8 +11,9 @@ comments, source positions, validity metadata, and recovery behavior. The
 expression APIs, diagnostics, and recovery. The
 [Lite syntax specification](docs/lite-syntax-design.md) covers constants, aliases,
 lambdas, types, blocks, returns, and file parsing. The main program in the
-[example catalog](docs/lite-syntax-examples.md) is parsed by the tests. The demo prints tokens, declarations, and syntax
-arenas; it does not execute Ogre Lite programs.
+[example catalog](docs/lite-syntax-examples.md) is parsed by the tests. The demo
+prints tokens, declarations, and syntax arenas; it does not execute Ogre Lite
+programs.
 
 For example, this source parses as a file:
 

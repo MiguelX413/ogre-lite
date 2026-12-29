@@ -201,6 +201,9 @@ with a structured limit diagnostic, subject to the diagnostic cap. File parsing
 keeps previously completed declarations when a hard limit stops the parse.
 The token buffer and comment collection remain complete; lexical validation still runs.
 These limits do not bound tokenization or the retained source/token buffer.
+Expression parsing and operations on boxed type trees still use the thread
+stack. Raising max_depth substantially can exhaust it; the iterative type parser
+alone does not make arbitrary nesting safe.
 
 If diagnostics exceed the cap, the result keeps the earliest source-ordered
 issues plus one `Limit(Diagnostics)` diagnostic, within the configured total.

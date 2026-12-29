@@ -16,7 +16,6 @@
 //!     ExprKind::Call { close: Some(_), .. }
 //! ));
 //! ```
-
 //!
 //! ```
 //! use parser::{parse_file, Parser};
@@ -43,6 +42,8 @@ use syntax::Token;
 /// Positive parsing budgets. Defaults: depth 256, nodes 100,000, diagnostics 100.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct ParseOptions {
+    /// Maximum expression/type nesting. Very large values can exhaust the thread
+    /// stack during expression parsing or recursive operations on inline types.
     pub max_depth: NonZeroUsize,
     pub max_nodes: NonZeroUsize,
     pub max_diagnostics: NonZeroUsize,
