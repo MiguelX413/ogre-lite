@@ -22,7 +22,7 @@ enum TypeTask<'src> {
 
 impl<'src> Parser<'src> {
     // Explicit continuations keep deeply nested inline types off the call stack.
-    pub(super) fn parse_type(&mut self, depth: usize) -> Option<Box<TypeExpr<'src>>> {
+    pub(super) fn parse_type(&mut self, depth: usize) -> Option<TypeExpr<'src>> {
         let mut tasks = vec![TypeTask::Parse(depth)];
         let mut values = Vec::new();
         while let Some(task) = tasks.pop() {
@@ -99,7 +99,7 @@ impl<'src> Parser<'src> {
                 }
             }
         }
-        Some(Box::new(values.pop().expect("parsed root type")))
+        Some(values.pop().expect("parsed root type"))
     }
 
     fn type_leaf(&mut self, token: Token<'src>) -> TypeExpr<'src> {
@@ -192,7 +192,7 @@ impl<'src> Parser<'src> {
         if let Some(span) = self.eat_punct(separator) {
             Ok(Some(Annotation {
                 separator: Some(span),
-                ty: *self.parse_type(depth).ok_or(())?,
+                ty: self.parse_type(depth).ok_or(())?,
             }))
         } else {
             Ok(None)

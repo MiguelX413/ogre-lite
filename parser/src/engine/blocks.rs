@@ -38,7 +38,7 @@ impl<'src> Parser<'src> {
             self.diagnose(DiagnosticKind::MissingColon, location);
             annotation = Some(Annotation {
                 separator: None,
-                ty: *self.parse_type(depth + 1)?,
+                ty: self.parse_type(depth + 1)?,
             });
         }
         let assignment = self.assignment();
@@ -76,7 +76,7 @@ impl<'src> Parser<'src> {
         let keyword = self.take().span;
         let name = self.binding_name(true, false);
         let assignment = self.assignment();
-        let target = *self.parse_type(depth + 1)?;
+        let target = self.parse_type(depth + 1)?;
         let semicolon = self.semicolon();
         let span = cover(keyword, semicolon.unwrap_or(target.span));
         Some(TypeAlias {
