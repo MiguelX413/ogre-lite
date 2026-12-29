@@ -3,6 +3,7 @@ mod tests {
     use parser::{ParseOptions, parse_expression_with_options, parse_file_with_options};
     use std::fmt::{self, Write};
     use std::num::NonZeroUsize;
+    use std::panic::catch_unwind;
     use std::process::Command;
 
     const PROBE: &str = "OGRE_DEEP_STACK_PROBE";
@@ -31,6 +32,7 @@ mod tests {
             ("x[", "]"),
             ("|| ", ""),
             ("- ", ""),
+            ("1 ** ", ""),
         ] {
             let source = format!("{}1{}", open.repeat(2_000), close.repeat(2_000));
             let parsed = parse_expression_with_options(&source, options());
@@ -44,24 +46,64 @@ mod tests {
     }
 
     fn types() {
+        for (open, close) in [("(", ")"), ("(U1) -> ", ""), ("(", ") -> U1")] {
+            let source = format!(
+                "type Deep := {}U1{};",
+                open.repeat(8_000),
+                close.repeat(8_000)
+            );
+            let parsed = parse_file_with_options(&source, options());
+            assert!(!parsed.has_errors(), "{open}: {:?}", parsed.diagnostics());
+            assert_eq!(parsed.declarations().len(), 1);
+            let ast::Declaration::Type(alias) = &parsed.declarations()[0] else {
+                panic!("type alias")
+            };
+            let (kind, span) = alias.target.clone().into_parts();
+            let extracted = ast::TypeExpr { kind, span };
+            assert_eq!(extracted, alias.target);
+            drop(extracted);
+            let copy = parsed.clone();
+            assert_eq!(copy, parsed);
+            let mut output = CountOutput(0);
+            write!(output, "{:?}", alias.target).unwrap();
+            assert!(output.0 > source.len());
+            drop(copy);
+            drop(parsed);
+        }
+    }
+
+    struct FormattingInterrupted;
+    struct InterruptAtName {
+        panic: bool,
+    }
+    impl Write for InterruptAtName {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            match (text, self.panic) {
+                ("Name", true) => std::panic::panic_any(FormattingInterrupted),
+                ("Name", false) => Err(fmt::Error),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    fn formatting_failure() {
         let source = format!("type Deep := {}U1{};", "(".repeat(8_000), ")".repeat(8_000));
         let parsed = parse_file_with_options(&source, options());
-        assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics());
-        assert_eq!(parsed.declarations().len(), 1);
+        assert!(!parsed.has_errors());
         let ast::Declaration::Type(alias) = &parsed.declarations()[0] else {
             panic!("type alias")
         };
-        let (kind, span) = alias.target.clone().into_parts();
-        let extracted = ast::TypeExpr { kind, span };
-        assert_eq!(extracted, alias.target);
-        drop(extracted);
-        let copy = parsed.clone();
-        assert_eq!(copy, parsed);
-        let mut output = CountOutput(0);
-        write!(output, "{parsed:?}").unwrap();
-        assert!(output.0 > source.len());
-        drop(copy);
-        drop(parsed);
+        // The Name is at the bottom of the tree, beyond several stack segments.
+        let mut writer = InterruptAtName { panic: false };
+        assert!(write!(writer, "{:?}", alias.target).is_err());
+        let panic = catch_unwind(|| {
+            let owned = alias.target.clone();
+            let mut writer = InterruptAtName { panic: true };
+            let _ = write!(writer, "{owned:?}");
+        })
+        .expect_err("the writer must interrupt formatting");
+        assert!(panic.is::<FormattingInterrupted>());
+        assert_eq!(parsed.clone(), parsed);
     }
 
     fn limits() {
@@ -97,6 +139,7 @@ mod tests {
                     "expressions" => expressions(),
                     "types" => types(),
                     "limits" => limits(),
+                    "formatting_failure" => formatting_failure(),
                     _ => panic!("unknown stack probe"),
                 })
                 .unwrap()
@@ -104,7 +147,8 @@ mod tests {
                 .unwrap();
             return;
         }
-        for probe in ["expressions", "types", "limits"] {
+        // Stack overflow aborts the process, so isolate each probe.
+        for probe in ["expressions", "types", "limits", "formatting_failure"] {
             let output = Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
