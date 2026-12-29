@@ -107,6 +107,21 @@ const returns: (U24) -> U24 := |x| {
     x
 };
 
+# Conditions and branches may be any expression, with or without braces.
+const max: (U24, U24) -> U24 := |a, b| if a > b then a else b;
+const compare: (U24, U24) -> U3 := |a, b|
+    if a == b then 0 else if a < b then 1 else 2;
+const conditionals: (U24) -> U24 := |x| {
+    # Without else, the result is unit. A final block needs no semicolon.
+    if x == 0 then { ret 1; }
+    if x == 1 then { ret 2; } else { sink(x); }
+
+    # The addition belongs to the else branch unless the conditional is grouped.
+    let in_else := if x > 9 then { x } else { 0 } + 1;
+    let whole := (if x > 9 then { x } else { 0 }) + 1;
+    in_else + whole
+};
+
 # Unit has primitive spelling (); Unit is an ordinary core alias.
 const sink: (U24) -> Unit := |_| {};
 const explicit_unit: () -> () := || ();

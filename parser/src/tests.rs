@@ -957,6 +957,9 @@ fn deeply_nested_blocks_and_lambdas_stop_at_the_default_limit() {
         "{ let x := ".repeat(1000),
         "{ ret ".repeat(1000),
         "f(".repeat(1000),
+        "if ".repeat(1000),
+        "if a then ".repeat(1000),
+        "if a then b else ".repeat(1000),
     ] {
         let parsed = parse_expression_with_options(&source, options(256, 100_000, 1000));
         assert!(kinds(&parsed).contains(&DiagnosticKind::Limit(LimitKind::Depth)));
@@ -1009,4 +1012,143 @@ fn file_recovery_keeps_aliases_after_unclosed_blocks_and_respects_junk_nesting()
         panic!()
     };
     assert!(matches!(binding.name,ast::BindingName::Named {name,..} if name.text=="next"));
+}
+
+fn recovers(source: &str, expected: &str, diagnostics: &[DiagnosticKind]) {
+    let parsed = parse_expression(source);
+    assert_eq!(root_shape(&parsed), expected, "{source}");
+    assert_eq!(kinds(&parsed), diagnostics, "{source}");
+}
+/// Parses a block, returning the shapes of its expression statements and tail.
+fn block_shapes(source: &str) -> (Vec<String>, Vec<DiagnosticKind>) {
+    let parsed = parse_expression(source);
+    let ExprKind::Block {
+        statements, tail, ..
+    } = &parsed.ast().get(parsed.root()).unwrap().kind
+    else {
+        panic!("{source}")
+    };
+    let shapes = statements
+        .iter()
+        .filter_map(|id| match parsed.ast().statement(*id).unwrap().kind {
+            ast::StmtKind::Expression { expression, .. } => Some(expression),
+            _ => None,
+        })
+        .chain(*tail)
+        .map(|id| shape(&parsed, id))
+        .collect();
+    (shapes, kinds(&parsed))
+}
+
+#[test]
+fn leading_conditionals_take_whole_expressions() {
+    for (source, expected) in [
+        ("if a then b else c", "if(a, b, c)"),
+        ("if a then b", "if(a, b)"),
+        ("if a then {} else {}", "if(a, block, block)"),
+        (
+            "if a < b then a + 1 else b + 1",
+            "if(chain(a, Lt b), Plus(a, 1), Plus(b, 1))",
+        ),
+        ("if a then {} else {} + 1", "if(a, block, Plus(block, 1))"),
+        ("if a then f else g(x)", "if(a, f, call(g, [x]))"),
+        ("(if a then b else c) + 1", "Plus(group(if(a, b, c)), 1)"),
+        (
+            "1 + if a then b else c + 2",
+            "Plus(1, if(a, b, Plus(c, 2)))",
+        ),
+        (
+            "if a then b else if c then d else e",
+            "if(a, b, if(c, d, e))",
+        ),
+        ("if a then if b then c else d", "if(a, if(b, c, d))"),
+        (
+            "if a then if b then c else d else e",
+            "if(a, if(b, c, d), e)",
+        ),
+        ("if if a then b else c then d", "if(if(a, b, c), d)"),
+        ("f(if a then b, c)", "call(f, [if(a, b), c])"),
+    ] {
+        clean(source, expected);
+    }
+}
+
+#[test]
+fn conditional_keywords_and_spans_are_retained() {
+    let source = "if a then b else c ";
+    let parsed = parse_expression(source);
+    let root = parsed.ast().get(parsed.root()).unwrap();
+    let ExprKind::If {
+        form: IfForm::Leading { then: Some(then) },
+        keyword,
+        else_branch: Some(branch),
+        ..
+    } = root.kind
+    else {
+        panic!()
+    };
+    let text = |span: syntax::Span| &source[span.byte_start..span.byte_end];
+    assert_eq!(
+        [keyword, then, branch.keyword, root.span].map(text),
+        ["if", "then", "else", "if a then b else c"]
+    );
+}
+
+#[test]
+fn conditionals_ending_in_blocks_may_omit_semicolons() {
+    for (source, expected) in [
+        (
+            "{ if a then {} if b then {} else {} c }",
+            vec!["if(a, block)", "if(b, block, block)", "c"],
+        ),
+        (
+            "{ if a then b else if c then {} d }",
+            vec!["if(a, b, if(c, block))", "d"],
+        ),
+        ("{ if a then b; c }", vec!["if(a, b)", "c"]),
+        ("{ if a then b }", vec!["if(a, b)"]),
+    ] {
+        assert_eq!(
+            block_shapes(source),
+            (expected.iter().map(ToString::to_string).collect(), vec![]),
+            "{source}"
+        );
+    }
+    let (shapes, diagnostics) = block_shapes("{ if a then b c }");
+    assert_eq!(shapes, ["if(a, b)", "c"]);
+    assert_eq!(diagnostics, [DiagnosticKind::MissingSemicolon]);
+    let parsed = parse_expression("|| { if a then { ret; } b }");
+    assert_eq!(parsed.diagnostics(), []);
+}
+
+#[test]
+fn malformed_conditionals_keep_their_remaining_parts() {
+    use DiagnosticKind::{ExpectedExpression, ExpectedMember, MissingThen, UnexpectedToken};
+    for (source, expected, diagnostic) in [
+        ("if a {} else b", "if(a, block, b)", MissingThen),
+        ("if a else b", "if(a, error, b)", MissingThen),
+        ("if a", "if(a, error)", MissingThen),
+        ("if then b else c", "if(error, b, c)", ExpectedExpression),
+        ("if a then else c", "if(a, error, c)", ExpectedExpression),
+        ("if a then b else", "if(a, b, error)", ExpectedExpression),
+        ("if a + then b", "if(Plus(a, error), b)", ExpectedExpression),
+        ("if a. then b", "if(member(a, missing), b)", ExpectedMember),
+        ("if a = 3 then b else c", "if(a, b, c)", UnexpectedToken),
+        (
+            "if @ a then b",
+            "if(error, b)",
+            DiagnosticKind::UnsupportedOperator(Punct::At),
+        ),
+    ] {
+        recovers(source, expected, &[diagnostic]);
+    }
+    for keyword in ["then", "else"] {
+        let (shapes, diagnostics) = block_shapes(&format!("{{ a; {keyword} {{ b }} c }}"));
+        assert_eq!(shapes, ["a", "block", "c"]);
+        assert_eq!(diagnostics, [UnexpectedToken]);
+        let (shapes, _) = block_shapes(&format!("{{ a {keyword}; f({keyword}); c }}"));
+        assert_eq!(shapes.last().unwrap(), "c");
+    }
+    let parsed = parse_file("const a: U1 := if b then { c; const d: U1 := if e then f;");
+    assert_eq!(parsed.declarations().len(), 2);
 }

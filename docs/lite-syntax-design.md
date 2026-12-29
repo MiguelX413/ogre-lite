@@ -43,7 +43,8 @@ This supersedes allowing either identifier category for declarations/parameters.
 Bool is not a special language type or keyword. Core source defines
 `type Bool := U1; const true: Bool := 1; const false: Bool := 0;` through ordinary
 language facilities. Comparison results are U1. Module/import/prelude loading
-rules remain deferred. Both fun and fn are ordinary identifiers. Const, type, let, and ret are keywords.
+rules remain deferred. Both fun and fn are ordinary identifiers. Const, type, let, ret,
+if, then, and else are keywords.
 
 ## Constants and local bindings
 
@@ -113,6 +114,21 @@ including from nested blocks. Returns are statements with required semicolons,
 not expression operands. Retain returns outside lambdas with syntax diagnostics,
 and retain unreachable syntax for later analysis.
 
+## Conditionals
+
+`if condition then a else b` is an expression. The condition and both branches
+may be any expression, with or without braces. `else` is optional; a conditional
+without it yields unit. Type checking will later require a Bool condition and
+compatible branches.
+
+The condition and branches are whole expressions, so each takes all following
+operators and calls: `if x then { a } else { b } + 1` adds to the else branch.
+Group the conditional to use its result as an operand. `else` belongs to the
+nearest `if` that can take it, and `else if` chains need no extra syntax.
+
+A non-final conditional may omit its semicolon when its last branch is a block.
+A return is a statement, so an early return is `if done then { ret; }`.
+
 ## AST and public API
 
 The AST stores expressions and statements in separate arenas with ExprId and
@@ -155,8 +171,13 @@ conservatively. Const is a recovery boundary for unclosed blocks so later file
 declarations survive. In file mode, a type alias also ends an unclosed block
 when no matching block closer is ahead; aliases in balanced blocks remain local.
 
+A missing `then` keeps the following branch. Unexpected text before a matching
+`then` is skipped. Missing conditions and branches become Error nodes. A stray
+`then` or `else` is reported, and the expression after it is retained.
+
 Combined max_nodes counts expressions, statements, inline types, and file
-declarations. Max_depth covers types, lambdas, and blocks. Defaults remain depth
+declarations. Max_depth covers types, lambdas, blocks,
+and conditionals, including each link of an `else if` chain. Defaults remain depth
 256, nodes 100,000, diagnostics 100. Hard limits stop structural parsing, preserve
 completed file declarations and all tokens/comments, and maintain the expression
 root guarantee. Existing diagnostic ordering/truncation and token validation stay.

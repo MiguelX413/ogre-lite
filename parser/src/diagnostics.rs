@@ -21,6 +21,7 @@ pub enum DiagnosticKind {
     MissingColon,
     MissingArrow,
     MissingBar,
+    MissingThen,
     MissingConstType,
     ReturnOutsideFunction,
     MissingComma,

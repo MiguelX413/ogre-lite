@@ -192,12 +192,7 @@ impl<'src> Parser<'src> {
         {
             return Some(BlockItem::Tail(expression));
         }
-        if semi.is_none()
-            && !matches!(
-                self.builder.get(expression).expect("expression").kind,
-                ExprKind::Block { .. }
-            )
-        {
+        if semi.is_none() && !self.ends_with_block(expression) {
             let location = point(self.current_span());
             self.diagnose(DiagnosticKind::MissingSemicolon, location);
         }

@@ -1,4 +1,5 @@
 mod blocks;
+mod conditionals;
 mod functions;
 mod types;
 
@@ -9,9 +10,10 @@ use crate::{
 };
 use ast::{
     Annotation, AstBuilder, AstComment, BinaryOp, Binding, BindingName, ComparisonLink,
-    ComparisonOp, Declaration, ExprId, ExprKind, MemberName, Name, NameKind, Parameter, StmtId,
-    StmtKind, TypeAlias, TypeExpr, TypeKind, UnaryOp,
+    ComparisonOp, Declaration, ElseBranch, ExprId, ExprKind, IfForm, MemberName, Name, NameKind,
+    Parameter, StmtId, StmtKind, TypeAlias, TypeExpr, TypeKind, UnaryOp,
 };
+use conditionals::Conditionals;
 use syntax::{Comment, Delimiter, Keyword, Literal, Punct, Span, Token, TokenType};
 
 const POSTFIX: u8 = 23;
@@ -91,6 +93,7 @@ fn starts_expression(kind: TokenType) -> bool {
         TokenType::Ident { .. }
             | TokenType::ProperIdent { .. }
             | TokenType::Literal(_)
+            | TokenType::Keyword(Keyword::If)
             | TokenType::Delimiter(Delimiter::ParLeft | Delimiter::CurlyLeft)
             | TokenType::Punct(Punct::Plus | Punct::Minus | Punct::Not | Punct::Tilde | Punct::Or)
     )
@@ -199,6 +202,7 @@ struct Parser<'src> {
     nodes: usize,
     lambda_depth: usize,
     file_mode: bool,
+    conditionals: Conditionals,
 }
 
 impl<'src> Parser<'src> {
@@ -384,6 +388,7 @@ impl<'src> Parser<'src> {
         loop {
             let token = self.current();
             if boundary(token.token_type)
+                || self.conditionals.is_paired(self.cursor)
                 || infix(token.token_type).is_some()
                 || matches!(
                     token.token_type,
@@ -436,6 +441,7 @@ impl<'src> Parser<'src> {
                     cover(token.span, self.span(operand)),
                 )
             }
+            TokenType::Keyword(Keyword::Then | Keyword::Else) => self.branch_keyword(depth),
             _ => {
                 if boundary(token.token_type) {
                     self.diagnose(DiagnosticKind::ExpectedExpression, token.span);
@@ -565,6 +571,7 @@ impl<'src> Parser<'src> {
         } else {
             self.diagnose(DiagnosticKind::ExpectedMember, point(token.span));
             if !statement_start(token.token_type)
+                && !self.conditionals.is_paired(self.cursor)
                 && matches!(
                     token.token_type,
                     TokenType::Keyword(_)
@@ -594,6 +601,7 @@ impl<'src> Parser<'src> {
         let mut left = match self.current().token_type {
             TokenType::Delimiter(Delimiter::CurlyLeft) => self.block(depth)?,
             TokenType::Punct(Punct::Or) => self.lambda(depth)?,
+            TokenType::Keyword(Keyword::If) => self.conditional(depth)?,
             _ => self.primary(depth)?,
         };
         loop {
@@ -711,6 +719,7 @@ fn parser<'src>(
     }
     Parser {
         source,
+        conditionals: Conditionals::new(&tokens),
         tokens,
         cursor: 0,
         builder: AstBuilder::new(source),
