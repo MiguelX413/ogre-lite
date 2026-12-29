@@ -1,4 +1,4 @@
-//! An immutable expression arena with borrowed source text.
+//! Immutable expression and statement arenas with borrowed source text.
 
 mod nodes;
 mod validation;

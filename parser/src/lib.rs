@@ -1,4 +1,4 @@
-//! Expression parsing with a partial arena AST and structured diagnostics.
+//! File and expression parsing with partial ASTs and structured diagnostics.
 //!
 //! ```
 //! use ast::ExprKind;
@@ -15,6 +15,19 @@
 //!     incomplete.ast().get(incomplete.root()).unwrap().kind,
 //!     ExprKind::Call { close: Some(_), .. }
 //! ));
+//! ```
+
+//!
+//! ```
+//! use parser::{parse_file, Parser};
+//!
+//! let source = "type Word := U24; const add := |x: Word, y: Word| => Word x + y;";
+//! let parsed = parse_file(source);
+//! assert!(!parsed.has_errors());
+//! assert_eq!(parsed.declarations().len(), 2);
+//! assert_eq!(Parser::new(source).parse_file().unwrap(), parsed);
+//! let tokens = parsed.tokens().to_vec();
+//! assert_eq!(Parser::from_tokens(source, tokens).parse_file().unwrap(), parsed);
 //! ```
 
 mod diagnostics;

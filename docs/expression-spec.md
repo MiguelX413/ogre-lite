@@ -1,8 +1,10 @@
-# Ogre expression parser, v1
+# Ogre Lite expression parser
 
-This stage parses one expression. Declarations, statements, function definitions,
-control flow, type checking, and code generation remain future work. Source text
-follows the [lexical specification](lexical-spec.md).
+The expression entry point parses one complete expression, including lambdas,
+blocks, and unit values. File parsing and the extended grammar are covered by the
+[Lite syntax specification](lite-syntax-design.md). Type checking and code
+generation remain future work. Source text follows the
+[lexical specification](lexical-spec.md).
 
 ## Workspace and API
 
@@ -15,7 +17,7 @@ The workspace separates shared types from their consumers:
 | `ast` | Expression nodes, typed IDs, comments, and arena construction |
 | `parser` | Pratt expression parsing, recovery, and structured diagnostics |
 
-The parser provides four entry points:
+Expression parsing has four convenience entry points:
 
 ```text
 parse_expression(source: &str) -> ParsedExpression<'_>
@@ -55,6 +57,12 @@ callers are responsible for supplying a correct keyword or operator kind.
 Accepted lexemes are rebound to slices of the supplied source without copying
 text. The original source must outlive the parsed result.
 
+The consuming `Parser` builder also provides `parse_expression()` and
+`parse_file()`. Construction is lazy; supplied tokens are checked at parse time.
+Both builder parse methods return `Result` for consistency with supplied-token
+validation. The source convenience functions avoid exposing that input error.
+See the [file APIs](lite-syntax-design.md#ast-and-public-api) for their equivalents.
+
 ## Arena and source data
 
 `Ast` stores expressions in an append-only vector addressed by opaque `ExprId`
@@ -68,12 +76,15 @@ references; its caller supplies accurate line/column positions.
 Each expression has a full `Span`, using the byte and line/scalar-column ranges
 from the lexical specification. Unary, binary, and comparison operators have
 separate symbol spans. Member names and their dots retain separate spans too.
-Group, Call, and Index nodes store opening spans and optional closing spans;
-`None` records a missing closer rather than an invented source delimiter.
+Group, Call, Unit, Block, Lambda, and Index nodes store opening spans and optional
+closing spans; `None` records a missing closer rather than an invented source
+delimiter.
 
-Node forms are `Error`, `Name`, `Literal`, `Group`, `Unary`, `Binary`,
-`CompareChain`, `Call`, `Member`, and `Index`. Names and literals retain borrowed
-raw text and their lexical kind/validity metadata. Dedicated `UnaryOp`,
+Node forms are `Error`, `Name`, `Literal`, `Unit`, `Group`, `Lambda`, `Block`,
+`Unary`, `Binary`, `CompareChain`, `Call`, `Member`, and `Index`. Calls also
+retain comma spans. Statement nodes occupy a separate typed arena; types remain
+inline syntax nodes. Names and literals retain borrowed raw text and their
+lexical kind/validity metadata. Dedicated `UnaryOp`,
 `BinaryOp`, and `ComparisonOp` enums contain only the operators for each form.
 A Member with no recovered name retains its base and dot with `member = None`.
 
@@ -84,9 +95,9 @@ malformed comments as well.
 
 ## Grammar and precedence
 
-Primary expressions are names, literals, and parenthesized expressions.
-Parentheses preserve an explicit Group node. Unit `()` and tuple `(a, b)` forms
-are unsupported.
+Primary expressions include names, literals, lambdas, blocks, and parenthesized
+expressions. Empty parentheses produce Unit; nonempty parentheses preserve an
+explicit Group node. Tuple `(a, b)` forms remain unsupported.
 
 Calls, members, and indices accept arbitrary expression bases and chain from
 left to right: `f(x).field[i](y)` and `(a + b)(x)` are syntactically valid.
@@ -120,7 +131,9 @@ Precedence is listed from tightest to loosest:
 Thus `-2 ** 2` is `(-2) ** 2`, `2 ** 3 ** 2` is `2 ** (3 ** 2)`,
 `2 ** -3` is allowed, and `a + b << c` is `(a + b) << c`. Tokenizer aliases,
 such as `不` for `!`, retain their operator meaning. No operator is evaluated by
-the parser.
+the parser. An operand-position `|` begins a lambda whose body includes the full
+following expression. Infix `|` remains a binary operator. Call, lambda, and
+function-type lists retain source sugar for later curried lowering.
 
 All comparisons use CompareChain, even a single comparison. The node stores a
 first operand followed by ordered operator/next-operand links. Later lowering
@@ -129,9 +142,11 @@ compares `a` with `b`, then `b` with `c`. Equality chains follow the same rule.
 Relational and equality precedence tiers remain separate: `a < b == c` compares
 the result of `(a < b)` with `c`, rather than forming a mixed chain.
 
-Assignment (`=` or `:=`), arrows, quantifiers, `++`/`--`, and the special `%`/`|`
-arithmetic variants are unsupported. Their tokens remain whole during recovery;
-`++x` is not reinterpreted as two unary pluses.
+Assignment expressions, quantifiers, `++`/`--`, and the special `%`/`|`
+arithmetic variants are unsupported. `:=`, `->`, and `=>` have defined roles in
+bindings, types, and lambda annotations; they are not binary expression operators.
+Unsupported operator tokens remain whole during recovery; `++x` is not
+reinterpreted as two unary pluses.
 
 ## Diagnostics and recovery
 
@@ -159,8 +174,8 @@ Recovery preserves useful structure:
 | `value.` | Member with its base and dot, but no name |
 | `a b` | Root `a`, with one trailing-input diagnostic covering `b` |
 
-A missing operand at a comma, closing delimiter, or EOF becomes a zero-width
-Error node without consuming that boundary. A mismatched closer belonging to an
+A missing operand at a comma, semicolon, statement starter, closing delimiter,
+or EOF becomes a zero-width Error node without consuming that boundary. A mismatched closer belonging to an
 enclosing construct is left for that construct; other mismatched closers are
 diagnosed and consumed. Extra text inside grouping or indexing is skipped to a
 matching closer or an enclosing boundary. At top level, remaining non-comment
@@ -177,13 +192,14 @@ emission order.
 
 | Field | Default |
 | --- | --- |
-| `max_depth` | 256 recursive expression levels |
-| `max_nodes` | 100,000 expression nodes |
+| `max_depth` | 256 nested expression/type levels |
+| `max_nodes` | 100,000 shared expression, statement, type, and file-declaration nodes |
 | `max_diagnostics` | 100 diagnostics |
 
 A depth or node limit stops expression parsing and returns a valid Error root
-with a structured limit diagnostic, subject to the diagnostic cap. The token
-buffer and comment collection remain complete; lexical validation still runs.
+with a structured limit diagnostic, subject to the diagnostic cap. File parsing
+keeps previously completed declarations when a hard limit stops the parse.
+The token buffer and comment collection remain complete; lexical validation still runs.
 These limits do not bound tokenization or the retained source/token buffer.
 
 If diagnostics exceed the cap, the result keeps the earliest source-ordered

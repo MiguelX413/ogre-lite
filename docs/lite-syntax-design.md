@@ -1,6 +1,7 @@
 # Ogre Lite runtime syntax design
 
-Approved design; implementation is proceeding in verified increments. This document supersedes
+The parser implements this syntax contract. Semantic rules described here guide
+future stages; they are not executed by parsing. This document supersedes
 conflicting earlier interview proposals. See the [review examples](lite-syntax-examples.md).
 Type functions and kinds are [deferred separately](lite-type-functions-exploration.md).
 
@@ -16,7 +17,7 @@ that the parser implements it.
 Before each implementation commit, review all uncommitted changes for correctness,
 soundness, simplicity, and natural, accurate documentation/comments/examples.
 Run the actual CI checks locally, commit, push to Lite, then start the next
-increment. Preserve existing lint preferences. No code changes until approval.
+increment. Preserve existing lint preferences. The runtime syntax foundation was approved before implementation.
 
 ## Integers, aliases, and names
 
@@ -42,8 +43,7 @@ This supersedes allowing either identifier category for declarations/parameters.
 Bool is not a special language type or keyword. Core source defines
 `type Bool := U1; const true: Bool := 1; const false: Bool := 0;` through ordinary
 language facilities. Comparison results are U1. Module/import/prelude loading
-rules remain deferred. Both fun and fn are ordinary identifiers; add const as a
-keyword, retaining type, let, and ret.
+rules remain deferred. Both fun and fn are ordinary identifiers. Const, type, let, and ret are keywords.
 
 ## Constants and local bindings
 
@@ -89,8 +89,9 @@ forward references and recursion through function bodies. Later analysis rejects
 constant-value dependency cycles.
 
 Function types nest, associate right, support grouping and trailing parameter
-commas, and have zero-argument forms `() -> Type`. Tuple types/values remain deferred. Standalone () is the primitive unit type
-and value, distinct from a zero-argument parameter list by context. Core may
+commas, and have zero-argument forms `() -> Type`. Tuple types/values remain
+deferred. Standalone () is the primitive unit type and value, distinct from a
+zero-argument parameter list by context. Core may
 define `type Unit := ();` through the ordinary alias mechanism.
 
 Expected types supply lambda parameter/results. Local inference is monomorphic
@@ -114,14 +115,14 @@ and retain unreachable syntax for later analysis.
 
 ## AST and public API
 
-Keep the expression arena, add a StmtId arena, and require children to exist
-before parents, including references across arenas. Lambda and Block are
-expression nodes. Blocks retain ordered statements and an optional final ExprId.
+The AST stores expressions and statements in separate arenas with ExprId and
+StmtId indices. Children must exist before parents, including across arenas.
+Lambda and Block are expression nodes. Blocks retain ordered statements and an optional final ExprId.
 Files retain ordered inline declarations referencing expressions. No FunctionId
 arena is needed. Alias statements/file declarations retain inline type syntax.
 
-Types are inline spanned Name, Function, Group, or Error nodes with boxed children
-where necessary. Omitted annotations differ from malformed Error types. Preserve
+Types are inline spanned Name, Unit, Function, Group, or Error nodes with boxed
+children where necessary. Omitted annotations differ from malformed Error types. Preserve
 missing parameter/type slots and distinguish ignored names from missing names.
 Retain keyword, colon, :=, =>, ->, comma, bar, semicolon, and delimiter spans,
 including explicit missing-punctuation data. Preserve borrowed raw leaves,
@@ -130,12 +131,14 @@ lexical metadata, all tokens, comments, and source-ordered structured diagnostic
 ParsedFile owns AST, declarations, tokens, and diagnostics while borrowing source;
 no synthetic expression root is required. ParsedExpression keeps a valid root.
 
-Parser::new(source) and Parser::from_tokens(source, tokens) return the same
-consuming builder, with with_options and Result-returning parse_file/parse_expression
-methods. Tokenization/structural token validation happens lazily once at parsing.
+`Parser::new(source)` and `Parser::from_tokens(source, tokens)` return the same
+consuming builder, with `with_options` and Result-returning `parse_file` and
+`parse_expression` methods. Tokenization or structural token validation happens
+lazily once at parsing.
 Input errors are for inconsistent supplied buffers, not malformed source.
-Keep existing expression convenience APIs and add parse_file,
-parse_file_with_options, parse_file_tokens, parse_file_tokens_with_options.
+The file convenience APIs are `parse_file`, `parse_file_with_options`,
+`parse_file_tokens`, and `parse_file_tokens_with_options`; existing expression
+convenience APIs remain available.
 Source convenience APIs return results directly; token APIs return Result.
 
 ## Recovery, limits, and acceptance
@@ -148,7 +151,8 @@ complete explicit lambda signature supplies it.
 Recover missing lambda commas while retaining later parameters. Missing bars
 before recognizable bodies preserve those bodies. Ambiguous cases may recover
 conservatively. Const is a recovery boundary for unclosed blocks so later file
-declarations survive. Type-alias recovery boundaries need corresponding treatment.
+declarations survive. In file mode, a type alias also ends an unclosed block
+when no matching block closer is ahead; aliases in balanced blocks remain local.
 
 Combined max_nodes counts expressions, statements, inline types, and file
 declarations. Max_depth covers types, lambdas, and blocks. Defaults remain depth
@@ -156,6 +160,8 @@ declarations. Max_depth covers types, lambdas, and blocks. Defaults remain depth
 completed file declarations and all tokens/comments, and maintain the expression
 root guarantee. Existing diagnostic ordering/truncation and token validation stay.
 
-Test keywords, lambdas/types/currying syntax, aliases, blocks, statements, raw
-metadata/spans, recovery, API equivalence, supplied buffers, and shared budgets.
-Update the public specifications, README, and demo during implementation.
+Tests cover keywords, lambdas/types/currying syntax, aliases, blocks, statements,
+raw metadata/spans, recovery, API equivalence, supplied buffers, and shared budgets.
+The first Ogre code block in the example catalog is parsed by the test suite.
+Comments are preserved as source-ordered AST trivia. Token validation, limits,
+and builder access remain available to tools without running semantic analysis.

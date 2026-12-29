@@ -1,4 +1,4 @@
-use parser::parse_expression;
+use parser::{parse_expression, parse_file};
 use tokenizer::split_tokens;
 
 pub fn main() {
@@ -15,7 +15,7 @@ pub fn main() {
         "cat- 324_32432432432-ref",
         "{2133 ** 21} % 2",
         r#"let my_string := "lol\"test";
-let xd: Int := 2;
+let xd: U24 := 2;
 let multi_line_str := "xd\
 sus";"#,
         "let _ := 5;",
@@ -42,4 +42,26 @@ sus";"#,
         println!("  Comments: {:?}", parsed.ast().comments());
         println!("  Diagnostics: {:?}", parsed.diagnostics());
     }
+
+    let source = r#"type Bool := U1;
+type Unit := ();
+const true: Bool := 1;
+const add := |x: U24, y: U24| => U24 x + y;
+const add_two: (U24) -> U24 := add(2);
+const example: () -> U24 := || {
+    let local := |value: U24| add_two(value);
+    ret local(3);
+};"#;
+    let parsed = parse_file(source);
+    println!("File syntax: {source}");
+    for declaration in parsed.declarations() {
+        println!("  Declaration: {declaration:?}");
+    }
+    for (id, node) in parsed.ast().iter() {
+        println!("  {id:?}: {node:?}");
+    }
+    for (id, statement) in parsed.ast().statements() {
+        println!("  {id:?}: {statement:?}");
+    }
+    println!("  Diagnostics: {:?}", parsed.diagnostics());
 }

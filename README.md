@@ -1,14 +1,30 @@
-# Ogre
+# Ogre Lite
 
-Ogre is an experimental programming language implementation. The workspace
-contains a zero-copy tokenizer, an arena AST, and a recoverable expression
-parser. Type checking and code generation are not implemented yet.
+Ogre Lite is an experimental programming language implementation. The workspace
+contains a zero-copy tokenizer, immutable expression and statement arenas, and a
+recoverable parser for expressions and files. Type checking, constant evaluation,
+closure conversion, and code generation are not implemented yet.
 
 The [lexical specification](docs/lexical-spec.md) defines identifiers, literals,
 comments, source positions, validity metadata, and recovery behavior. The
 [expression specification](docs/expression-spec.md) covers the AST, precedence,
-parser APIs, diagnostics, and recovery. The demo prints token streams and parsed
-expression arenas.
+expression APIs, diagnostics, and recovery. The
+[Lite syntax specification](docs/lite-syntax-design.md) covers constants, aliases,
+lambdas, types, blocks, returns, and file parsing. The main program in the
+[example catalog](docs/lite-syntax-examples.md) is parsed by the tests. The demo prints tokens, declarations, and syntax
+arenas; it does not execute Ogre Lite programs.
+
+For example, this source parses as a file:
+
+```ogre
+type Bool := U1;
+const true: Bool := 1;
+const add := |x: U24, y: U24| => U24 x + y;
+const add_two: (U24) -> U24 := add(2);
+```
+
+The syntax preserves curried parameter and argument lists for later lowering.
+Integer names such as U24 remain type-name syntax until type resolution.
 
 Run the examples:
 
