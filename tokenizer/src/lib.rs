@@ -14,15 +14,13 @@
 //! assert_eq!(tokens[3].token_type, TokenType::Eof);
 //! ```
 
-pub use crate::types::{
-    Base, Comment, Delimiter, Keyword, LineColumn, Literal, NumericIssues, Punct, Span, Token,
-    TokenType,
-};
 use std::borrow::Cow;
 use std::fmt::{Display, Formatter};
 use std::iter::FusedIterator;
-
-mod types;
+pub use syntax::{
+    Base, Comment, Delimiter, Keyword, LineColumn, Literal, NumericIssues, Punct, Span, Token,
+    TokenType,
+};
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct SplitTokens<'a> {

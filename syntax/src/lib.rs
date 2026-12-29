@@ -1,3 +1,7 @@
+//! Shared source positions and lexical token types.
+
+mod impls;
+
 #[derive(Copy, Clone, Default, Debug, Eq, Hash, PartialEq)]
 pub struct Span {
     pub start: LineColumn,
@@ -32,7 +36,9 @@ impl LineColumn {
         Self { line, column }
     }
 
-    pub(crate) fn advance(&mut self, text: &str) {
+    /// Advances over a source segment, counting CRLF as one line break.
+    /// Segment boundaries must not split a CRLF pair.
+    pub fn advance(&mut self, text: &str) {
         let mut previous_cr = false;
         for c in text.chars() {
             match c {

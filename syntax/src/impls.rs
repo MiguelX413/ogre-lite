@@ -1,6 +1,6 @@
 use std::fmt::{Display, Formatter};
 
-use crate::types::defs::{Delimiter, Keyword, Punct};
+use crate::{Delimiter, Keyword, Punct};
 
 impl Display for Punct {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
