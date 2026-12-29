@@ -42,8 +42,8 @@ use syntax::Token;
 /// Positive parsing budgets. Defaults: depth 256, nodes 100,000, diagnostics 100.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct ParseOptions {
-    /// Maximum expression/type nesting. Very large values can exhaust the thread
-    /// stack during expression parsing or recursive operations on inline types.
+    /// Maximum expression/type nesting. Recursive parsing grows the stack on
+    /// demand; reaching this budget still produces a structured limit diagnostic.
     pub max_depth: NonZeroUsize,
     pub max_nodes: NonZeroUsize,
     pub max_diagnostics: NonZeroUsize,

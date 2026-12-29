@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+stacker.workspace = true
 syntax = { path = "../syntax" }
 tokenizer = { path = "../tokenizer" }
 ast = { path = "../ast" }

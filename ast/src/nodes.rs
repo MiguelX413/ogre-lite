@@ -1,4 +1,5 @@
 use crate::{ExprId, Name};
+use std::fmt::{self, Debug, Formatter};
 use syntax::Span;
 
 /// A statement index, valid only in the arena that created it.
@@ -12,10 +13,58 @@ impl StmtId {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TypeExpr<'src> {
     pub kind: TypeKind<'src>,
     pub span: Span,
+}
+
+impl<'src> TypeExpr<'src> {
+    /// Extracts owned fields without recursively dropping the original kind.
+    #[must_use]
+    pub fn into_parts(mut self) -> (TypeKind<'src>, Span) {
+        (
+            std::mem::replace(&mut self.kind, TypeKind::Error),
+            self.span,
+        )
+    }
+}
+
+fn with_type_stack<R, F: FnOnce() -> R>(operation: F) -> R {
+    stacker::maybe_grow(64 * 1024, 1024 * 1024, operation)
+}
+
+impl Clone for TypeExpr<'_> {
+    fn clone(&self) -> Self {
+        with_type_stack(|| Self {
+            kind: self.kind.clone(),
+            span: self.span,
+        })
+    }
+}
+
+impl Debug for TypeExpr<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        with_type_stack(|| {
+            f.debug_struct("TypeExpr")
+                .field("kind", &self.kind)
+                .field("span", &self.span)
+                .finish()
+        })
+    }
+}
+
+impl PartialEq for TypeExpr<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        with_type_stack(|| self.kind == other.kind && self.span == other.span)
+    }
+}
+impl Eq for TypeExpr<'_> {}
+
+impl Drop for TypeExpr<'_> {
+    fn drop(&mut self) {
+        let kind = std::mem::replace(&mut self.kind, TypeKind::Error);
+        with_type_stack(|| drop(kind));
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

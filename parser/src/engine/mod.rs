@@ -585,6 +585,11 @@ impl<'src> Parser<'src> {
         )
     }
     fn expression(&mut self, min_bp: u8, depth: usize) -> Option<ExprId> {
+        stacker::maybe_grow(64 * 1024, 1024 * 1024, || {
+            self.expression_inner(min_bp, depth)
+        })
+    }
+    fn expression_inner(&mut self, min_bp: u8, depth: usize) -> Option<ExprId> {
         self.enter(depth)?;
         let mut left = match self.current().token_type {
             TokenType::Delimiter(Delimiter::CurlyLeft) => self.block(depth)?,

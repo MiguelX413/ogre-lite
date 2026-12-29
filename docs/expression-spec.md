@@ -88,6 +88,10 @@ lexical kind/validity metadata. Dedicated `UnaryOp`,
 `BinaryOp`, and `ComparisonOp` enums contain only the operators for each form.
 A Member with no recovered name retains its base and dot with `member = None`.
 
+Type nodes have a custom destructor that protects recursive cleanup. Use
+`TypeExpr::into_parts()` to move a node's owned kind and span out; borrowed field
+access remains unchanged.
+
 Comments, including documentation comments, remain in a source-ordered
 collection accessible through `Ast::comments`. They are trivia during expression
 parsing, never expression operands. The result retains trailing comments and
@@ -201,9 +205,11 @@ with a structured limit diagnostic, subject to the diagnostic cap. File parsing
 keeps previously completed declarations when a hard limit stops the parse.
 The token buffer and comment collection remain complete; lexical validation still runs.
 These limits do not bound tokenization or the retained source/token buffer.
-Expression parsing and operations on boxed type trees still use the thread
-stack. Raising max_depth substantially can exhaust it; the iterative type parser
-alone does not make arbitrary nesting safe.
+Recursive expression parsing uses checked stack growth when needed. Boxed type
+nodes protect cloning, comparison, formatting, and destruction the same way.
+These operations can handle large custom depths without relying on the thread's
+initial stack size; configured depth and node limits still apply. Growing stacks
+uses additional memory.
 
 If diagnostics exceed the cap, the result keeps the earliest source-ordered
 issues plus one `Limit(Diagnostics)` diagnostic, within the configured total.
