@@ -1,0 +1,631 @@
+use crate::diagnostics::Diagnostics;
+use crate::{
+    DetailKind, Diagnostic, DiagnosticDetail, DiagnosticKind, LimitKind, ParseOptions,
+    ParsedExpression,
+};
+use ast::{
+    AstBuilder, AstComment, BinaryOp, ComparisonLink, ComparisonOp, ExprId, ExprKind, MemberName,
+    Name, NameKind, UnaryOp,
+};
+use syntax::{Comment, Delimiter, Literal, Punct, Span, Token, TokenType};
+
+const POSTFIX: u8 = 23;
+const PREFIX: u8 = 21;
+
+enum Infix {
+    Binary(BinaryOp, u8, bool),
+    Compare(ComparisonOp, u8),
+}
+fn infix(kind: TokenType) -> Option<Infix> {
+    let TokenType::Punct(p) = kind else {
+        return None;
+    };
+    Some(match p {
+        Punct::StarStar => Infix::Binary(BinaryOp::Power, 19, true),
+        Punct::Star => Infix::Binary(BinaryOp::Star, 17, false),
+        Punct::Slash => Infix::Binary(BinaryOp::Slash, 17, false),
+        Punct::Percent => Infix::Binary(BinaryOp::Percent, 17, false),
+        Punct::Plus => Infix::Binary(BinaryOp::Plus, 15, false),
+        Punct::Minus => Infix::Binary(BinaryOp::Minus, 15, false),
+        Punct::Shl => Infix::Binary(BinaryOp::Shl, 13, false),
+        Punct::Shr => Infix::Binary(BinaryOp::Shr, 13, false),
+        Punct::Lt => Infix::Compare(ComparisonOp::Lt, 11),
+        Punct::Le => Infix::Compare(ComparisonOp::Le, 11),
+        Punct::Gt => Infix::Compare(ComparisonOp::Gt, 11),
+        Punct::Ge => Infix::Compare(ComparisonOp::Ge, 11),
+        Punct::EqEq => Infix::Compare(ComparisonOp::Eq, 9),
+        Punct::And => Infix::Binary(BinaryOp::And, 7, false),
+        Punct::Caret => Infix::Binary(BinaryOp::Caret, 5, false),
+        Punct::Or => Infix::Binary(BinaryOp::Or, 3, false),
+        _ => return None,
+    })
+}
+fn closing(kind: TokenType) -> Option<Delimiter> {
+    match kind {
+        TokenType::Delimiter(
+            d @ (Delimiter::ParRight | Delimiter::SquareRight | Delimiter::CurlyRight),
+        ) => Some(d),
+        _ => None,
+    }
+}
+fn opening(kind: TokenType) -> Option<Delimiter> {
+    match kind {
+        TokenType::Delimiter(Delimiter::ParLeft) => Some(Delimiter::ParRight),
+        TokenType::Delimiter(Delimiter::SquareLeft) => Some(Delimiter::SquareRight),
+        TokenType::Delimiter(Delimiter::CurlyLeft) => Some(Delimiter::CurlyRight),
+        _ => None,
+    }
+}
+fn point(span: Span) -> Span {
+    Span::new(span.start, span.start, span.byte_start, span.byte_start)
+}
+fn cover(first: Span, last: Span) -> Span {
+    Span::new(first.start, last.end, first.byte_start, last.byte_end)
+}
+fn name(token: Token<'_>) -> Option<Name<'_>> {
+    let kind = match token.token_type {
+        TokenType::Ident { uppercase } => NameKind::Ordinary { uppercase },
+        TokenType::ProperIdent { underscore } => NameKind::Proper { underscore },
+        _ => return None,
+    };
+    Some(Name {
+        text: token.lexeme,
+        kind,
+    })
+}
+fn starts_expression(kind: TokenType) -> bool {
+    matches!(
+        kind,
+        TokenType::Ident { .. }
+            | TokenType::ProperIdent { .. }
+            | TokenType::Literal(_)
+            | TokenType::Delimiter(Delimiter::ParLeft)
+            | TokenType::Punct(Punct::Plus | Punct::Minus | Punct::Not | Punct::Tilde)
+    )
+}
+fn issue_span(token: Token<'_>, offset: usize, missing: bool) -> Span {
+    let mut start = token.span.start;
+    start.advance(&token.lexeme[..offset]);
+    let width = if missing {
+        0
+    } else {
+        token.lexeme[offset..]
+            .chars()
+            .next()
+            .map_or(0, char::len_utf8)
+    };
+    let mut end = token.span.start;
+    end.advance(&token.lexeme[..offset + width]);
+    Span::new(
+        start,
+        end,
+        token.span.byte_start + offset,
+        token.span.byte_start + offset + width,
+    )
+}
+fn lexical(token: Token<'_>) -> Option<Diagnostic> {
+    let mut details = Vec::new();
+    let mut add = |kind, offset: Option<usize>, missing| {
+        if let Some(offset) = offset {
+            details.push(DiagnosticDetail {
+                kind,
+                span: issue_span(token, offset, missing),
+            });
+        }
+    };
+    match token.token_type {
+        TokenType::Ident { uppercase } => add(DetailKind::UppercaseInName, uppercase, false),
+        TokenType::ProperIdent { underscore } => {
+            add(DetailKind::UnderscoreInProperName, underscore, false);
+        }
+        TokenType::Literal(Literal::Int { issues, .. } | Literal::Float { issues, .. }) => {
+            add(DetailKind::EmptyDigits, issues.empty_digits, true);
+            add(DetailKind::EmptyExponent, issues.empty_exponent, true);
+            add(DetailKind::InvalidDigit, issues.invalid_digit, false);
+            add(
+                DetailKind::InvalidUnderscore,
+                issues.invalid_underscore,
+                false,
+            );
+        }
+        TokenType::Literal(Literal::String { unterminated }) => {
+            add(DetailKind::UnterminatedLiteral, unterminated, true);
+        }
+        TokenType::Literal(Literal::Character {
+            unterminated,
+            line_break,
+        }) => {
+            add(DetailKind::UnterminatedLiteral, unterminated, true);
+            add(DetailKind::CharacterLineBreak, line_break, true);
+        }
+        TokenType::Comment(Comment::Block { unterminated, .. }) => {
+            add(DetailKind::UnterminatedComment, unterminated, true);
+        }
+        TokenType::Unknown => details.push(DiagnosticDetail {
+            kind: DetailKind::UnknownText,
+            span: token.span,
+        }),
+        _ => {}
+    }
+    if details.is_empty() {
+        None
+    } else {
+        Some(Diagnostic {
+            kind: DiagnosticKind::Lexical,
+            span: token.span,
+            details,
+        })
+    }
+}
+
+struct Frame {
+    close: Delimiter,
+    comma: bool,
+}
+struct Parser<'src> {
+    source: &'src str,
+    tokens: Vec<Token<'src>>,
+    cursor: usize,
+    builder: AstBuilder<'src>,
+    diagnostics: Diagnostics,
+    options: ParseOptions,
+    frames: Vec<Frame>,
+    aborted: Option<Span>,
+}
+
+impl<'src> Parser<'src> {
+    fn current(&mut self) -> Token<'src> {
+        while matches!(self.tokens[self.cursor].token_type, TokenType::Comment(_)) {
+            self.cursor += 1;
+        }
+        self.tokens[self.cursor]
+    }
+    fn take(&mut self) -> Token<'src> {
+        let token = self.current();
+        if token.token_type != TokenType::Eof {
+            self.cursor += 1;
+        }
+        token
+    }
+    fn span(&self, id: ExprId) -> Span {
+        self.builder.get(id).expect("allocated expression").span
+    }
+    fn diagnose(&mut self, kind: DiagnosticKind, span: Span) {
+        self.diagnostics.push(Diagnostic::syntax(kind, span));
+    }
+    fn delimiter_diagnostic(&mut self, kind: DiagnosticKind, span: Span, open: Span) {
+        self.diagnostics.push(Diagnostic {
+            kind,
+            span,
+            details: vec![DiagnosticDetail {
+                kind: DetailKind::OpeningDelimiter,
+                span: open,
+            }],
+        });
+    }
+    fn alloc(&mut self, kind: ExprKind<'src>, span: Span) -> Option<ExprId> {
+        if self.builder.len() >= self.options.max_nodes.get() {
+            self.aborted = Some(span);
+            self.diagnose(DiagnosticKind::Limit(LimitKind::Nodes), span);
+            return None;
+        }
+        Some(
+            self.builder
+                .alloc(kind, span)
+                .expect("parser constructs source-bounded nodes with earlier children"),
+        )
+    }
+    fn outer_closer(&self, close: Delimiter) -> bool {
+        self.frames
+            .iter()
+            .take(self.frames.len().saturating_sub(1))
+            .any(|frame| frame.close == close)
+    }
+    fn outer_comma(&self) -> bool {
+        self.frames
+            .iter()
+            .take(self.frames.len().saturating_sub(1))
+            .any(|frame| frame.comma)
+    }
+    fn closer_ahead(&self, expected: Delimiter) -> bool {
+        let mut nested = Vec::new();
+        for token in &self.tokens[self.cursor..] {
+            if let Some(close) = opening(token.token_type) {
+                nested.push(close);
+            } else if let Some(close) = closing(token.token_type) {
+                if nested.last() == Some(&close) {
+                    nested.pop();
+                } else {
+                    return nested.is_empty() && close == expected;
+                }
+            }
+        }
+        false
+    }
+    fn synchronize(&mut self, expected: Option<Delimiter>, stop_comma: bool) {
+        let mut nested = Vec::new();
+        loop {
+            let token = self.current();
+            if token.token_type == TokenType::Eof {
+                break;
+            }
+            if nested.is_empty() && stop_comma && token.token_type == TokenType::Punct(Punct::Comma)
+            {
+                break;
+            }
+            if let Some(close) = closing(token.token_type) {
+                if nested.last() == Some(&close) {
+                    nested.pop();
+                } else if nested.is_empty() || Some(close) == expected || self.outer_closer(close) {
+                    break;
+                } else {
+                    nested.pop();
+                }
+            } else if let Some(close) = opening(token.token_type) {
+                nested.push(close);
+            }
+            self.take();
+        }
+    }
+    fn finish_close(&mut self, expected: Delimiter, open: Span) -> (Option<Span>, Span) {
+        let token = self.current();
+        if closing(token.token_type) == Some(expected) {
+            self.take();
+            return (Some(token.span), token.span);
+        }
+        if let Some(found) = closing(token.token_type) {
+            self.delimiter_diagnostic(
+                DiagnosticKind::MismatchedClosing { expected, found },
+                token.span,
+                open,
+            );
+            if !self.outer_closer(found) {
+                self.take();
+                return (None, token.span);
+            }
+        } else {
+            self.delimiter_diagnostic(
+                DiagnosticKind::MissingClosing(expected),
+                point(token.span),
+                open,
+            );
+        }
+        (None, point(token.span))
+    }
+    fn extra_text(&mut self, expected: Delimiter) {
+        let token = self.current();
+        if token.token_type == TokenType::Eof || closing(token.token_type).is_some() {
+            return;
+        }
+        let stop_comma = self.outer_comma() && !self.closer_ahead(expected);
+        if stop_comma && token.token_type == TokenType::Punct(Punct::Comma) {
+            return;
+        }
+        self.diagnose(DiagnosticKind::UnexpectedToken, token.span);
+        self.synchronize(Some(expected), stop_comma);
+    }
+    fn recover_operand(&mut self, first: Token<'src>) -> Span {
+        let mut end = first.span;
+        loop {
+            let token = self.current();
+            if token.token_type == TokenType::Eof
+                || closing(token.token_type).is_some()
+                || token.token_type == TokenType::Punct(Punct::Comma)
+                || infix(token.token_type).is_some()
+                || matches!(
+                    token.token_type,
+                    TokenType::Delimiter(Delimiter::ParLeft | Delimiter::SquareLeft)
+                        | TokenType::Punct(Punct::Dot)
+                )
+            {
+                break;
+            }
+            end = self.take().span;
+        }
+        cover(first.span, end)
+    }
+    fn primary(&mut self, depth: usize) -> Option<ExprId> {
+        let token = self.current();
+        match token.token_type {
+            TokenType::Literal(kind) => {
+                self.take();
+                self.alloc(
+                    ExprKind::Literal {
+                        text: token.lexeme,
+                        kind,
+                    },
+                    token.span,
+                )
+            }
+            TokenType::Ident { .. } | TokenType::ProperIdent { .. } => {
+                self.take();
+                self.alloc(
+                    ExprKind::Name(name(token).expect("identifier token")),
+                    token.span,
+                )
+            }
+            TokenType::Delimiter(Delimiter::ParLeft) => self.group(depth),
+            TokenType::Punct(p @ (Punct::Plus | Punct::Minus | Punct::Not | Punct::Tilde)) => {
+                self.take();
+                let op = match p {
+                    Punct::Plus => UnaryOp::Plus,
+                    Punct::Minus => UnaryOp::Minus,
+                    Punct::Not => UnaryOp::Not,
+                    _ => UnaryOp::Tilde,
+                };
+                let operand = self.expression(PREFIX, depth + 1)?;
+                self.alloc(
+                    ExprKind::Unary {
+                        op,
+                        op_span: token.span,
+                        operand,
+                    },
+                    cover(token.span, self.span(operand)),
+                )
+            }
+            _ => {
+                if token.token_type == TokenType::Eof
+                    || closing(token.token_type).is_some()
+                    || token.token_type == TokenType::Punct(Punct::Comma)
+                {
+                    self.diagnose(DiagnosticKind::ExpectedExpression, token.span);
+                    return self.alloc(ExprKind::Error, point(token.span));
+                }
+                let kind = if let TokenType::Punct(p) = token.token_type {
+                    DiagnosticKind::UnsupportedOperator(p)
+                } else {
+                    DiagnosticKind::ExpectedExpression
+                };
+                self.diagnose(kind, token.span);
+                self.take();
+                let span = self.recover_operand(token);
+                self.alloc(ExprKind::Error, span)
+            }
+        }
+    }
+    fn group(&mut self, depth: usize) -> Option<ExprId> {
+        let open = self.take().span;
+        self.frames.push(Frame {
+            close: Delimiter::ParRight,
+            comma: false,
+        });
+        let expression = self.expression(0, depth + 1)?;
+        self.extra_text(Delimiter::ParRight);
+        let (close, end) = self.finish_close(Delimiter::ParRight, open);
+        self.frames.pop();
+        self.alloc(
+            ExprKind::Group {
+                expression,
+                open,
+                close,
+            },
+            cover(open, end),
+        )
+    }
+    fn call(&mut self, callee: ExprId, depth: usize) -> Option<ExprId> {
+        let open = self.take().span;
+        self.frames.push(Frame {
+            close: Delimiter::ParRight,
+            comma: true,
+        });
+        let mut arguments = Vec::new();
+        loop {
+            let token = self.current();
+            if token.token_type == TokenType::Eof || closing(token.token_type).is_some() {
+                break;
+            }
+            arguments.push(self.expression(0, depth + 1)?);
+            let next = self.current();
+            if next.token_type == TokenType::Punct(Punct::Comma) {
+                self.take();
+                continue;
+            }
+            if next.token_type == TokenType::Eof || closing(next.token_type).is_some() {
+                break;
+            }
+            if starts_expression(next.token_type) {
+                self.diagnose(DiagnosticKind::MissingComma, point(next.span));
+                continue;
+            }
+            self.diagnose(DiagnosticKind::UnexpectedToken, next.span);
+            self.synchronize(Some(Delimiter::ParRight), true);
+            if self.current().token_type == TokenType::Punct(Punct::Comma) {
+                self.take();
+            } else {
+                break;
+            }
+        }
+        let (close, end) = self.finish_close(Delimiter::ParRight, open);
+        self.frames.pop();
+        self.alloc(
+            ExprKind::Call {
+                callee,
+                arguments,
+                open,
+                close,
+            },
+            cover(self.span(callee), end),
+        )
+    }
+    fn index(&mut self, base: ExprId, depth: usize) -> Option<ExprId> {
+        let open = self.take().span;
+        self.frames.push(Frame {
+            close: Delimiter::SquareRight,
+            comma: false,
+        });
+        let index = self.expression(0, depth + 1)?;
+        self.extra_text(Delimiter::SquareRight);
+        let (close, end) = self.finish_close(Delimiter::SquareRight, open);
+        self.frames.pop();
+        self.alloc(
+            ExprKind::Index {
+                base,
+                index,
+                open,
+                close,
+            },
+            cover(self.span(base), end),
+        )
+    }
+    fn member(&mut self, base: ExprId) -> Option<ExprId> {
+        let dot = self.take().span;
+        let token = self.current();
+        let (member, end) = if let Some(name) = name(token) {
+            self.take();
+            (
+                Some(MemberName {
+                    name,
+                    span: token.span,
+                }),
+                token.span,
+            )
+        } else {
+            self.diagnose(DiagnosticKind::ExpectedMember, point(token.span));
+            if matches!(
+                token.token_type,
+                TokenType::Keyword(_)
+                    | TokenType::Literal(_)
+                    | TokenType::Unknown
+                    | TokenType::Punct(Punct::Underscore)
+            ) {
+                self.take();
+                (None, token.span)
+            } else {
+                (None, dot)
+            }
+        };
+        self.alloc(
+            ExprKind::Member { base, dot, member },
+            cover(self.span(base), end),
+        )
+    }
+    fn expression(&mut self, min_bp: u8, depth: usize) -> Option<ExprId> {
+        if depth > self.options.max_depth.get() {
+            let span = point(self.current().span);
+            self.aborted = Some(span);
+            self.diagnose(DiagnosticKind::Limit(LimitKind::Depth), span);
+            return None;
+        }
+        let mut left = self.primary(depth)?;
+        loop {
+            let token = self.current();
+            if POSTFIX >= min_bp {
+                match token.token_type {
+                    TokenType::Delimiter(Delimiter::ParLeft) => {
+                        left = self.call(left, depth)?;
+                        continue;
+                    }
+                    TokenType::Delimiter(Delimiter::SquareLeft) => {
+                        left = self.index(left, depth)?;
+                        continue;
+                    }
+                    TokenType::Punct(Punct::Dot) => {
+                        left = self.member(left)?;
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            match infix(token.token_type) {
+                Some(Infix::Binary(op, bp, right)) if bp >= min_bp => {
+                    self.take();
+                    let rhs = self.expression(if right { bp } else { bp + 1 }, depth + 1)?;
+                    left = self.alloc(
+                        ExprKind::Binary {
+                            op,
+                            op_span: token.span,
+                            left,
+                            right: rhs,
+                        },
+                        cover(self.span(left), self.span(rhs)),
+                    )?;
+                }
+                Some(Infix::Compare(_, bp)) if bp >= min_bp => {
+                    let first = left;
+                    let mut links = Vec::new();
+                    let mut end = self.span(left);
+                    while let Some(Infix::Compare(op, next_bp)) = infix(self.current().token_type) {
+                        if next_bp != bp {
+                            break;
+                        }
+                        let op_span = self.take().span;
+                        let next = self.expression(bp + 1, depth + 1)?;
+                        end = self.span(next);
+                        links.push(ComparisonLink { op, op_span, next });
+                    }
+                    left = self.alloc(
+                        ExprKind::CompareChain { first, links },
+                        cover(self.span(first), end),
+                    )?;
+                }
+                _ => break,
+            }
+        }
+        Some(left)
+    }
+    fn finish(mut self) -> ParsedExpression<'src> {
+        let root = if let Some(root) = self.expression(0, 1) {
+            let next = self.current();
+            if next.token_type != TokenType::Eof {
+                let last = self.tokens[self.cursor..]
+                    .iter()
+                    .rev()
+                    .find(|t| !matches!(t.token_type, TokenType::Comment(_) | TokenType::Eof))
+                    .expect("trailing token")
+                    .span;
+                self.diagnose(DiagnosticKind::TrailingInput, cover(next.span, last));
+                self.cursor = self.tokens.len() - 1;
+            }
+            root
+        } else {
+            self.builder = AstBuilder::new(self.source);
+            self.builder
+                .alloc(
+                    ExprKind::Error,
+                    self.aborted.expect("only resource limits abort parsing"),
+                )
+                .expect("source-bounded error root")
+        };
+        for token in &self.tokens {
+            if let TokenType::Comment(kind) = token.token_type {
+                self.builder
+                    .add_comment(AstComment {
+                        text: token.lexeme,
+                        kind,
+                        span: token.span,
+                    })
+                    .expect("source-ordered comment tokens");
+            }
+        }
+        ParsedExpression {
+            ast: self.builder.finish(),
+            root,
+            tokens: self.tokens,
+            diagnostics: self.diagnostics.finish(),
+        }
+    }
+}
+
+pub(crate) fn parse<'src>(
+    source: &'src str,
+    tokens: Vec<Token<'src>>,
+    options: ParseOptions,
+) -> ParsedExpression<'src> {
+    let mut diagnostics = Diagnostics::new(options.max_diagnostics.get());
+    for token in &tokens {
+        if let Some(diagnostic) = lexical(*token) {
+            diagnostics.push(diagnostic);
+        }
+    }
+    Parser {
+        source,
+        tokens,
+        cursor: 0,
+        builder: AstBuilder::new(source),
+        diagnostics,
+        options,
+        frames: Vec::new(),
+        aborted: None,
+    }
+    .finish()
+}

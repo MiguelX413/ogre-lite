@@ -2,6 +2,7 @@
 members = [
     "syntax",
     "ast",
+    "parser",
     "tokenizer",
     "demo",
 ]
