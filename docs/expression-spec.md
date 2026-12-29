@@ -99,9 +99,10 @@ malformed comments as well.
 
 ## Grammar and precedence
 
-Primary expressions include names, literals, lambdas, blocks, and parenthesized
-expressions. Empty parentheses produce Unit; nonempty parentheses preserve an
-explicit Group node. Tuple `(a, b)` forms remain unsupported.
+Primary expressions include names, literals, lambdas, blocks, `if … then`
+conditionals, and parenthesized expressions. Empty parentheses produce Unit;
+nonempty parentheses preserve an explicit Group node. Tuple `(a, b)` forms
+remain unsupported.
 
 Calls, members, and indices accept arbitrary expression bases and chain from
 left to right: `f(x).field[i](y)` and `(a + b)(x)` are syntactically valid.
@@ -131,6 +132,7 @@ Precedence is listed from tightest to loosest:
 | `&` | Left |
 | `^` | Left |
 | `|` | Left |
+| Trailing `if … else` | Right |
 
 Thus `-2 ** 2` is `(-2) ** 2`, `2 ** 3 ** 2` is `2 ** (3 ** 2)`,
 `2 ** -3` is allowed, and `a + b << c` is `(a + b) << c`. Tokenizer aliases,
@@ -138,6 +140,10 @@ such as `不` for `!`, retain their operator meaning. No operator is evaluated b
 the parser. An operand-position `|` begins a lambda whose body includes the full
 following expression. Infix `|` remains a binary operator. Call, lambda, and
 function-type lists retain source sugar for later curried lowering.
+
+An `if … then` conditional may appear wherever an operand can. Like a lambda
+body, its last branch includes the full following expression. See
+[Conditionals](lite-syntax-design.md#conditionals) for both forms.
 
 All comparisons use CompareChain, even a single comparison. The node stores a
 first operand followed by ordered operator/next-operand links. Later lowering

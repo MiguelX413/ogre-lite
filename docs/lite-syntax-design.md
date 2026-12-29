@@ -129,7 +129,8 @@ nearest `if` that can take it, and `else if` chains need no extra syntax.
 The trailing form is `a if condition else b`, again with an optional `else`. It
 binds more loosely than every operator, so `a + 1 if x else b` chooses between
 `a + 1` and `b`. Its condition is also a whole expression: `a if b if c` means
-`a if (b if c)`.
+`a if (b if c)`. A trailing conditional can itself be a condition:
+`if a if b then c` means `if (a if b) then c`.
 
 A non-final conditional may omit its semicolon when it ends with a block. If the
 next token is `if`, a matching `then` makes it a new expression; without one, it

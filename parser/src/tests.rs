@@ -1182,6 +1182,17 @@ fn trailing_conditionals_bind_more_loosely_than_operators() {
         ),
         ("if a then b else c if d", "if(a, b, trailing(d, c))"),
         ("if a if b else c then d", "if(trailing(b, a, c), d)"),
+        ("if a if b then c", "if(trailing(b, a), c)"),
+        (
+            "if a if b if c then d",
+            "if(trailing(trailing(c, b), a), d)",
+        ),
+        ("if {} if a then b", "if(trailing(a, block), b)"),
+        ("if if a then b if c then d", "if(if(a, trailing(c, b)), d)"),
+        (
+            "a if if b if c then d",
+            "trailing(if(trailing(c, b), d), a)",
+        ),
         (
             "a if if b then c else d else e",
             "trailing(if(b, c, d), a, e)",
@@ -1235,6 +1246,14 @@ fn then_decides_whether_if_continues_a_braced_statement() {
             vec!["block", "if(trailing(b, a, c), d)"],
         ),
         (
+            "{ {} if a if b then c }",
+            vec!["block", "if(trailing(b, a), c)"],
+        ),
+        (
+            "{ {} if a /* comment */ if b then c }",
+            vec!["block", "if(trailing(b, a), c)"],
+        ),
+        (
             "{ {} if f(|x, y| x) then d }",
             vec!["block", "if(call(f, [lambda]), d)"],
         ),
@@ -1242,8 +1261,12 @@ fn then_decides_whether_if_continues_a_braced_statement() {
         let expected: Vec<_> = expected.iter().map(ToString::to_string).collect();
         assert_eq!(block_shapes(source), (expected, vec![]), "{source}");
     }
+    let (shapes, diagnostics) = block_shapes("{ if a {} if b then c }");
+    assert_eq!(shapes, ["if(a, block)", "if(b, c)"]);
+    assert_eq!(diagnostics, [DiagnosticKind::MissingThen]);
     for (source, expected) in [
         ("{ a if b then c }", ["a", "if(b, c)"]),
+        ("{ if a then b if c then d }", ["if(a, b)", "if(c, d)"]),
         ("{ {} if a b }", ["trailing(a, block)", "b"]),
     ] {
         let (shapes, diagnostics) = block_shapes(source);

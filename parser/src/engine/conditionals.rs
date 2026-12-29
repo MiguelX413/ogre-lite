@@ -7,6 +7,72 @@ use std::collections::{HashMap, HashSet};
 struct PendingIf {
     index: usize,
     has_then: bool,
+    /// Position in the stack of the nearest `if` that must have a `then`.
+    needs_then: Option<usize>,
+    /// Position of the nearest `if` after `}`, which may lead or trail.
+    may_lead: Option<usize>,
+}
+
+#[derive(Default)]
+struct PendingIfs(Vec<PendingIf>);
+
+impl PendingIfs {
+    fn push(&mut self, index: usize, previous: Option<TokenType>) {
+        let position = self.0.len();
+        let (mut needs_then, mut may_lead) = self
+            .0
+            .last()
+            .map_or((None, None), |item| (item.needs_then, item.may_lead));
+        if previous.and_then(closing) == Some(Delimiter::CurlyRight) {
+            may_lead = Some(position);
+        } else if !previous.is_some_and(ends_operand) {
+            needs_then = Some(position);
+        }
+        self.0.push(PendingIf {
+            index,
+            has_then: false,
+            needs_then,
+            may_lead,
+        });
+    }
+    /// Drops every `if` above `position` and stops that one from claiming a `then`.
+    fn settle(&mut self, position: usize) -> Option<&mut PendingIf> {
+        self.0.truncate(position + 1);
+        let (needs_then, may_lead) = position
+            .checked_sub(1)
+            .and_then(|below| self.0.get(below))
+            .map_or((None, None), |item| (item.needs_then, item.may_lead));
+        let item = self.0.last_mut()?;
+        item.needs_then = needs_then;
+        item.may_lead = may_lead;
+        Some(item)
+    }
+    /// In `if a { b }`, the brace shows that `then` was left out.
+    fn missing_then(&mut self) {
+        if let Some(position) = self.0.last().and_then(|item| item.needs_then) {
+            self.settle(position);
+        }
+    }
+    /// Returns the index of the `if` that a `then` belongs to.
+    fn take_then(&mut self) -> Option<usize> {
+        let last = self.0.last()?;
+        let position = last.needs_then.or(last.may_lead).or_else(|| {
+            // Only a trailing `if` is left, so a separator is probably missing.
+            while self.0.pop_if(|item| item.has_then).is_some() {}
+            self.0.len().checked_sub(1)
+        })?;
+        let item = self.settle(position)?;
+        item.has_then = true;
+        Some(item.index)
+    }
+}
+
+fn ends_operand(kind: TokenType) -> bool {
+    closing(kind).is_some()
+        || matches!(
+            kind,
+            TokenType::Ident { .. } | TokenType::ProperIdent { .. } | TokenType::Literal(_)
+        )
 }
 
 /// Pairs `if` tokens with their `then` and `else` tokens before parsing.
@@ -22,46 +88,48 @@ impl Conditionals {
         let mut result = Self::default();
         let mut outer = Vec::new();
         let mut close = None;
-        let mut pending = Vec::new();
+        let mut pending = PendingIfs::default();
+        let mut previous = None;
         for (index, token) in tokens.iter().enumerate() {
             let kind = token.token_type;
+            if matches!(kind, TokenType::Comment(_)) {
+                continue;
+            }
             if let Some(expected) = opening(kind) {
+                if expected == Delimiter::CurlyRight && previous.is_some_and(ends_operand) {
+                    pending.missing_then();
+                }
                 outer.push((close.replace(expected), std::mem::take(&mut pending)));
             } else if closing(kind).is_some() {
                 (close, pending) = outer.pop().unwrap_or_default();
             } else {
                 match kind {
-                    TokenType::Keyword(Keyword::If) => pending.push(PendingIf {
-                        index,
-                        has_then: false,
-                    }),
-                    TokenType::Keyword(Keyword::Then) => result.pair_then(&mut pending, index),
+                    TokenType::Keyword(Keyword::If) => pending.push(index, previous),
+                    TokenType::Keyword(Keyword::Then) => {
+                        if let Some(owner) = pending.take_then() {
+                            result.thens.insert(owner, index);
+                            result.paired.insert(index);
+                        }
+                    }
                     TokenType::Keyword(Keyword::Else) => {
-                        if pending.pop().is_some() {
+                        if pending.0.pop().is_some() {
                             result.paired.insert(index);
                         }
                     }
                     TokenType::Keyword(Keyword::Const) => {
                         outer.clear();
                         close = None;
-                        pending.clear();
+                        pending.0.clear();
                     }
                     // Outside calls, commas only separate lambda parameters.
                     TokenType::Punct(Punct::Comma) if close != Some(Delimiter::ParRight) => {}
-                    _ if boundary(kind) => pending.clear(),
+                    _ if boundary(kind) => pending.0.clear(),
                     _ => {}
                 }
             }
+            previous = Some(kind);
         }
         result
-    }
-    fn pair_then(&mut self, pending: &mut Vec<PendingIf>, index: usize) {
-        while pending.pop_if(|item| item.has_then).is_some() {}
-        if let Some(item) = pending.last_mut() {
-            item.has_then = true;
-            self.thens.insert(item.index, index);
-            self.paired.insert(index);
-        }
     }
     /// Finds the `then` belonging to an `if`, by token index.
     fn then(&self, index: usize) -> Option<usize> {
