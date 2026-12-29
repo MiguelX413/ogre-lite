@@ -149,3 +149,128 @@ fn failed_construction_does_not_change_the_arena() {
     assert_eq!(builder.len(), 1);
     assert_eq!(builder.get(a).unwrap().span, span(0, 1));
 }
+
+#[test]
+fn statements_and_blocks_require_existing_cross_arena_children() {
+    let mut builder = AstBuilder::new("{}");
+    assert_eq!(
+        builder.alloc(
+            ExprKind::Block {
+                statements: vec![StmtId(0)],
+                tail: None,
+                open: span(0, 1),
+                close: Some(span(1, 2)),
+            },
+            span(0, 2)
+        ),
+        Err(BuildError::InvalidChild)
+    );
+    let leaf = builder.alloc(ExprKind::Error, span(1, 1)).unwrap();
+    let statement = builder
+        .alloc_statement(
+            StmtKind::Expression {
+                expression: leaf,
+                semicolon: None,
+            },
+            span(1, 1),
+        )
+        .unwrap();
+    let root = builder
+        .alloc(
+            ExprKind::Block {
+                statements: vec![statement],
+                tail: Some(leaf),
+                open: span(0, 1),
+                close: Some(span(1, 2)),
+            },
+            span(0, 2),
+        )
+        .unwrap();
+    let ast = builder.finish();
+    assert!(ast.get(root).is_some());
+    assert_eq!(ast.statements().len(), 1);
+    assert_eq!(ast.statement(statement).unwrap().span, span(1, 1));
+}
+
+#[test]
+fn lambda_annotations_and_parameter_names_are_source_checked() {
+    let mut builder = AstBuilder::new("|x|x");
+    let body = builder.alloc(ExprKind::Error, span(3, 4)).unwrap();
+    let mut parameters = vec![Parameter {
+        name: BindingName::Named {
+            name: Name {
+                text: "wrong",
+                kind: NameKind::Ordinary { uppercase: None },
+            },
+            span: span(1, 2),
+        },
+        annotation: None,
+        span: span(1, 2),
+    }];
+    let lambda = |parameters| ExprKind::Lambda {
+        parameters,
+        commas: vec![],
+        open: span(0, 1),
+        close: Some(span(2, 3)),
+        result: None,
+        body,
+    };
+    assert_eq!(
+        builder.alloc(lambda(parameters.clone()), span(0, 4)),
+        Err(BuildError::InvalidText)
+    );
+    parameters[0].name = BindingName::Discard(span(1, 2));
+    parameters[0].annotation = Some(Annotation {
+        separator: None,
+        ty: TypeExpr {
+            kind: TypeKind::Name(Name {
+                text: "bad",
+                kind: NameKind::Proper { underscore: None },
+            }),
+            span: span(1, 2),
+        },
+    });
+    assert_eq!(
+        builder.alloc(lambda(parameters), span(0, 4)),
+        Err(BuildError::InvalidText)
+    );
+    assert_eq!(builder.len(), 1);
+}
+
+#[test]
+fn inline_declarations_reject_invalid_initializers_and_types() {
+    let mut builder = AstBuilder::new("a");
+    let declaration = Declaration::Const(Binding {
+        keyword: span(0, 0),
+        name: BindingName::Missing(span(0, 0)),
+        annotation: None,
+        assignment: None,
+        initializer: ExprId(0),
+        semicolon: None,
+        span: span(0, 1),
+    });
+    assert_eq!(
+        builder.validate_declaration(&declaration),
+        Err(BuildError::InvalidChild)
+    );
+    builder.alloc(ExprKind::Error, span(0, 1)).unwrap();
+    assert_eq!(builder.validate_declaration(&declaration), Ok(()));
+    let alias = TypeAlias {
+        keyword: span(0, 0),
+        name: BindingName::Missing(span(0, 0)),
+        assignment: None,
+        target: TypeExpr {
+            kind: TypeKind::Unit {
+                open: span(0, 0),
+                close: Some(span(2, 2)),
+            },
+            span: span(0, 1),
+        },
+        semicolon: None,
+        span: span(0, 1),
+    };
+    assert_eq!(
+        builder.validate_declaration(&Declaration::Type(alias)),
+        Err(BuildError::InvalidSpan)
+    );
+}

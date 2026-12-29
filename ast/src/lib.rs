@@ -1,5 +1,13 @@
 //! An immutable expression arena with borrowed source text.
 
+mod nodes;
+mod validation;
+
+pub use nodes::{
+    Annotation, Binding, BindingName, Declaration, Parameter, Stmt, StmtId, StmtKind, TypeAlias,
+    TypeExpr, TypeKind,
+};
+
 use std::fmt::{Display, Formatter};
 use syntax::{Comment, Literal, Span};
 
@@ -81,6 +89,25 @@ pub struct ComparisonLink {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ExprKind<'src> {
     Error,
+    Unit {
+        open: Span,
+        close: Option<Span>,
+    },
+    Block {
+        statements: Vec<StmtId>,
+        tail: Option<ExprId>,
+        open: Span,
+        close: Option<Span>,
+    },
+    /// Parameters preserve source sugar; lowering performs currying.
+    Lambda {
+        parameters: Vec<Parameter<'src>>,
+        commas: Vec<Span>,
+        open: Span,
+        close: Option<Span>,
+        result: Option<Box<Annotation<'src>>>,
+        body: ExprId,
+    },
     Name(Name<'src>),
     Literal {
         text: &'src str,
@@ -142,6 +169,7 @@ pub struct AstComment<'src> {
 pub struct Ast<'src> {
     source: &'src str,
     nodes: Vec<Expr<'src>>,
+    statements: Vec<Stmt<'src>>,
     comments: Vec<AstComment<'src>>,
 }
 
@@ -212,6 +240,7 @@ impl<'src> AstBuilder<'src> {
             ast: Ast {
                 source,
                 nodes: Vec::new(),
+                statements: Vec::new(),
                 comments: Vec::new(),
             },
         }
@@ -229,7 +258,7 @@ impl<'src> AstBuilder<'src> {
         self.ast.get(id)
     }
 
-    fn valid_span(&self, span: Span) -> bool {
+    pub(crate) fn valid_span(&self, span: Span) -> bool {
         span.byte_start <= span.byte_end
             && span.byte_end <= self.ast.source.len()
             && self.ast.source.is_char_boundary(span.byte_start)
@@ -314,6 +343,7 @@ impl<'src> AstBuilder<'src> {
             }
             _ => {}
         }
+        self.validate_extended(&kind, span)?;
         let id = ExprId(self.ast.nodes.len());
         self.ast.nodes.push(Expr { kind, span });
         Ok(id)

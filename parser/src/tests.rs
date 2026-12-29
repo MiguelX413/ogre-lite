@@ -6,6 +6,9 @@ fn shape(parsed: &ParsedExpression<'_>, id: ExprId) -> String {
     let child = |id| shape(parsed, id);
     match &parsed.ast().get(id).unwrap().kind {
         ExprKind::Error => "error".into(),
+        ExprKind::Unit { .. } => "unit".into(),
+        ExprKind::Block { .. } => "block".into(),
+        ExprKind::Lambda { .. } => "lambda".into(),
         ExprKind::Name(name) => name.text.into(),
         ExprKind::Literal { text, .. } => (*text).into(),
         ExprKind::Group { expression, .. } => format!("group({})", child(*expression)),
