@@ -461,6 +461,7 @@ impl<'a> Iterator for SplitTokens<'a> {
                 (
                     match token {
                         "if" => TokenType::Keyword(Keyword::If),
+                        "then" => TokenType::Keyword(Keyword::Then),
                         "else" => TokenType::Keyword(Keyword::Else),
                         "match" => TokenType::Keyword(Keyword::Match),
                         "loop" => TokenType::Keyword(Keyword::Loop),

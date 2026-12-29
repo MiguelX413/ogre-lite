@@ -119,6 +119,7 @@ pub enum TokenType {
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Keyword {
     If,
+    Then,
     Else,
     Match,
     Loop,

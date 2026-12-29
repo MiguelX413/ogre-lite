@@ -66,6 +66,7 @@ impl Display for Keyword {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::If => write!(f, "if"),
+            Self::Then => write!(f, "then"),
             Self::Else => write!(f, "else"),
             Self::Match => write!(f, "match"),
             Self::Loop => write!(f, "loop"),

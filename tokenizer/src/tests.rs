@@ -93,6 +93,7 @@ fn identifiers_keep_their_kinds_and_spelling_issues() {
 fn keywords_are_exact_and_lowercase() {
     for keyword in [
         Keyword::If,
+        Keyword::Then,
         Keyword::Else,
         Keyword::Match,
         Keyword::Loop,
