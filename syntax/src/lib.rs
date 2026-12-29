@@ -133,7 +133,7 @@ pub enum Keyword {
     Cardinality,
     Bytes,
     Bits,
-    Fn,
+    Const,
 }
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]

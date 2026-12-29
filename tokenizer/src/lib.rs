@@ -475,7 +475,7 @@ impl<'a> Iterator for SplitTokens<'a> {
                         "cardinality" => TokenType::Keyword(Keyword::Cardinality),
                         "bytes" => TokenType::Keyword(Keyword::Bytes),
                         "bits" => TokenType::Keyword(Keyword::Bits),
-                        "fn" => TokenType::Keyword(Keyword::Fn),
+                        "const" => TokenType::Keyword(Keyword::Const),
                         // Underscore Punct
                         "_" => TokenType::Punct(Punct::Underscore),
                         _ => TokenType::Ident {

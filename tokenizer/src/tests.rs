@@ -107,19 +107,21 @@ fn keywords_are_exact_and_lowercase() {
         Keyword::Cardinality,
         Keyword::Bytes,
         Keyword::Bits,
-        Keyword::Fn,
+        Keyword::Const,
     ] {
         let source = keyword.to_string();
         let result = tokens(&source);
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].token_type, TokenType::Keyword(keyword));
     }
-    let result = tokens("If ifx");
+    let result = tokens("If ifx fn fun constx");
     assert_eq!(
         result[0].token_type,
         TokenType::ProperIdent { underscore: None }
     );
-    assert_eq!(result[1].token_type, TokenType::Ident { uppercase: None });
+    for token in &result[1..] {
+        assert_eq!(token.token_type, TokenType::Ident { uppercase: None });
+    }
 }
 
 #[test]

@@ -1,0 +1,160 @@
+# Ogre Lite runtime-foundation review
+
+Design examples only; the current compiler does not implement this extension.
+The design is approved; implementation is in progress. Compile-time type functions and kinds
+are deferred separately in [the exploration note](lite-type-functions-exploration.md).
+
+These examples avoid undecided string and floating-point types.
+Integer operations illustrate syntax; overflow, conversions, and code generation
+remain later semantic design. This is a definition catalog, not an executable:
+entry points and I/O are not specified yet.
+
+```ogre
+# Aliases and Boolean constants use ordinary library facilities.
+# These definitions illustrate a core source file; loading it is future work.
+type Bool := U1;
+const true: Bool := 1;
+const false: Bool := 0;
+type Unit := ();
+
+# Type names start uppercase; value names start lowercase or with underscores.
+const _enabled: Bool := true;
+
+# Integer widths need not be powers of two.
+const small: U3 := 5;
+const negative: I13 := -7;
+const wide: U257 := 42;
+
+# A file constant needs a full binding type or a complete lambda signature.
+const add: (U24, U24) -> U24 := |x, y| x + y;
+const subtract := |x: I24, y: I24| => I24 x - y;
+const multiply := |x: U24, y: U24| => U24 { x * y };
+
+# Multiple parameters, calls, and function types are curried sugar.
+const add_expanded: (U24) -> (U24) -> U24 := |x| |y| x + y;
+const add_one: (U24) -> U24 := add(1);
+const call_examples: () -> U24 := || {
+    let a := add(2, 3);
+    let b := add(2)(3);
+    let c := add_one(4);
+    a + b + c
+};
+
+# Returning closures retains captured immutable values.
+const make_adder := |x: U24| => (U24) -> U24 |y| x + y;
+const captured_local: (U24) -> (U24) -> U24 := |x| {
+    let base := x;
+    |y| base + y
+};
+
+# Higher-order functions use the same concrete function types.
+const apply: ((U24) -> U24, U24) -> U24 := |operation, x| operation(x);
+const increment: (U24) -> U24 := |x| x + 1;
+const call_apply: () -> U24 := || apply(increment, 7);
+
+# Zero parameters, complete lambda signatures, grouped types, trailing commas.
+const answer := || => U24 42;
+const spaced_bars: () -> U24 := | | 42;
+const grouped_type: ((U24) -> U24) := |x| x;
+const trailing_comma: (U24, U24,) -> U24 := |x: U24, y,| x + y;
+const ignored_parameter: (U24, U24) -> U24 := |_, y| y;
+
+# Names declared later are visible in file-scope bodies.
+const forward: (U24) -> U24 := |x| later(x);
+const later := |x: U24| => U24 x + 1;
+
+# Local lambdas may infer types from their body and later uses.
+const locals: (U24) -> U24 := |x| {
+    let identity := |value| value;
+    let inferred := identity(x);
+    let typed: (U24) -> U24 := |value| value + 1;
+    let captured := |value: U24| value + inferred;
+    typed(captured(x))
+};
+
+# Local aliases, shadowing, discarded bindings, and nested block values.
+const blocks: (U24) -> U24 := |x| {
+    type Word := U24;
+    let x: Word := x + 1;
+    let nested := {
+        type Word := U3;
+        let small: Word := 1;
+        let _ := small;
+        x + 1
+    };
+    let argument := apply(|value| value + 1, { x });
+    let operated := { x } + 1;
+    let called := { increment }(x);
+    let immediate := (|value: U24| value + 1)(x);
+
+    # A non-final bare block discards its value.
+    { nested }
+    let _ := argument;
+    { operated };
+    ;;
+    let _ := called;
+    let _ := immediate;
+
+    # A final bare block supplies the enclosing result.
+    { nested + argument }
+};
+
+# Returns exit the innermost lambda, not the surrounding block.
+const returns: (U24) -> U24 := |x| {
+    let local := |value: U24| { ret value + 1; };
+    { ret local(x); }
+    # Parsing retains unreachable syntax for later analysis.
+    x
+};
+
+# Unit has primitive spelling (); Unit is an ordinary core alias.
+const sink: (U24) -> Unit := |_| {};
+const explicit_unit: () -> () := || ();
+const discard: (U24) -> U24 := |x| {
+    let empty := {};
+    let ended := { let _ := x; };
+    let sink := |_: U24| { ret; };
+    sink(x);
+    let _ := empty;
+    let _ := ended;
+    x
+};
+
+# Existing precedence and comparison chains remain.
+const bitwise: (U24, U24, U24) -> U24 := |a, b, c| a | b ^ c & a;
+const power: () -> I24 := || -2 ** 2;
+const ordered: (U24, U24, U24) -> Bool := |a, b, c| a < b <= c;
+const equal: (U24, U24, U24) -> Bool := |a, b, c| a == b == c;
+
+# Neither spelling is a keyword.
+const fn: (U24) -> U24 := |x| x;
+const fun: (U24) -> U24 := |x| x;
+```
+
+## Counterexamples
+
+```ogre
+# No file type is supplied, and the lambda result is not annotated.
+const incomplete := |x: U24| x;
+
+# Wrong declaration-name categories are syntax diagnostics.
+const Answer: U24 := 42;
+type word := U24;
+
+# No declarations without initializers, assignment, or named-function syntax.
+const missing: (U24) -> U24;
+fun old_definition(x: U24) -> U24 { x }
+
+# Type functions and dependent signatures are deferred.
+const BinaryOp: (Type, Type) -> Type := |T, U| (T, T) -> U;
+
+# These are parsed but rejected later: wrong result and const-value cycle.
+const wrong: () -> U24 := || (|x: U24| x);
+const cycle_a: U24 := cycle_b;
+const cycle_b: U24 := cycle_a;
+```
+
+Member/index syntax remains available from the existing expression grammar, but
+records, indexable types, and their semantic protocols are not defined here.
+Capturing mutable variables, generic inference, type functions, modules,
+primitive conversions are not silently selected by this catalog.

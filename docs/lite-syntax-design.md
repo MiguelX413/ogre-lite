@@ -1,0 +1,161 @@
+# Ogre Lite runtime syntax design
+
+Approved design; implementation is proceeding in verified increments. This document supersedes
+conflicting earlier interview proposals. See the [review examples](lite-syntax-examples.md).
+Type functions and kinds are [deferred separately](lite-type-functions-exploration.md).
+
+## Scope and delivery
+
+Continue in this checkout from the existing compiler work. Push future work only
+to `git@github.com:MiguelX413/ogre-lite.git`, preserving the other repositories.
+Implement syntax, ASTs, structured diagnostics, recovery, and limits in this stage.
+Type checking, inference, const evaluation, capture storage, and code generation
+are later implementation stages. Document their agreed behavior without claiming
+that the parser implements it.
+
+Before each implementation commit, review all uncommitted changes for correctness,
+soundness, simplicity, and natural, accurate documentation/comments/examples.
+Run the actual CI checks locally, commit, push to Lite, then start the next
+increment. Preserve existing lint preferences. No code changes until approval.
+
+## Integers, aliases, and names
+
+Primitive integer names are U or I followed by a positive arbitrary bit width,
+not restricted to powers of two: U1, U3, U24, U257, I13. Unsigned N-bit values
+range from 0 to 2^N-1; signed N-bit values use the two's-complement range.
+Maximum supported width, canonical width spelling, overflow, conversions, and
+literal defaults remain later semantic decisions.
+
+Aliases use `type Name := Type;`, at file scope or inside blocks. They are
+transparent and may name function types. File aliases are visible throughout
+the file. Local aliases have declaration-order visibility, may shadow outer
+aliases, and reject duplicate aliases in the same scope. Alias cycles are later
+errors. Primitive integer type names cannot be redefined.
+
+Types and values share one namespace. Type aliases use uppercase-starting
+ProperIdent names. Const/let bindings and lambda parameters use ordinary Ident
+names, starting with lowercase letters or underscores, preserving existing
+lexical casing rules and validity metadata. `_count` is valid; standalone _ is
+only a discarded local binding or unnamed parameter, never a const or alias name.
+This supersedes allowing either identifier category for declarations/parameters.
+
+Bool is not a special language type or keyword. Core source defines
+`type Bool := U1; const true: Bool := 1; const false: Bool := 0;` through ordinary
+language facilities. Comparison results are U1. Module/import/prelude loading
+rules remain deferred. Both fun and fn are ordinary identifiers; add const as a
+keyword, retaining type, let, and ret.
+
+## Constants and local bindings
+
+Files contain source-ordered const declarations and type aliases, not executable
+statements or named-function declarations. Empty files are valid; main has no
+parser-specific status. There are no prototypes or bodyless declarations.
+
+Constants use `const name: Type := expression;`, with the binding annotation
+optional when the initializer is a lambda with every parameter type and the final
+body result explicitly annotated. Initializers are mandatory. Constants are
+compile-time values; lambda expressions count without executing their bodies.
+No runtime global initialization is introduced. The evaluator's operations are
+not selected yet.
+
+Locals use `let name := expression;` or `let name: Type := expression;`. They are
+immutable, require initializers, and enter scope after their initializer. Local
+bindings may shadow preceding bindings, parameters, or outer locals. `let _`
+discards its initializer; const _ is invalid. Const is file-only and let block-only.
+
+## Lambdas, calls, and currying
+
+Lambda syntax is `|parameters| expression`, with optional individual parameter
+annotations, unnamed _ slots, and trailing commas. Both `|| body` and `| | body`
+are zero-parameter forms. An optional `=> Type` annotates the final body's result,
+with either a block or unbraced expression after it. Function types use ->.
+
+Lambdas are first-class values with immutable by-value captures retained for as
+long as needed, including when returned. No capture annotations or user-facing
+lifetime parameters are required. Mutable captures and storage implementation
+are deferred.
+
+Currying is fundamental: `|x, y| body` means `|x| |y| body`, `f(a, b)` means
+`f(a)(b)`, and `(A, B) -> C` means `(A) -> (B) -> C`. Partial application returns
+the remaining function. Evaluation is incremental: evaluate f, evaluate a, apply,
+then evaluate b and apply again. Zero-argument functions and calls remain distinct
+zero-argument forms; they are not erased by currying.
+
+Unbraced lambda bodies include the full expression through an enclosing comma,
+semicolon, closer, or EOF. Immediate lambda invocation requires grouping.
+Bars introduce lambdas in operand position, preserving infix | otherwise; no new
+|| token is introduced. File names are visible throughout the file, permitting
+forward references and recursion through function bodies. Later analysis rejects
+constant-value dependency cycles.
+
+Function types nest, associate right, support grouping and trailing parameter
+commas, and have zero-argument forms `() -> Type`. Tuple types/values remain deferred. Standalone () is the primitive unit type
+and value, distinct from a zero-argument parameter list by context. Core may
+define `type Unit := ();` through the ordinary alias mechanism.
+
+Expected types supply lambda parameter/results. Local inference is monomorphic
+within the enclosing function body, including later-use constraints. Missing or
+incompatible inferred types are later errors. A missing lambda result annotation
+means inference/contextual checking, not an implicit unit result.
+
+## Blocks and returns
+
+Blocks are general expressions, retaining statements and an optional final value.
+A final expression supplies the block value; semicolons discard values. Empty
+blocks or blocks without a final expression yield unit. Non-final bare blocks may
+omit semicolons and discard their result; final bare blocks supply their result.
+Expressions beginning with blocks continue through valid operators/postfix forms.
+Newlines remain whitespace. Repeated semicolons are retained empty statements.
+
+`ret;` returns unit; `ret expression;` returns a value from the innermost lambda,
+including from nested blocks. Returns are statements with required semicolons,
+not expression operands. Retain returns outside lambdas with syntax diagnostics,
+and retain unreachable syntax for later analysis.
+
+## AST and public API
+
+Keep the expression arena, add a StmtId arena, and require children to exist
+before parents, including references across arenas. Lambda and Block are
+expression nodes. Blocks retain ordered statements and an optional final ExprId.
+Files retain ordered inline declarations referencing expressions. No FunctionId
+arena is needed. Alias statements/file declarations retain inline type syntax.
+
+Types are inline spanned Name, Function, Group, or Error nodes with boxed children
+where necessary. Omitted annotations differ from malformed Error types. Preserve
+missing parameter/type slots and distinguish ignored names from missing names.
+Retain keyword, colon, :=, =>, ->, comma, bar, semicolon, and delimiter spans,
+including explicit missing-punctuation data. Preserve borrowed raw leaves,
+lexical metadata, all tokens, comments, and source-ordered structured diagnostics.
+
+ParsedFile owns AST, declarations, tokens, and diagnostics while borrowing source;
+no synthetic expression root is required. ParsedExpression keeps a valid root.
+
+Parser::new(source) and Parser::from_tokens(source, tokens) return the same
+consuming builder, with with_options and Result-returning parse_file/parse_expression
+methods. Tokenization/structural token validation happens lazily once at parsing.
+Input errors are for inconsistent supplied buffers, not malformed source.
+Keep existing expression convenience APIs and add parse_file,
+parse_file_with_options, parse_file_tokens, parse_file_tokens_with_options.
+Source convenience APIs return results directly; token APIs return Result.
+
+## Recovery, limits, and acceptance
+
+Missing required semicolons preserve following starters/closers. Retain malformed
+bindings, missing syntax, and Error initializers. Consume wrong = with a diagnostic
+without accepting it as :=. Diagnose missing const type information unless a
+complete explicit lambda signature supplies it.
+
+Recover missing lambda commas while retaining later parameters. Missing bars
+before recognizable bodies preserve those bodies. Ambiguous cases may recover
+conservatively. Const is a recovery boundary for unclosed blocks so later file
+declarations survive. Type-alias recovery boundaries need corresponding treatment.
+
+Combined max_nodes counts expressions, statements, inline types, and file
+declarations. Max_depth covers types, lambdas, and blocks. Defaults remain depth
+256, nodes 100,000, diagnostics 100. Hard limits stop structural parsing, preserve
+completed file declarations and all tokens/comments, and maintain the expression
+root guarantee. Existing diagnostic ordering/truncation and token validation stay.
+
+Test keywords, lambdas/types/currying syntax, aliases, blocks, statements, raw
+metadata/spans, recovery, API equivalence, supplied buffers, and shared budgets.
+Update the public specifications, README, and demo during implementation.

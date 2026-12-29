@@ -80,7 +80,7 @@ impl Display for Keyword {
             Self::Cardinality => write!(f, "cardinality"),
             Self::Bytes => write!(f, "bytes"),
             Self::Bits => write!(f, "bits"),
-            Self::Fn => write!(f, "fn"),
+            Self::Const => write!(f, "const"),
         }
     }
 }
