@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "syntax",
+    "ast",
     "tokenizer",
     "demo",
 ]

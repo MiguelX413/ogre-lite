@@ -1,0 +1,351 @@
+//! An immutable expression arena with borrowed source text.
+
+use std::fmt::{Display, Formatter};
+use syntax::{Comment, Literal, Span};
+
+/// An expression index, valid only in the arena that created it.
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub struct ExprId(usize);
+
+impl ExprId {
+    #[must_use]
+    pub fn index(self) -> usize {
+        self.0
+    }
+}
+
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub enum NameKind {
+    Ordinary { uppercase: Option<usize> },
+    Proper { underscore: Option<usize> },
+}
+
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub struct Name<'src> {
+    pub text: &'src str,
+    pub kind: NameKind,
+}
+
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub struct MemberName<'src> {
+    pub name: Name<'src>,
+    pub span: Span,
+}
+
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub enum UnaryOp {
+    Plus,
+    Minus,
+    Not,
+    Tilde,
+}
+
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub enum BinaryOp {
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Power,
+    And,
+    Or,
+    Caret,
+    Shl,
+    Shr,
+}
+
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub enum ComparisonOp {
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Eq,
+}
+
+impl ComparisonOp {
+    #[must_use]
+    pub fn is_equality(self) -> bool {
+        self == Self::Eq
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ComparisonLink {
+    pub op: ComparisonOp,
+    pub op_span: Span,
+    pub next: ExprId,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ExprKind<'src> {
+    Error,
+    Name(Name<'src>),
+    Literal {
+        text: &'src str,
+        kind: Literal,
+    },
+    Group {
+        expression: ExprId,
+        open: Span,
+        close: Option<Span>,
+    },
+    Unary {
+        op: UnaryOp,
+        op_span: Span,
+        operand: ExprId,
+    },
+    Binary {
+        op: BinaryOp,
+        op_span: Span,
+        left: ExprId,
+        right: ExprId,
+    },
+    CompareChain {
+        first: ExprId,
+        links: Vec<ComparisonLink>,
+    },
+    Call {
+        callee: ExprId,
+        arguments: Vec<ExprId>,
+        open: Span,
+        close: Option<Span>,
+    },
+    Member {
+        base: ExprId,
+        dot: Span,
+        member: Option<MemberName<'src>>,
+    },
+    Index {
+        base: ExprId,
+        index: ExprId,
+        open: Span,
+        close: Option<Span>,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Expr<'src> {
+    pub kind: ExprKind<'src>,
+    pub span: Span,
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct AstComment<'src> {
+    pub text: &'src str,
+    pub kind: Comment,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Ast<'src> {
+    source: &'src str,
+    nodes: Vec<Expr<'src>>,
+    comments: Vec<AstComment<'src>>,
+}
+
+impl<'src> Ast<'src> {
+    #[must_use]
+    pub fn source(&self) -> &'src str {
+        self.source
+    }
+    #[must_use]
+    pub fn get(&self, id: ExprId) -> Option<&Expr<'src>> {
+        self.nodes.get(id.0)
+    }
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (ExprId, &Expr<'src>)> {
+        self.nodes
+            .iter()
+            .enumerate()
+            .map(|(i, node)| (ExprId(i), node))
+    }
+    #[must_use]
+    pub fn comments(&self) -> &[AstComment<'src>] {
+        &self.comments
+    }
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum BuildError {
+    InvalidSpan,
+    InvalidChild,
+    InvalidText,
+    InvalidComparison,
+    UnorderedComment,
+}
+
+impl Display for BuildError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::InvalidSpan => "invalid source span",
+            Self::InvalidChild => "child must already exist in this arena",
+            Self::InvalidText => "text does not match its source span",
+            Self::InvalidComparison => {
+                "comparison links must be nonempty and belong to one precedence tier"
+            }
+            Self::UnorderedComment => "comments must be in source order without overlap",
+        })
+    }
+}
+impl std::error::Error for BuildError {}
+
+/// Appends nodes whose children have already been allocated, preventing cycles.
+/// Checks byte boundaries and references; callers supply line/column positions.
+#[derive(Debug)]
+pub struct AstBuilder<'src> {
+    ast: Ast<'src>,
+}
+
+impl<'src> AstBuilder<'src> {
+    #[must_use]
+    pub fn new(source: &'src str) -> Self {
+        Self {
+            ast: Ast {
+                source,
+                nodes: Vec::new(),
+                comments: Vec::new(),
+            },
+        }
+    }
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.ast.len()
+    }
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.ast.is_empty()
+    }
+    #[must_use]
+    pub fn get(&self, id: ExprId) -> Option<&Expr<'src>> {
+        self.ast.get(id)
+    }
+
+    fn valid_span(&self, span: Span) -> bool {
+        span.byte_start <= span.byte_end
+            && span.byte_end <= self.ast.source.len()
+            && self.ast.source.is_char_boundary(span.byte_start)
+            && self.ast.source.is_char_boundary(span.byte_end)
+            && (span.start.line, span.start.column) <= (span.end.line, span.end.column)
+    }
+
+    /// Adds an expression. IDs supplied as children must belong to this builder.
+    /// # Errors
+    /// Rejects invalid spans/text, unallocated children, and invalid comparison chains.
+    pub fn alloc(&mut self, kind: ExprKind<'src>, span: Span) -> Result<ExprId, BuildError> {
+        if !self.valid_span(span) {
+            return Err(BuildError::InvalidSpan);
+        }
+        let child = |id: ExprId| id.0 < self.ast.nodes.len();
+        let children_valid = match &kind {
+            ExprKind::Group { expression, .. }
+            | ExprKind::Unary {
+                operand: expression,
+                ..
+            }
+            | ExprKind::Member {
+                base: expression, ..
+            } => child(*expression),
+            ExprKind::Binary { left, right, .. }
+            | ExprKind::Index {
+                base: left,
+                index: right,
+                ..
+            } => child(*left) && child(*right),
+            ExprKind::Call {
+                callee, arguments, ..
+            } => child(*callee) && arguments.iter().all(|id| child(*id)),
+            ExprKind::CompareChain { first, links } => {
+                child(*first) && links.iter().all(|link| child(link.next))
+            }
+            _ => true,
+        };
+        if !children_valid {
+            return Err(BuildError::InvalidChild);
+        }
+        let within = |s: Span| {
+            self.valid_span(s) && s.byte_start >= span.byte_start && s.byte_end <= span.byte_end
+        };
+        let spans_valid = match &kind {
+            ExprKind::Group { open, close, .. }
+            | ExprKind::Call { open, close, .. }
+            | ExprKind::Index { open, close, .. } => within(*open) && close.is_none_or(within),
+            ExprKind::Unary { op_span, .. } | ExprKind::Binary { op_span, .. } => within(*op_span),
+            ExprKind::Member { dot, member, .. } => {
+                within(*dot) && member.is_none_or(|name| within(name.span))
+            }
+            ExprKind::CompareChain { links, .. } => links.iter().all(|link| within(link.op_span)),
+            _ => true,
+        };
+        if !spans_valid {
+            return Err(BuildError::InvalidSpan);
+        }
+        match &kind {
+            ExprKind::Name(name)
+                if self.ast.source[span.byte_start..span.byte_end] != *name.text =>
+            {
+                return Err(BuildError::InvalidText);
+            }
+            ExprKind::Literal { text, .. }
+                if self.ast.source[span.byte_start..span.byte_end] != **text =>
+            {
+                return Err(BuildError::InvalidText);
+            }
+            ExprKind::Member {
+                member: Some(name), ..
+            } if self.ast.source[name.span.byte_start..name.span.byte_end] != *name.name.text => {
+                return Err(BuildError::InvalidText);
+            }
+            ExprKind::CompareChain { links, .. }
+                if links.is_empty()
+                    || links
+                        .iter()
+                        .any(|link| link.op.is_equality() != links[0].op.is_equality()) =>
+            {
+                return Err(BuildError::InvalidComparison);
+            }
+            _ => {}
+        }
+        let id = ExprId(self.ast.nodes.len());
+        self.ast.nodes.push(Expr { kind, span });
+        Ok(id)
+    }
+
+    /// Retains a comment in source order.
+    /// # Errors
+    /// Rejects invalid spans/text and comments that overlap or precede an earlier comment.
+    pub fn add_comment(&mut self, comment: AstComment<'src>) -> Result<(), BuildError> {
+        if !self.valid_span(comment.span) {
+            return Err(BuildError::InvalidSpan);
+        }
+        if self.ast.source[comment.span.byte_start..comment.span.byte_end] != *comment.text {
+            return Err(BuildError::InvalidText);
+        }
+        if self
+            .ast
+            .comments
+            .last()
+            .is_some_and(|last| last.span.byte_end > comment.span.byte_start)
+        {
+            return Err(BuildError::UnorderedComment);
+        }
+        self.ast.comments.push(comment);
+        Ok(())
+    }
+
+    #[must_use]
+    pub fn finish(self) -> Ast<'src> {
+        self.ast
+    }
+}
+
+#[cfg(test)]
+mod tests;
