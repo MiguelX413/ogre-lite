@@ -262,7 +262,6 @@ fn extra_group_and_index_text_is_not_tuple_or_slice_syntax() {
         ("items[i j]", "index(items, i)"),
         ("items[i,j]", "index(items, i)"),
         ("items[i:j]", "index(items, i)"),
-        ("()", "group(error)"),
         ("items[]", "index(items, error)"),
     ] {
         let parsed = parse_expression(source);
@@ -645,4 +644,352 @@ fn consuming_builder_matches_expression_convenience_apis() {
         builder.parse_expression().unwrap_err().kind,
         TokenInputErrorKind::MissingEof
     );
+}
+
+fn declaration_initializer(parsed: &ParsedFile<'_>, index: usize) -> ExprId {
+    let ast::Declaration::Const(binding) = &parsed.declarations()[index] else {
+        panic!("const declaration")
+    };
+    binding.initializer
+}
+
+#[test]
+fn approved_runtime_examples_parse_through_all_entry_points() {
+    let document = include_str!("../../docs/lite-syntax-examples.md");
+    let source = document
+        .split("```ogre\n")
+        .nth(1)
+        .unwrap()
+        .split("```")
+        .next()
+        .unwrap();
+    let parsed = parse_file(source);
+    assert_eq!(parsed.diagnostics(), [], "{:#?}", parsed.diagnostics());
+    assert!(parsed.declarations().len() > 20);
+    assert_eq!(Parser::new(source).parse_file().unwrap(), parsed);
+    assert_eq!(
+        parse_file_tokens(source, parsed.tokens().to_vec()).unwrap(),
+        parsed
+    );
+    assert_eq!(
+        Parser::from_tokens(source, parsed.tokens().to_vec())
+            .parse_file()
+            .unwrap(),
+        parsed
+    );
+}
+
+#[test]
+fn lambda_parameters_result_annotations_and_type_structure_are_retained() {
+    let source = "const add := |x: U24, y: U24,| => U24 x + y;";
+    let parsed = parse_file(source);
+    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics());
+    let ExprKind::Lambda {
+        parameters,
+        commas,
+        result,
+        body,
+        close,
+        ..
+    } = &parsed
+        .ast()
+        .get(declaration_initializer(&parsed, 0))
+        .unwrap()
+        .kind
+    else {
+        panic!()
+    };
+    assert_eq!(parameters.len(), 2);
+    assert_eq!(commas.len(), 2);
+    assert!(close.is_some());
+    let separator = result.as_ref().unwrap().separator.unwrap();
+    assert_eq!(&source[separator.byte_start..separator.byte_end], "=>");
+    assert!(matches!(
+        parsed.ast().get(*body).unwrap().kind,
+        ExprKind::Binary { .. }
+    ));
+    let parsed = parse_file(
+        "type Op := ((U24) -> U1, U24,) -> (U24) -> (); type Unit := (); type Grouped := ((U24) -> U24);",
+    );
+    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics());
+    let ast::Declaration::Type(alias) = &parsed.declarations()[0] else {
+        panic!()
+    };
+    let ast::TypeKind::Function {
+        parameters,
+        result,
+        commas,
+        ..
+    } = &alias.target.kind
+    else {
+        panic!()
+    };
+    assert_eq!(parameters.len(), 2);
+    assert_eq!(commas.len(), 2);
+    assert!(matches!(result.kind, ast::TypeKind::Function { .. }));
+}
+
+#[test]
+fn unit_empty_calls_and_zero_parameter_lambdas_remain_distinct() {
+    clean("()", "unit");
+    for source in ["|| 42", "| | 42", "|| => U24 42", "|| ()"] {
+        let parsed = parse_expression(source);
+        assert!(!parsed.has_errors(), "{source}: {:?}", parsed.diagnostics());
+        let ExprKind::Lambda { parameters, .. } = &parsed.ast().get(parsed.root()).unwrap().kind
+        else {
+            panic!()
+        };
+        assert_eq!(parameters.as_slice(), []);
+    }
+    let parsed = parse_expression("(|| 42)()");
+    assert!(!parsed.has_errors());
+    assert!(
+        matches!(parsed.ast().get(parsed.root()).unwrap().kind, ExprKind::Call { ref arguments, .. } if arguments.is_empty())
+    );
+}
+
+#[test]
+fn lambdas_bind_the_full_body_and_infix_bars_still_work() {
+    let parsed = parse_expression("|x| x + 1 | 2");
+    assert!(!parsed.has_errors());
+    let ExprKind::Lambda { body, .. } = parsed.ast().get(parsed.root()).unwrap().kind else {
+        panic!()
+    };
+    assert_eq!(shape(&parsed, body), "Or(Plus(x, 1), 2)");
+    let parsed = parse_expression("f(|x| x + 1, |y| y)");
+    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics());
+    let ExprKind::Call {
+        arguments, commas, ..
+    } = &parsed.ast().get(parsed.root()).unwrap().kind
+    else {
+        panic!()
+    };
+    assert_eq!(arguments.len(), 2);
+    assert_eq!(commas.len(), 1);
+    clean("a | b", "Or(a, b)");
+}
+
+#[test]
+fn blocks_preserve_statements_tails_and_missing_semicolons() {
+    let source = "{ let x := 1 let y: U3 := 2; { y } let _ := x; ;; y }";
+    let parsed = parse_expression(source);
+    assert_eq!(kinds(&parsed), [DiagnosticKind::MissingSemicolon]);
+    let ExprKind::Block {
+        statements,
+        tail,
+        close,
+        ..
+    } = &parsed.ast().get(parsed.root()).unwrap().kind
+    else {
+        panic!()
+    };
+    assert_eq!(statements.len(), 6);
+    assert!(tail.is_some() && close.is_some());
+    assert!(
+        matches!(parsed.ast().statement(statements[0]).unwrap().kind,ast::StmtKind::Let(ref b) if b.semicolon.is_none())
+    );
+    assert!(matches!(
+        parsed.ast().statement(statements[2]).unwrap().kind,
+        ast::StmtKind::Expression {
+            semicolon: None,
+            ..
+        }
+    ));
+    let parsed = parse_expression("{ { 1 } }");
+    assert!(!parsed.has_errors());
+    let ExprKind::Block {
+        statements, tail, ..
+    } = &parsed.ast().get(parsed.root()).unwrap().kind
+    else {
+        panic!()
+    };
+    assert!(statements.is_empty() && tail.is_some());
+}
+
+#[test]
+fn returns_require_lambda_context_and_retain_following_syntax() {
+    let parsed = parse_expression("{ ret 1; 2 }");
+    assert_eq!(kinds(&parsed), [DiagnosticKind::ReturnOutsideFunction]);
+    let parsed = parse_expression("|| { { ret 1 } 2 }");
+    assert_eq!(kinds(&parsed), [DiagnosticKind::MissingSemicolon]);
+    assert_eq!(
+        parsed
+            .ast()
+            .statements()
+            .filter(|(_, s)| matches!(s.kind, ast::StmtKind::Return { .. }))
+            .count(),
+        1
+    );
+    let parsed = parse_expression("|| { let f := || { ret; }; ret f(); 2 }");
+    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics());
+}
+
+#[test]
+fn binding_annotations_aliases_and_name_roles_recover_explicitly() {
+    let source = "const Bad: U3 := 1; type bad := U3; const _ := 1; const x := |v: U3| v; const y := |v: U3| => U3 v;";
+    let parsed = parse_file(source);
+    assert_eq!(parsed.declarations().len(), 5);
+    assert_eq!(
+        kinds_file(&parsed)
+            .iter()
+            .filter(|k| **k == DiagnosticKind::MissingConstType)
+            .count(),
+        2
+    );
+    assert!(kinds_file(&parsed).contains(&DiagnosticKind::ExpectedValueName));
+    assert!(kinds_file(&parsed).contains(&DiagnosticKind::ExpectedTypeName));
+    let parsed = parse_expression("{ let x := ; let y: := 2; let z = 3; y }");
+    assert!(parsed.has_errors());
+    assert_eq!(parsed.ast().statements().len(), 3);
+    let (_, statement) = parsed.ast().statements().nth(1).unwrap();
+    let ast::StmtKind::Let(binding) = &statement.kind else {
+        panic!()
+    };
+    assert!(matches!(
+        binding.annotation.as_ref().unwrap().ty.kind,
+        ast::TypeKind::Error
+    ));
+}
+fn kinds_file(parsed: &ParsedFile<'_>) -> Vec<DiagnosticKind> {
+    parsed.diagnostics().iter().map(|d| d.kind).collect()
+}
+
+#[test]
+fn malformed_lambdas_retain_parameters_and_recognizable_bodies() {
+    let parsed = parse_expression("|x: U3 y: U3| x + y");
+    assert_eq!(kinds(&parsed), [DiagnosticKind::MissingComma]);
+    let ExprKind::Lambda { parameters, .. } = &parsed.ast().get(parsed.root()).unwrap().kind else {
+        panic!()
+    };
+    assert_eq!(parameters.len(), 2);
+    let parsed = parse_expression("|x: U3 { x }");
+    assert_eq!(kinds(&parsed), [DiagnosticKind::MissingBar]);
+    let ExprKind::Lambda { body, close, .. } = &parsed.ast().get(parsed.root()).unwrap().kind
+    else {
+        panic!()
+    };
+    assert!(close.is_none());
+    assert!(matches!(
+        parsed.ast().get(*body).unwrap().kind,
+        ExprKind::Block { .. }
+    ));
+}
+
+#[test]
+fn file_recovery_preserves_following_declarations_and_all_comments() {
+    for source in [
+        "const f: () -> U3 := || { let x := 1; const next: U3 := 2;",
+        "let wrong := 1; const next: U3 := 2;",
+        "fun wrong() {} const next: U3 := 2;",
+        "const bad: U3 := ; const next: U3 := 2; # tail",
+    ] {
+        let parsed = parse_file(source);
+        assert!(parsed.has_errors(), "{source}");
+        let ast::Declaration::Const(last) = parsed.declarations().last().unwrap() else {
+            panic!()
+        };
+        assert!(
+            matches!(last.name,ast::BindingName::Named { name, .. } if name.text == "next"),
+            "{source}: {:?}",
+            parsed.declarations()
+        );
+        assert_eq!(
+            parse_file_tokens(source, parsed.tokens().to_vec()).unwrap(),
+            parsed
+        );
+    }
+    for source in ["", " # only comment", "/* unfinished"] {
+        let parsed = parse_file(source);
+        assert_eq!(parsed.declarations(), []);
+        assert_eq!(
+            parsed.ast().comments().len(),
+            usize::from(!source.is_empty())
+        );
+    }
+}
+
+#[test]
+fn file_limits_preserve_completed_declarations_and_comments() {
+    let source = "const x: U3 := 1; const y: U3 := 2; # retained";
+    let parsed = parse_file_with_options(source, options(16, 4, 100));
+    assert_eq!(parsed.declarations().len(), 1);
+    assert!(kinds_file(&parsed).contains(&DiagnosticKind::Limit(LimitKind::Nodes)));
+    assert_eq!(parsed.ast().comments().len(), 1);
+    let source = format!(
+        "type A := {}U3{}; # retained",
+        "(".repeat(1000),
+        ")".repeat(1000)
+    );
+    let parsed = parse_file(&source);
+    assert!(kinds_file(&parsed).contains(&DiagnosticKind::Limit(LimitKind::Depth)));
+    assert_eq!(parsed.ast().comments().len(), 1);
+    assert_eq!(
+        Parser::from_tokens("", vec![])
+            .parse_file()
+            .unwrap_err()
+            .kind,
+        TokenInputErrorKind::MissingEof
+    );
+}
+
+#[test]
+fn deeply_nested_blocks_and_lambdas_stop_at_the_default_limit() {
+    for source in [
+        "{".repeat(1000),
+        "|| ".repeat(1000),
+        "{ let x := ".repeat(1000),
+        "{ ret ".repeat(1000),
+        "f(".repeat(1000),
+    ] {
+        let parsed = parse_expression_with_options(&source, options(256, 100_000, 1000));
+        assert!(kinds(&parsed).contains(&DiagnosticKind::Limit(LimitKind::Depth)));
+    }
+}
+
+#[test]
+fn missing_member_names_preserve_statement_and_declaration_starters() {
+    let source = "const x: U3 := a. const y: U3 := 2;";
+    let parsed = parse_file(source);
+    assert_eq!(parsed.declarations().len(), 2);
+    assert_eq!(
+        kinds_file(&parsed),
+        [
+            DiagnosticKind::ExpectedMember,
+            DiagnosticKind::MissingSemicolon
+        ]
+    );
+    let parsed = parse_expression("{ let x := a. let y := 2; y }");
+    assert_eq!(parsed.ast().statements().len(), 2);
+    let parsed = parse_expression("|| { a. ret 2; }");
+    assert!(
+        parsed
+            .ast()
+            .statements()
+            .any(|(_, s)| matches!(s.kind, ast::StmtKind::Return { .. }))
+    );
+}
+
+#[test]
+fn file_recovery_keeps_aliases_after_unclosed_blocks_and_respects_junk_nesting() {
+    let parsed = parse_file("const f: () -> U3 := || { let x := 1; type Next := U3;");
+    assert_eq!(parsed.declarations().len(), 2);
+    assert!(matches!(
+        parsed.declarations()[1],
+        ast::Declaration::Type(_)
+    ));
+    let parsed = parse_file("const f: () -> U3 := || { type Local := U3; 1 }; type Next := U3;");
+    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics());
+    assert_eq!(parsed.declarations().len(), 2);
+    assert!(
+        parsed
+            .ast()
+            .statements()
+            .any(|(_, s)| matches!(s.kind, ast::StmtKind::Type(_)))
+    );
+    let parsed = parse_file("{ const hidden: U3 := 1; } const next: U3 := 2;");
+    assert_eq!(parsed.declarations().len(), 1);
+    let ast::Declaration::Const(binding) = &parsed.declarations()[0] else {
+        panic!()
+    };
+    assert!(matches!(binding.name,ast::BindingName::Named {name,..} if name.text=="next"));
 }

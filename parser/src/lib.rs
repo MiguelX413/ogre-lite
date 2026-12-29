@@ -21,7 +21,7 @@ mod diagnostics;
 mod engine;
 mod input;
 
-use ast::{Ast, ExprId};
+use ast::{Ast, Declaration, ExprId};
 pub use diagnostics::{DetailKind, Diagnostic, DiagnosticDetail, DiagnosticKind, LimitKind};
 pub use input::{TokenInputError, TokenInputErrorKind};
 use std::num::NonZeroUsize;
@@ -81,6 +81,42 @@ impl<'src> ParsedExpression<'src> {
     }
 }
 
+/// A parsed file retains source-ordered declarations without a synthetic root.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ParsedFile<'src> {
+    ast: Ast<'src>,
+    declarations: Vec<Declaration<'src>>,
+    tokens: Vec<Token<'src>>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl<'src> ParsedFile<'src> {
+    #[must_use]
+    pub fn source(&self) -> &'src str {
+        self.ast.source()
+    }
+    #[must_use]
+    pub fn ast(&self) -> &Ast<'src> {
+        &self.ast
+    }
+    #[must_use]
+    pub fn declarations(&self) -> &[Declaration<'src>] {
+        &self.declarations
+    }
+    #[must_use]
+    pub fn tokens(&self) -> &[Token<'src>] {
+        &self.tokens
+    }
+    #[must_use]
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        &self.diagnostics
+    }
+    #[must_use]
+    pub fn has_errors(&self) -> bool {
+        !self.diagnostics.is_empty()
+    }
+}
+
 /// Configures one parse. Tokenization and supplied-buffer validation are lazy.
 #[derive(Debug)]
 pub struct Parser<'src> {
@@ -125,6 +161,14 @@ impl<'src> Parser<'src> {
         Ok((self.source, tokens, self.options))
     }
 
+    /// Parses a file of const declarations and aliases with recovery.
+    /// # Errors
+    /// Returns an input error if a supplied token buffer is inconsistent.
+    pub fn parse_file(self) -> Result<ParsedFile<'src>, TokenInputError> {
+        let (source, tokens, options) = self.into_tokens()?;
+        Ok(engine::parse_file(source, tokens, options))
+    }
+
     /// Parses one complete expression with recovery.
     /// # Errors
     /// Returns an input error if a supplied token buffer is inconsistent.
@@ -140,7 +184,7 @@ pub fn parse_expression(source: &str) -> ParsedExpression<'_> {
     parse_expression_with_options(source, ParseOptions::default())
 }
 
-/// Limits bound parser recursion, expression nodes, and reported diagnostics,
+/// Limits bound parser nesting, syntax nodes, and reported diagnostics,
 /// not the size of the retained source or token buffer.
 #[must_use]
 pub fn parse_expression_with_options(source: &str, options: ParseOptions) -> ParsedExpression<'_> {
@@ -169,6 +213,40 @@ pub fn parse_tokens_with_options<'src>(
     Parser::from_tokens(source, tokens)
         .with_options(options)
         .parse_expression()
+}
+
+/// Parses all declarations in a source file with default limits.
+#[must_use]
+pub fn parse_file(source: &str) -> ParsedFile<'_> {
+    parse_file_with_options(source, ParseOptions::default())
+}
+
+#[must_use]
+pub fn parse_file_with_options(source: &str, options: ParseOptions) -> ParsedFile<'_> {
+    engine::parse_file(source, tokenizer::split_tokens(source).collect(), options)
+}
+
+/// Parses an existing complete token buffer as a file.
+/// # Errors
+/// Returns an input error for a structurally inconsistent buffer.
+pub fn parse_file_tokens<'src>(
+    source: &'src str,
+    tokens: Vec<Token<'src>>,
+) -> Result<ParsedFile<'src>, TokenInputError> {
+    parse_file_tokens_with_options(source, tokens, ParseOptions::default())
+}
+
+/// Parses a file token buffer with explicit shared resource budgets.
+/// # Errors
+/// Returns an input error for a structurally inconsistent buffer.
+pub fn parse_file_tokens_with_options<'src>(
+    source: &'src str,
+    tokens: Vec<Token<'src>>,
+    options: ParseOptions,
+) -> Result<ParsedFile<'src>, TokenInputError> {
+    Parser::from_tokens(source, tokens)
+        .with_options(options)
+        .parse_file()
 }
 
 #[cfg(test)]

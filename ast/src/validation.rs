@@ -182,6 +182,11 @@ impl<'src> AstBuilder<'src> {
         span: Span,
     ) -> Result<(), BuildError> {
         match kind {
+            ExprKind::Call { commas, .. } => {
+                for comma in commas {
+                    self.check_span(span, *comma)?;
+                }
+            }
             ExprKind::Unit { open, close } => {
                 self.check_span(span, *open)?;
                 self.check_optional(span, *close)?;

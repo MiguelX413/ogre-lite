@@ -1,7 +1,7 @@
 # Ogre Lite runtime-foundation review
 
-Design examples only; the current compiler does not implement this extension.
-The design is approved; implementation is in progress. Compile-time type functions and kinds
+Approved syntax examples. The parser recognizes these forms; semantic analysis
+and executable behavior are not implemented yet. Compile-time type functions and kinds
 are deferred separately in [the exploration note](lite-type-functions-exploration.md).
 
 These examples avoid undecided string and floating-point types.
