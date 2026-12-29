@@ -13,6 +13,7 @@ dependencies = [
 name = "demo"
 version = "0.1.0"
 dependencies = [
+ "parser",
  "tokenizer",
 ]
 

@@ -1,3 +1,4 @@
+use parser::parse_expression;
 use tokenizer::split_tokens;
 
 pub fn main() {
@@ -25,4 +26,20 @@ sus";"#,
     ]
     .into_iter()
     .for_each(|string| println!("{string:?}: {:?}", split_tokens(string).collect::<Vec<_>>()));
+
+    for source in [
+        "-2 ** 2 + f(x).field[i]",
+        "a < b <= c == d",
+        "f(a /* note */, b,)",
+        "f(a[b)",
+        "0b2 + badName",
+    ] {
+        let parsed = parse_expression(source);
+        println!("Expression {source:?}, root {:?}:", parsed.root());
+        for (id, node) in parsed.ast().iter() {
+            println!("  {id:?}: {node:?}");
+        }
+        println!("  Comments: {:?}", parsed.ast().comments());
+        println!("  Diagnostics: {:?}", parsed.diagnostics());
+    }
 }

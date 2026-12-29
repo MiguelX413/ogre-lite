@@ -1,4 +1,21 @@
 //! Expression parsing with a partial arena AST and structured diagnostics.
+//!
+//! ```
+//! use ast::ExprKind;
+//! use parser::parse_expression;
+//!
+//! let parsed = parse_expression("f(a, b,).field[0]");
+//! assert!(!parsed.has_errors());
+//! let root = parsed.ast().get(parsed.root()).unwrap();
+//! assert!(matches!(root.kind, ExprKind::Index { .. }));
+//!
+//! let incomplete = parse_expression("f(a[b)");
+//! assert!(incomplete.has_errors());
+//! assert!(matches!(
+//!     incomplete.ast().get(incomplete.root()).unwrap().kind,
+//!     ExprKind::Call { close: Some(_), .. }
+//! ));
+//! ```
 
 mod diagnostics;
 mod engine;
@@ -10,6 +27,7 @@ pub use input::{TokenInputError, TokenInputErrorKind};
 use std::num::NonZeroUsize;
 use syntax::Token;
 
+/// Positive parsing budgets. Defaults: depth 256, nodes 100,000, diagnostics 100.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct ParseOptions {
     pub max_depth: NonZeroUsize,
@@ -27,6 +45,7 @@ impl Default for ParseOptions {
     }
 }
 
+/// One source version, its tokens, and a partial AST with a guaranteed root.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ParsedExpression<'src> {
     ast: Ast<'src>,
@@ -62,6 +81,7 @@ impl<'src> ParsedExpression<'src> {
     }
 }
 
+/// Parses exactly one expression, diagnosing any trailing non-comment tokens.
 #[must_use]
 pub fn parse_expression(source: &str) -> ParsedExpression<'_> {
     parse_expression_with_options(source, ParseOptions::default())

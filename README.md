@@ -1,11 +1,14 @@
 # Ogre
 
 Ogre is an experimental programming language implementation. The workspace
-currently contains a zero-copy tokenizer and a demo that prints its token stream.
-Parsing, type checking, and code generation are not implemented yet.
+contains a zero-copy tokenizer, an arena AST, and a recoverable expression
+parser. Type checking and code generation are not implemented yet.
 
 The [lexical specification](docs/lexical-spec.md) defines identifiers, literals,
-comments, source positions, validity metadata, and recovery behavior.
+comments, source positions, validity metadata, and recovery behavior. The
+[expression specification](docs/expression-spec.md) covers the AST, precedence,
+parser APIs, diagnostics, and recovery. The demo prints token streams and parsed
+expression arenas.
 
 Run the examples:
 
