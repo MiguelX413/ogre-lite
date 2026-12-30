@@ -637,7 +637,10 @@ impl<'src> Parser<'src> {
         let expression = self.expression(0, depth + 1)?;
         if let Some(assignment) = self.eat_punct(Punct::Assign) {
             let span = self.span(expression);
-            if !matches!(self.kind(expression), ExprKind::Name(_) | ExprKind::Error) {
+            if !matches!(
+                self.kind(expression),
+                ExprKind::Name(_) | ExprKind::Operator { .. } | ExprKind::Error
+            ) {
                 self.diagnose(DiagnosticKind::ExpectedName, span);
             }
             let value = self.expression(0, depth + 1)?;

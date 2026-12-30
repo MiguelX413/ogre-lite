@@ -101,14 +101,14 @@ const divide_or_zero: U24 -> U24 -> U24 := a => b =>
 const monus: (a: U24) -> (b: U24) where b <= a -> U24 := a => b => a - b;
 
 # A class names operations, and an instance supplies them for a type.
-class Num(T) {
-    (+): T -> T -> T;
-    zero: T;
-}
-instance Num(U24 × U24) {
-    (+) := (a, b) => (c, d) => (a + c, b + d);
-    zero := (0, 0);
-}
+class Num: $ -> $ := T => ((+): T -> T -> T) × (zero: T);
+instance Num(U24 × U24) := (
+    (+) := (a, b) => (c, d) => (a + c, b + d),
+    zero := (0, 0),
+);
+const add_zero: ∀T where T is Num. T -> T := x => T::zero + x;
+class Default: $ -> $ := T => (default: T);
+instance Default(U24) := (default := 0);
 const sum: ∀T where T is Num. T -> T -> T := x => y => x + y;
 const moved := (1, 2) + (3, 4);
 
@@ -284,9 +284,9 @@ const no_value: U24 := _;
 # Only a named argument can state its type in a function type.
 const named_pair: (a: U24, b: U24) -> U24 := (a, b) => a + b;
 
-# A class takes names, and an instance defines its entries with `:=`.
-class Wrong(U(3)) { zero: T; }
-instance Num(U3) { zero: 0; }
+# A class is a name, and an instance has values rather than types.
+class Wrong(T) := (zero: T);
+instance Num(U3) := (zero: U3);
 
 # `type` only declares types, whose names start uppercase.
 type word := U24;

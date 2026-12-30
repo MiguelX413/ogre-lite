@@ -13,7 +13,7 @@ pub enum DiagnosticKind {
     ExpectedExpression,
     ExpectedMember,
     ExpectedPattern,
-    /// The class applied to its parameters or types, as in `Num(T)`, is missing.
+    /// The class applied to a type, as in `Num(U24)`, is missing.
     ExpectedClassHead,
     ExpectedName,
     ExpectedTypeName,

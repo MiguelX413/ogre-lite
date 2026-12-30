@@ -1,8 +1,7 @@
 # Ogre Lite semantics
 
 What each form means, what type it has, and when two are equal. This covers pure code;
-`match` and actions are not designed yet. The compiler only parses for now, and some
-forms here don't parse yet (see the end).
+`match` and actions are not designed yet. The compiler only parses for now.
 
 ## Names
 
@@ -76,7 +75,8 @@ forms here don't parse yet (see the end).
 ## Classes
 
 - A class is a function from a type to a named product of operations. An instance is a
-  value of that product.
+  value of that product. A class with a single operation writes just that one:
+  `T => (show: T -> Text)`.
 - A type has at most one instance of a class.
 - `T is Num` is a `Bool`, true when `T` has an instance of `Num`. It is known at compile
   time. Where it is known to be true, the class's operations work on `T`, as in
@@ -100,8 +100,3 @@ const add_zero: ∀T where T is Num. T -> T := x => T::zero + x;
 - A named product can still be read by position, but a named sum's cases are chosen only
   by name.
 - Names are part of a product's or sum's type. Everywhere else, renaming changes nothing.
-
-## Not parsed yet
-
-- `:=` for classes and instances, and operators as part names; the parser still takes
-  `class Num(T) { … }`

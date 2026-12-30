@@ -22,34 +22,12 @@ pub struct Annotation {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Binding {
     pub keyword: Span,
-    /// A name for `const` and `type`, or any pattern for `let`.
+    /// A name for `const`, `type`, and `class`, a call for `instance`, or any pattern
+    /// for `let`.
     pub pattern: ExprId,
     pub annotation: Option<Annotation>,
     pub assignment: Option<Span>,
     pub initializer: ExprId,
-    pub semicolon: Option<Span>,
-    pub span: Span,
-}
-
-/// `class Head { entries }` or `instance Head { entries }`.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ClassItem {
-    pub keyword: Span,
-    /// The class name applied to its parameters or to the implementing types.
-    pub head: ExprId,
-    pub open: Option<Span>,
-    pub entries: Vec<ClassEntry>,
-    pub close: Option<Span>,
-    pub span: Span,
-}
-
-/// `name: Type;` in a class, or `name := value;` in an instance.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ClassEntry {
-    /// A Name or an Operator.
-    pub name: ExprId,
-    pub separator: Option<Span>,
-    pub value: ExprId,
     pub semicolon: Option<Span>,
     pub span: Span,
 }
@@ -59,16 +37,20 @@ pub enum Declaration {
     Const(Binding),
     /// `type Name := ...;`, which declares a type distinct from every other.
     Type(Binding),
-    Class(ClassItem),
-    Instance(ClassItem),
+    /// `class Name := ...;`, a function from a type to the product of its operations.
+    Class(Binding),
+    /// `instance Class(Type) := ...;`, whose pattern is the class applied to the type.
+    Instance(Binding),
 }
 
 impl Declaration {
     #[must_use]
     pub fn span(&self) -> Span {
         match self {
-            Self::Const(binding) | Self::Type(binding) => binding.span,
-            Self::Class(item) | Self::Instance(item) => item.span,
+            Self::Const(binding)
+            | Self::Type(binding)
+            | Self::Class(binding)
+            | Self::Instance(binding) => binding.span,
         }
     }
 }

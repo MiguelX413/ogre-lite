@@ -179,26 +179,25 @@ incompatible inferred types are later errors.
 A class names operations that a type can supply, and an instance supplies them:
 
 ```ogre
-class Num(T) {
-    (+): T -> T -> T;
-    zero: T;
-}
+class Num: $ -> $ := T => ((+): T -> T -> T) × (zero: T);
 
-instance Num(U24 × U24) {
-    (+) := (a, b) => (c, d) => (a + c, b + d);
-    zero := (0, 0);
-}
+instance Num(U24 × U24) := (
+    (+) := (a, b) => (c, d) => (a + c, b + d),
+    zero := (0, 0),
+);
 
 const sum: ∀T where T is Num. T -> T -> T := x => y => x + y;
 ```
 
-Both are file declarations and need no semicolon after the closing brace. A class
-takes a type name, or a name with its kind: `class Map(F: $ -> $) { ... }`. Further
-arguments follow in their own parentheses. An instance takes the implementing types.
+Both are file declarations. A class is a function from a type to the product of its
+operations, so its name is a ProperIdent and its kind can be stated or left out. An
+instance is a value of that product; it names the class applied to the type and can't
+state a type of its own. A class with a single operation writes just that one,
+`T => (show: T -> Text)`, and its instances `(show := value)`.
 
 An operator in parentheses is an ordinary function, so `(+)(2)(3)` is `2 + 3`. This
-works for every operator that takes two values. Classes and instances use it to name
-operators; whether an operator can be declared, and whether an instance is complete,
+works for every operator that takes two values. It can also name a part, as in the class
+and instance above; whether an operator can be declared, and whether an instance is complete,
 are later checks.
 
 ## Blocks

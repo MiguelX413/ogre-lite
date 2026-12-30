@@ -9,6 +9,8 @@ pub(super) enum Target {
     Const,
     Let,
     Type,
+    Class,
+    Instance,
 }
 
 impl Parser<'_> {
@@ -26,13 +28,18 @@ impl Parser<'_> {
             cover(self.span(parameter), self.span(body)),
         )
     }
-    /// Parses the name after `const` or `type`, or the pattern after `let`.
+    /// Parses the name after `const`, `type`, or `class`, the head after `instance`, or
+    /// the pattern after `let`.
     pub(super) fn target(&mut self, target: Target, depth: usize) -> Option<ExprId> {
+        if target == Target::Instance {
+            return self.instance_head(depth);
+        }
         let token = self.current();
         let expected = match target {
             Target::Const => DiagnosticKind::ExpectedName,
             Target::Let => DiagnosticKind::ExpectedPattern,
-            Target::Type => DiagnosticKind::ExpectedTypeName,
+            Target::Type | Target::Class => DiagnosticKind::ExpectedTypeName,
+            Target::Instance => DiagnosticKind::ExpectedClassHead,
         };
         if name(token).is_none()
             && !matches!(
@@ -140,20 +147,37 @@ impl Parser<'_> {
     }
     /// Accepts the `: Type` in `(name: Type)`, and reports whether `id` has that form.
     pub(super) fn accept_named(&mut self, id: ExprId) -> bool {
-        let ExprKind::Group { expression, .. } = self.kind(id) else {
-            return false;
+        let named = self
+            .typed_name(id)
+            .is_some_and(|(name, _)| matches!(self.kind(name), ExprKind::Name(_)));
+        if named {
+            self.accept_part(id);
+        }
+        named
+    }
+    /// Accepts the `: Type` of a part, whose name can also be an operator.
+    pub(super) fn accept_part(&mut self, id: ExprId) {
+        if let Some((name, colon)) = self.typed_name(id)
+            && matches!(
+                self.kind(name),
+                ExprKind::Name(_) | ExprKind::Operator { .. }
+            )
+        {
+            self.misplaced.remove(&colon.byte_start);
+        }
+    }
+    /// The name and colon in `(name: Type)`.
+    fn typed_name(&self, id: ExprId) -> Option<(ExprId, Span)> {
+        let ExprKind::Group { expression, .. } = *self.kind(id) else {
+            return None;
         };
         let ExprKind::Typed {
             expression, colon, ..
-        } = *self.kind(*expression)
+        } = *self.kind(expression)
         else {
-            return false;
+            return None;
         };
-        let named = matches!(self.kind(expression), ExprKind::Name(_));
-        if named {
-            self.misplaced.remove(&colon.byte_start);
-        }
-        named
+        Some((expression, colon))
     }
     /// Records syntax that is an error unless something around it accepts it later.
     pub(super) fn only_if_accepted(&mut self, kind: DiagnosticKind, span: Span) {

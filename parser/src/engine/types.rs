@@ -55,14 +55,14 @@ impl Parser<'_> {
             CompoundOp::Product => Punct::Product,
             CompoundOp::Coproduct => Punct::Coproduct,
         };
-        self.accept_named(first);
+        self.accept_part(first);
         let mut parts = vec![first];
         let mut op_spans = Vec::new();
         let mut last = first;
         while let Some(op_span) = self.eat_punct(punct) {
             op_spans.push(op_span);
             last = self.expression(power + 1, depth + 1)?;
-            self.accept_named(last);
+            self.accept_part(last);
             parts.push(last);
         }
         self.alloc(

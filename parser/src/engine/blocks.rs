@@ -1,8 +1,7 @@
 use super::{
     Annotation, Binding, Declaration, Delimiter, DiagnosticKind, ExprId, ExprKind, Frame, Keyword,
-    PREFIX, ParsedFile, Parser, Punct, Span, StmtId, StmtKind, TokenType, boundary,
-    classes::ClassForm, closing, cover, functions::Target, opening, opens_block, point,
-    starts_file_item,
+    PREFIX, ParsedFile, Parser, Punct, Span, StmtId, StmtKind, TokenType, boundary, closing, cover,
+    functions::Target, opening, opens_block, point, starts_file_item,
 };
 
 /// What directly contains a binding or return.
@@ -85,6 +84,13 @@ impl<'src> Parser<'src> {
         let keyword = self.take().span;
         let pattern = self.target(target, depth + 1)?;
         let annotation = self.binding_type(depth).ok()?;
+        if target == Target::Instance
+            && let Some(annotation) = annotation
+        {
+            // The head already gives the type.
+            let span = annotation.colon.unwrap_or(self.span(annotation.ty));
+            self.diagnose(DiagnosticKind::UnexpectedToken, span);
+        }
         let arrow = if target == Target::Let {
             self.eat_bind_arrow()
         } else {
@@ -97,6 +103,9 @@ impl<'src> Parser<'src> {
         }
         let assignment = arrow.or_else(|| self.assignment());
         let initializer = self.expression(0, depth + 1)?;
+        if target == Target::Class {
+            self.accept_single_operation(initializer);
+        }
         let semicolon = self.semicolon();
         let span = cover(keyword, semicolon.unwrap_or(self.span(initializer)));
         let binding = Binding {
@@ -279,23 +288,16 @@ impl<'src> Parser<'src> {
             if self.reserve(token.span).is_none() {
                 break;
             }
-            let result = match token.token_type {
-                TokenType::Keyword(Keyword::Class) => {
-                    self.class_item(ClassForm::Class).map(Declaration::Class)
-                }
-                TokenType::Keyword(Keyword::Instance) => self
-                    .class_item(ClassForm::Instance)
-                    .map(Declaration::Instance),
-                TokenType::Keyword(Keyword::Type) => self
-                    .binding(1, Target::Type, Scope::File)
-                    .map(|(binding, _)| Declaration::Type(binding)),
-                _ => self
-                    .binding(1, Target::Const, Scope::File)
-                    .map(|(binding, _)| Declaration::Const(binding)),
+            let (target, declare): (_, fn(Binding) -> Declaration) = match token.token_type {
+                TokenType::Keyword(Keyword::Class) => (Target::Class, Declaration::Class),
+                TokenType::Keyword(Keyword::Instance) => (Target::Instance, Declaration::Instance),
+                TokenType::Keyword(Keyword::Type) => (Target::Type, Declaration::Type),
+                _ => (Target::Const, Declaration::Const),
             };
-            let Some(declaration) = result else {
+            let Some((binding, _)) = self.binding(1, target, Scope::File) else {
                 break;
             };
+            let declaration = declare(binding);
             self.report_misplaced();
             self.builder
                 .validate_declaration(&declaration)
