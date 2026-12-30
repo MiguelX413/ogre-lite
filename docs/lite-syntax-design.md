@@ -147,9 +147,12 @@ Types exist only at compile time.
 
 `(x := 1, y := 2)` is a tuple with named entries, a value of `(x: U24) × (y: U24)`.
 `value.name` reads an entry, while `Type::name` looks up a name belonging to a type.
+Every entry also has a position, counted from 0: `pair.0`, or `nested.0.1` for a tuple
+inside another. The cases of a sum without names are chosen the same way, as in
+`Either::0(5)`.
 
-Values of a type declared with `type` are made by functions that belong to it. A sum
-has one for each case, and any other type has `new`:
+Values of a type declared with `type` are made by functions that belong to it. Every
+type has `new`, and a sum also has one for each case:
 
 ```ogre
 type Point := (x: U24) × (y: U24);
@@ -160,7 +163,7 @@ const found: Option(U24) := Option::some(5);
 const missing: Option(U24) := Option::none();
 ```
 
-Each takes the case's contents, so a case holding Unit is called with `()`. The same
+Each case takes its contents, so a case holding Unit is called with `()`. The same
 call is also a pattern, which takes a value apart: `let Point::new(x := a, y := _) := start;`.
 Which names a type has, and whether a pattern covers every case, are later checks.
 `match` isn't parsed yet.

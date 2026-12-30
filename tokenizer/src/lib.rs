@@ -28,6 +28,8 @@ pub struct SplitTokens<'a> {
     original: &'a str,
     line_column: LineColumn,
     eof_emitted: bool,
+    /// The end of the last token if it was `.` or `::`, which a position can follow.
+    position_start: Option<usize>,
 }
 
 impl<'a> SplitTokens<'a> {
@@ -38,6 +40,7 @@ impl<'a> SplitTokens<'a> {
             original: source,
             line_column: LineColumn::new(0, 0),
             eof_emitted: false,
+            position_start: None,
         }
     }
 
@@ -252,7 +255,10 @@ impl<'a> Iterator for SplitTokens<'a> {
                     .unwrap_or(self.remainder.len());
                 let mut end = integer_end;
                 let mut fraction_start = None;
-                if self.remainder[end..].starts_with('.')
+                // `pair.0.1` reads two positions, not the number 0.1.
+                let is_position = self.position_start == Some(byte_start);
+                if !is_position
+                    && self.remainder[end..].starts_with('.')
                     && self.remainder[end + 1..]
                         .trim_start_matches('_')
                         .starts_with(|c: char| c.is_ascii_digit())
@@ -265,7 +271,7 @@ impl<'a> Iterator for SplitTokens<'a> {
                 }
                 let mantissa_end = end;
                 let mut exponent_start = None;
-                if self.remainder[end..].starts_with(['e', 'E']) {
+                if !is_position && self.remainder[end..].starts_with(['e', 'E']) {
                     end += 1;
                     if self.remainder[end..].starts_with(['+', '-']) {
                         end += 1;
@@ -533,6 +539,8 @@ impl<'a> Iterator for SplitTokens<'a> {
         let token = Token::new_auto_span(kind, lexeme, self.line_column, byte_start);
         self.line_column = token.span.end;
         self.remainder = remainder;
+        self.position_start = matches!(kind, TokenType::Punct(Punct::Dot | Punct::ColonColon))
+            .then_some(token.span.byte_end);
         Some(token)
     }
 

@@ -61,7 +61,7 @@ fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
             format!(
                 "associated({}, {})",
                 child(*base),
-                member.map_or("missing", |m| m.name.text)
+                member.map_or("missing", |m| m.text)
             )
         }
         ExprKind::ForAll { binder, body, .. } => {
@@ -111,7 +111,7 @@ fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
             format!(
                 "member({}, {})",
                 child(*base),
-                member.map_or("missing", |m| m.name.text)
+                member.map_or("missing", |m| m.text)
             )
         }
         ExprKind::Index { base, index, .. } => {
@@ -187,6 +187,20 @@ fn calls_members_indices_and_grouping() {
         ("(a + b)(x)", "call(group(Plus(a, b)), x)"),
         ("f()(a, b,)", "call(call(f, unit), tuple(a, b))"),
         ("value.Field", "member(value, Field)"),
+        ("pair.0", "member(pair, 0)"),
+        ("nested.0.1", "member(member(nested, 0), 1)"),
+        (
+            "a.12.b.0(x)",
+            "call(member(member(member(a, 12), b), 0), x)",
+        ),
+        ("a.0 + 0.1", "Plus(member(a, 0), 0.1)"),
+        ("(1, 2).1", "member(tuple(1, 2), 1)"),
+        ("Either::0(5)", "call(associated(Either, 0), 5)"),
+        ("A::0.1", "member(associated(A, 0), 1)"),
+        (
+            "Either::1(n) => n",
+            "closure(call(associated(Either, 1), n), n)",
+        ),
         ("(a)", "group(a)"),
         ("items[i + 1]", "index(items, Plus(i, 1))"),
         ("不a", "Not(a)"),
@@ -247,7 +261,7 @@ fn source_spans_include_operators_members_and_delimiters() {
             }
             ExprKind::Member { dot, member, .. } => {
                 assert_eq!(&source[dot.byte_start..dot.byte_end], ".");
-                assert_eq!(member.unwrap().name.text, "field");
+                assert_eq!(member.unwrap().text, "field");
             }
             ExprKind::Group { open, close, .. } => {
                 assert_eq!(&source[open.byte_start..open.byte_end], "(");
@@ -418,7 +432,7 @@ fn extra_index_text_is_not_slice_syntax() {
 
 #[test]
 fn missing_members_and_delimiters_keep_their_structure() {
-    for source in ["value.", "value._", "value.if", "value.42"] {
+    for source in ["value.", "value._", "value.if", "value.4_2"] {
         let parsed = parse_expression(source);
         assert_eq!(root_shape(&parsed), "member(value, missing)", "{source}");
         assert_eq!(kinds(&parsed), [DiagnosticKind::ExpectedMember]);
@@ -1749,7 +1763,16 @@ fn malformed_compounds_and_names_keep_their_parts() {
             vec![DiagnosticKind::UnsupportedOperator(Punct::Product)],
         ),
         ("A::", "associated(A, missing)", vec![ExpectedMember]),
-        ("A::3", "associated(A, missing)", vec![ExpectedMember]),
+        // Positions are plain decimal numbers without leading zeros.
+        ("A::0x1", "associated(A, missing)", vec![ExpectedMember]),
+        ("a.01", "member(a, missing)", vec![ExpectedMember]),
+        ("a.1_0", "member(a, missing)", vec![ExpectedMember]),
+        ("a. 0.1", "member(a, missing)", vec![ExpectedMember]),
+        (
+            "a.0b",
+            "member(a, missing)",
+            vec![DiagnosticKind::Lexical, ExpectedMember],
+        ),
         ("(1 := 2)", "group(named(1, 2))", vec![ExpectedName]),
         (
             "(x := )",

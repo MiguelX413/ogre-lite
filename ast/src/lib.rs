@@ -40,9 +40,18 @@ pub struct Name<'src> {
     pub kind: NameKind,
 }
 
+/// What follows `.` or `::`.
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub enum MemberKind {
+    Name(NameKind),
+    /// The position of a part, counting from 0.
+    Position,
+}
+
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub struct MemberName<'src> {
-    pub name: Name<'src>,
+    pub text: &'src str,
+    pub kind: MemberKind,
     pub span: Span,
 }
 
@@ -244,12 +253,13 @@ pub enum ExprKind<'src> {
         callee: ExprId,
         argument: ExprId,
     },
+    /// `value.name` or `value.0`, a part of a value.
     Member {
         base: ExprId,
         dot: Span,
         member: Option<MemberName<'src>>,
     },
-    /// `Type::name`, a name belonging to a type.
+    /// `Type::name` or `Type::0`, a name or case belonging to a type.
     Associated {
         base: ExprId,
         colons: Span,
@@ -452,7 +462,7 @@ impl<'src> AstBuilder<'src> {
             }
             | ExprKind::Associated {
                 member: Some(name), ..
-            } if self.ast.source[name.span.byte_start..name.span.byte_end] != *name.name.text => {
+            } if self.ast.source[name.span.byte_start..name.span.byte_end] != *name.text => {
                 return Err(BuildError::InvalidText);
             }
             ExprKind::CompareChain { links, .. }

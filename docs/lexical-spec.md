@@ -104,6 +104,9 @@ marker belongs to the numeric token:
 | `123.count_ones` | `123`, `.`, identifier `count_ones` |
 | `1._field` | `1`, `.`, identifier `_field` |
 
+Directly after `.` or `::`, a number has no decimal point or exponent, so
+`nested.0.1` is `nested`, `.`, `0`, `.`, `1`. A space in between makes `0.1` a float.
+
 The tokenizer retains malformed numeric candidates to report their issues.
 ASCII letters, digits, and underscores attached to a number stay in its token.
 A decimal point is included only when followed by a decimal digit, possibly

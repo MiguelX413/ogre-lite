@@ -113,8 +113,9 @@ Whether those operations make sense is determined later.
 - The `(` or `[` must touch what it applies to. `f (x)` is parsed as a call but
   diagnosed. After a `}`, a separate `(` or `[` starts another expression instead,
   so `{ a } (b)` contains two.
-- `value.name` is a Member and `Type::name` an Associated node. The name must be an
-  identifier. Keywords, `_`, and numeric tuple indices are unsupported.
+- `value.name` is a Member and `Type::name` an Associated node. A position can take the
+  name's place, as in `pair.0` or `Either::0`: decimal digits without underscores or
+  leading zeros. Keywords and `_` are unsupported.
 - Indexing requires exactly one expression. Empty indices, multiple indices,
   and slices are unsupported. An explicit Index node preserves the syntax for
   later desugaring to an overloadable operation; no dispatch protocol is chosen

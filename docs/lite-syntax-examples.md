@@ -126,6 +126,10 @@ const nested: (U24 >< Bool) >< U3 := ((1, true), 2);
 type Point := (x: U24) × (y: U24);
 const start := Point::new(x := 1, y := 2);
 const across := start.x;
+
+# Every part has a position, whether or not it has a name.
+const also_across := start.0;
+const deep: Bool := nested.0.1;
 const flip: Point -> Point := Point::new(x := a, y := b) => Point::new(x := b, y := a);
 
 # A sum holds a value of one of the types.
@@ -134,6 +138,12 @@ type Option: $ -> $ := T => (none: Unit) ⨿ (some: T);
 const sky := Color::blue();
 const found: Option(U24) := Option::some(5);
 const missing: Option(U24) := Option(U24)::none();
+
+# The cases of a sum without names are chosen by position.
+const Either := U24 ⨿ Bool;
+const number := Either::0(5);
+const flag := Either::1(true);
+
 const pass_action: IO(U24) -> (IO(U24) -> IO(Unit)) -> IO(Unit) := action => next => next(action);
 
 # `()` is an ordinary argument, passed by `answer()`.

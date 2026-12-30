@@ -102,7 +102,6 @@ const add_zero: ∀T where T is Num. T -> T := x => T::zero + x;
 
 ## Not parsed yet
 
-- `.0` and `::0`
 - `(n: A) where …`; only a product of named parts can come before `where` this way
 - `∀T where …` and `is`
 - `:=` for classes and instances, and operators as part names; the parser still takes

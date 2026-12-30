@@ -11,8 +11,8 @@ use crate::{
 };
 use ast::{
     Annotation, AstBuilder, AstComment, BinaryOp, Binding, ComparisonLink, ComparisonOp,
-    CompoundOp, Declaration, ElseBranch, ExprId, ExprKind, IfForm, MemberName, Name, NameKind,
-    StmtId, StmtKind, UnaryOp,
+    CompoundOp, Declaration, ElseBranch, ExprId, ExprKind, IfForm, MemberKind, MemberName, Name,
+    NameKind, StmtId, StmtKind, UnaryOp,
 };
 use conditionals::Conditionals;
 use std::collections::BTreeMap;
@@ -110,6 +110,24 @@ fn name(token: Token<'_>) -> Option<Name<'_>> {
     Some(Name {
         text: token.lexeme,
         kind,
+    })
+}
+/// Reads the name or position after `.` or `::`.
+fn member_name(token: Token<'_>) -> Option<MemberName<'_>> {
+    let kind = if let Some(name) = name(token) {
+        MemberKind::Name(name.kind)
+    } else if matches!(token.token_type, TokenType::Literal(Literal::Int { .. }))
+        && token.lexeme.bytes().all(|byte| byte.is_ascii_digit())
+        && (token.lexeme == "0" || !token.lexeme.starts_with('0'))
+    {
+        MemberKind::Position
+    } else {
+        return None;
+    };
+    Some(MemberName {
+        text: token.lexeme,
+        kind,
+        span: token.span,
     })
 }
 fn starts_expression(kind: TokenType) -> bool {
@@ -689,19 +707,14 @@ impl<'src> Parser<'src> {
             cover(self.span(base), end),
         )
     }
-    /// Parses the rest of `value.name` or `Type::name`.
+    /// Parses the rest of `value.name` or `Type::name`, or the same with a position.
     fn member(&mut self, base: ExprId) -> Option<ExprId> {
         let separator = self.take();
         let token = self.current();
-        let (member, end) = if let Some(name) = name(token) {
+        let member = member_name(token);
+        let end = if member.is_some() {
             self.take();
-            (
-                Some(MemberName {
-                    name,
-                    span: token.span,
-                }),
-                token.span,
-            )
+            token.span
         } else {
             self.diagnose(DiagnosticKind::ExpectedMember, point(token.span));
             if !statement_start(token.token_type)
@@ -715,9 +728,9 @@ impl<'src> Parser<'src> {
                 )
             {
                 self.take();
-                (None, token.span)
+                token.span
             } else {
-                (None, separator.span)
+                separator.span
             }
         };
         let kind = if separator.token_type == TokenType::Punct(Punct::Dot) {
