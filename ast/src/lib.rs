@@ -3,7 +3,7 @@
 mod nodes;
 mod validation;
 
-pub use nodes::{Annotation, Binding, Declaration, Stmt, StmtId, StmtKind};
+pub use nodes::{Annotation, Binding, ClassEntry, ClassItem, Declaration, Stmt, StmtId, StmtKind};
 
 use std::fmt::{Display, Formatter};
 use syntax::{Comment, Literal, Span};
@@ -84,6 +84,13 @@ impl ComparisonOp {
     pub fn is_equality(self) -> bool {
         matches!(self, Self::Eq | Self::Ne)
     }
+}
+
+/// An operator that can be used as a function.
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub enum Operator {
+    Binary(BinaryOp),
+    Comparison(ComparisonOp),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -188,6 +195,13 @@ pub enum ExprKind<'src> {
         else_branch: Option<ElseBranch>,
     },
     Name(Name<'src>),
+    /// `(+)`, the function that applies an operator.
+    Operator {
+        op: Operator,
+        open: Span,
+        op_span: Span,
+        close: Span,
+    },
     Literal {
         text: &'src str,
         kind: Literal,

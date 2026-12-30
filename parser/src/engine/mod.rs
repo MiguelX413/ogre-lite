@@ -1,4 +1,5 @@
 mod blocks;
+mod classes;
 mod conditionals;
 mod functions;
 mod types;
@@ -221,7 +222,14 @@ fn lexical(token: Token<'_>) -> Option<Diagnostic> {
 fn statement_start(kind: TokenType) -> bool {
     matches!(
         kind,
-        TokenType::Keyword(Keyword::Let | Keyword::Const | Keyword::Type | Keyword::Ret)
+        TokenType::Keyword(Keyword::Let | Keyword::Type | Keyword::Ret)
+    ) || starts_file_item(kind)
+}
+/// Declarations that can't appear in blocks, so they end an unclosed one.
+fn starts_file_item(kind: TokenType) -> bool {
+    matches!(
+        kind,
+        TokenType::Keyword(Keyword::Const | Keyword::Class | Keyword::Instance)
     )
 }
 fn boundary(kind: TokenType) -> bool {
@@ -535,8 +543,11 @@ impl<'src> Parser<'src> {
             }
         }
     }
-    /// Parses `()`, `(a)`, or `(a, b)`, whether grouping or passed to a function.
+    /// Parses `()`, `(a)`, `(a, b)`, or `(+)`, whether grouping or passed to a function.
     fn parenthesized(&mut self, depth: usize) -> Option<ExprId> {
+        if let Some(op) = self.parenthesized_operator() {
+            return self.operator_function(op);
+        }
         let open = self.take().span;
         self.frames.push(Frame {
             close: Delimiter::ParRight,

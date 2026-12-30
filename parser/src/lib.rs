@@ -175,7 +175,7 @@ impl<'src> Parser<'src> {
         Ok((self.source, tokens, self.options))
     }
 
-    /// Parses a file of const and type declarations with recovery.
+    /// Parses all declarations in a file with recovery.
     /// # Errors
     /// Returns an input error if a supplied token buffer is inconsistent.
     pub fn parse_file(self) -> Result<ParsedFile<'src>, TokenInputError> {

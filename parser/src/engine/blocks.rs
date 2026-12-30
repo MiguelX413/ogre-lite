@@ -1,7 +1,8 @@
 use super::{
     Annotation, Binding, Declaration, Delimiter, DiagnosticKind, ExprId, ExprKind, Frame, Keyword,
-    PREFIX, ParsedFile, Parser, Punct, Span, StmtId, StmtKind, TokenType, boundary, closing, cover,
-    functions::Target, opening, opens_block, point,
+    PREFIX, ParsedFile, Parser, Punct, Span, StmtId, StmtKind, TokenType, boundary,
+    classes::ClassForm, closing, cover, functions::Target, opening, opens_block, point,
+    starts_file_item,
 };
 
 /// What directly contains a binding or return.
@@ -168,7 +169,7 @@ impl<'src> Parser<'src> {
             let token = self.current();
             if token.token_type == TokenType::Eof
                 || closing(token.token_type).is_some()
-                || token.token_type == TokenType::Keyword(Keyword::Const)
+                || starts_file_item(token.token_type)
             {
                 break;
             }
@@ -243,7 +244,7 @@ impl<'src> Parser<'src> {
         if semi.is_none()
             && (self.current().token_type == TokenType::Eof
                 || closing(self.current().token_type).is_some()
-                || self.current().token_type == TokenType::Keyword(Keyword::Const))
+                || starts_file_item(self.current().token_type))
         {
             return Some(BlockItem::Tail(expression));
         }
@@ -268,26 +269,29 @@ impl<'src> Parser<'src> {
             if token.token_type == TokenType::Eof {
                 break;
             }
+            if !matches!(token.token_type, TokenType::Keyword(Keyword::Type))
+                && !starts_file_item(token.token_type)
+            {
+                self.diagnose(DiagnosticKind::ExpectedDeclaration, token.span);
+                self.skip_file_junk();
+                continue;
+            }
+            if self.reserve(token.span).is_none() {
+                break;
+            }
             let result = match token.token_type {
-                TokenType::Keyword(Keyword::Const) => {
-                    if self.reserve(token.span).is_none() {
-                        break;
-                    }
-                    self.binding(1, Target::Const, Scope::File)
-                        .map(|(binding, _)| Declaration::Const(binding))
+                TokenType::Keyword(Keyword::Class) => {
+                    self.class_item(ClassForm::Class).map(Declaration::Class)
                 }
-                TokenType::Keyword(Keyword::Type) => {
-                    if self.reserve(token.span).is_none() {
-                        break;
-                    }
-                    self.binding(1, Target::Type, Scope::File)
-                        .map(|(binding, _)| Declaration::Type(binding))
-                }
-                _ => {
-                    self.diagnose(DiagnosticKind::ExpectedDeclaration, token.span);
-                    self.skip_file_junk();
-                    continue;
-                }
+                TokenType::Keyword(Keyword::Instance) => self
+                    .class_item(ClassForm::Instance)
+                    .map(Declaration::Instance),
+                TokenType::Keyword(Keyword::Type) => self
+                    .binding(1, Target::Type, Scope::File)
+                    .map(|(binding, _)| Declaration::Type(binding)),
+                _ => self
+                    .binding(1, Target::Const, Scope::File)
+                    .map(|(binding, _)| Declaration::Const(binding)),
             };
             let Some(declaration) = result else {
                 break;
@@ -312,10 +316,8 @@ impl<'src> Parser<'src> {
             let token = self.current();
             if token.token_type == TokenType::Eof
                 || nested.is_empty()
-                    && matches!(
-                        token.token_type,
-                        TokenType::Keyword(Keyword::Const | Keyword::Type)
-                    )
+                    && (token.token_type == TokenType::Keyword(Keyword::Type)
+                        || starts_file_item(token.token_type))
             {
                 break;
             }

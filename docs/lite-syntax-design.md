@@ -47,13 +47,13 @@ value and can't name a declaration.
 Bool is not a special language type or keyword. Core source defines
 `const Bool := U1; const true: Bool := 1; const false: Bool := 0;` through ordinary
 language facilities. Comparison results are U1. Module/import/prelude loading
-rules remain deferred. Both fun and fn are ordinary identifiers. Const, type, let, ret,
-if, then, and else are keywords.
+rules remain deferred. Both fun and fn are ordinary identifiers. Const, type, class,
+instance, where, let, ret, if, then, and else are keywords.
 
 ## Constants and local bindings
 
-Files contain source-ordered const and type declarations, not executable
-statements or named-function declarations. Empty files are valid; main has no
+Files contain source-ordered const, type, class, and instance declarations, not
+executable statements or named-function declarations. Empty files are valid; main has no
 parser-specific status. There are no prototypes or bodyless declarations.
 
 Constants use `const name: Type := expression;`, with a type that
@@ -138,7 +138,8 @@ expression in a type's position names a type is a later check.
 Constrained types are transparent: two with the same values are the same type, and a
 value is accepted wherever its type's condition implies the expected one. When that
 can't be established at compile time, the program is rejected; no runtime check is
-inserted. `$ where Num` will similarly select the types that implement a class.
+inserted. `$ where Num` similarly
+selects the types that implement a class.
 
 Types exist only at compile time.
 
@@ -167,6 +168,34 @@ Which names a type has, and whether a pattern covers every case, are later check
 Expected types supply the types of closure parameters and results. Local inference is monomorphic
 within the enclosing function body, including later-use constraints. Missing or
 incompatible inferred types are later errors.
+
+## Classes
+
+A class names operations that a type can supply, and an instance supplies them:
+
+```ogre
+class Num(T) {
+    (+): T -> T -> T;
+    zero: T;
+}
+
+instance Num(U24 × U24) {
+    (+) := (a, b) => (c, d) => (a + c, b + d);
+    zero := (0, 0);
+}
+
+const sum: ∀(T: $ where Num). T -> T -> T := x => y => x + y;
+```
+
+Both are file declarations and need no semicolon after the closing brace. A class
+takes a type name, or a name with its kind: `class Map(F: $ -> $) { ... }`. Further
+arguments follow in their own parentheses. An instance takes the implementing types.
+`$ where Num` selects the types that have an instance.
+
+An operator in parentheses is an ordinary function, so `(+)(2)(3)` is `2 + 3`. This
+works for every operator that takes two values. Classes and instances use it to name
+operators; whether an operator can be declared, and whether an instance is complete,
+are later checks.
 
 ## Blocks
 
@@ -273,8 +302,8 @@ without accepting it as :=.
 Retain misplaced `<-` bindings and returns with diagnostics. A marker without a block
 is reported, and the expression after it is retained.
 
-An expression that isn't a pattern is retained where one is required, with a diagnostic. Const is a recovery boundary for unclosed blocks so later file
-declarations survive. In file mode, a type declaration also ends an unclosed
+An expression that isn't a pattern is retained where one is required, with a diagnostic. Const, class, and instance are recovery boundaries for unclosed
+blocks so later file declarations survive. In file mode, a type declaration also ends an unclosed
 block when no matching block closer is ahead; those in balanced blocks remain local.
 
 A missing `then` keeps the following branch. Unexpected text before a matching
@@ -291,7 +320,7 @@ Recursive expression parsing uses checked stack growth. Large custom depths
 can grow beyond the initial thread stack while retaining the configured budgets.
 The extra stack storage uses memory; growth does not bypass resource limits.
 
-Tests cover keywords, closures, patterns, types, declarations, blocks, statements,
+Tests cover keywords, closures, patterns, types, declarations, classes, blocks, statements,
 raw metadata/spans, recovery, API equivalence, supplied buffers, and shared budgets.
 The first Ogre code block in the example catalog is parsed by the test suite.
 Comments are preserved as source-ordered AST trivia. Token validation, limits,

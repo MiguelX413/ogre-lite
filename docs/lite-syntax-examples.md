@@ -99,6 +99,21 @@ const divide_or_zero: U24 -> U24 -> U24 := a => b =>
 # Naming an argument lets the rest of the type refer to it.
 const monus: (a: U24) -> (U24 where b => b <= a) -> U24 := a => b => a - b;
 
+# A class names operations, and an instance supplies them for a type.
+class Num(T) {
+    (+): T -> T -> T;
+    zero: T;
+}
+instance Num(U24 × U24) {
+    (+) := (a, b) => (c, d) => (a + c, b + d);
+    zero := (0, 0);
+}
+const sum: ∀(T: $ where Num). T -> T -> T := x => y => x + y;
+const moved := (1, 2) + (3, 4);
+
+# An operator in parentheses is an ordinary function.
+const add_ten: U24 -> U24 := (+)(10);
+
 # `type` declares a type distinct from every other, where `const` only names one.
 type UserId := U24;
 type Boxed: $ -> $ := T => T;
@@ -252,6 +267,10 @@ const no_value: U24 := _;
 
 # Only a named argument can state its type in a function type.
 const named_pair: (a: U24, b: U24) -> U24 := (a, b) => a + b;
+
+# A class takes names, and an instance defines its entries with `:=`.
+class Wrong(U(3)) { zero: T; }
+instance Num(U3) { zero: 0; }
 
 # `type` only declares types, whose names start uppercase.
 type word := U24;

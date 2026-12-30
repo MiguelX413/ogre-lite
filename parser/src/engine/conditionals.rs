@@ -1,6 +1,6 @@
 use super::{
     Delimiter, DiagnosticKind, ElseBranch, ExprId, ExprKind, IfForm, Keyword, Parser, Punct, Span,
-    Token, TokenType, boundary, closing, cover, opening, opens_block, point,
+    Token, TokenType, boundary, closing, cover, opening, opens_block, point, starts_file_item,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -123,7 +123,7 @@ impl Conditionals {
                             result.paired.insert(index);
                         }
                     }
-                    TokenType::Keyword(Keyword::Const) => {
+                    _ if starts_file_item(kind) => {
                         outer.clear();
                         pending.0.clear();
                     }

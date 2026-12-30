@@ -1,5 +1,6 @@
 use crate::{
-    Ast, AstBuilder, Binding, BuildError, Declaration, ExprKind, IfForm, Stmt, StmtId, StmtKind,
+    Ast, AstBuilder, Binding, BuildError, ClassItem, Declaration, ExprKind, IfForm, Stmt, StmtId,
+    StmtKind,
 };
 use syntax::Span;
 
@@ -57,8 +58,12 @@ impl<'src> AstBuilder<'src> {
     /// # Errors
     /// Rejects invalid source data and unallocated initializer references.
     pub fn validate_declaration(&self, declaration: &Declaration) -> Result<(), BuildError> {
-        let (Declaration::Const(binding) | Declaration::Type(binding)) = declaration;
-        self.validate_binding(binding)
+        match declaration {
+            Declaration::Const(binding) | Declaration::Type(binding) => {
+                self.validate_binding(binding)
+            }
+            Declaration::Class(item) | Declaration::Instance(item) => self.validate_class(item),
+        }
     }
 
     fn check_span(&self, parent: Span, span: Span) -> Result<(), BuildError> {
@@ -77,6 +82,21 @@ impl<'src> AstBuilder<'src> {
     fn check_expression(&self, parent: Span, id: crate::ExprId) -> Result<(), BuildError> {
         let node = self.get(id).ok_or(BuildError::InvalidChild)?;
         self.check_span(parent, node.span)
+    }
+    fn validate_class(&self, item: &ClassItem) -> Result<(), BuildError> {
+        self.check_span(item.span, item.span)?;
+        self.check_span(item.span, item.keyword)?;
+        self.check_expression(item.span, item.head)?;
+        self.check_optional(item.span, item.open)?;
+        self.check_optional(item.span, item.close)?;
+        for entry in &item.entries {
+            self.check_span(item.span, entry.span)?;
+            self.check_expression(entry.span, entry.name)?;
+            self.check_optional(entry.span, entry.separator)?;
+            self.check_expression(entry.span, entry.value)?;
+            self.check_optional(entry.span, entry.semicolon)?;
+        }
+        Ok(())
     }
     fn validate_binding(&self, binding: &Binding) -> Result<(), BuildError> {
         self.check_span(binding.span, binding.span)?;
@@ -115,6 +135,16 @@ impl<'src> AstBuilder<'src> {
                 for comma in commas {
                     self.check_span(span, *comma)?;
                 }
+            }
+            ExprKind::Operator {
+                open,
+                op_span,
+                close,
+                ..
+            } => {
+                self.check_span(span, *open)?;
+                self.check_span(span, *op_span)?;
+                self.check_span(span, *close)?;
             }
             ExprKind::Unit { open, close } => {
                 self.check_span(span, *open)?;

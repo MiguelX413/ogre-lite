@@ -80,7 +80,7 @@ Group, Tuple, Unit, Block, and Index nodes store opening spans and optional
 closing spans; `None` records a missing closer rather than an invented source
 delimiter. A Block also has a marker span when written `@{ … }`.
 
-Node forms are `Error`, `Name`, `Literal`, `Unit`, `Group`, `Tuple`, `Closure`, `Discard`, `Typed`, `Named`, `Compound`, `Arrow`, `ForAll`, `Where`, `Universe`, `Block`,
+Node forms are `Error`, `Name`, `Operator`, `Literal`, `Unit`, `Group`, `Tuple`, `Closure`, `Discard`, `Typed`, `Named`, `Compound`, `Arrow`, `ForAll`, `Where`, `Universe`, `Block`,
 `Unary`, `Binary`, `CompareChain`, `Call`, `Member`, `Associated`, and `Index`. Tuples also
 retain comma spans. A Call refers to its callee and to the Unit, Group, or Tuple
 node it passes. Statement nodes occupy a separate typed arena; types are
@@ -98,6 +98,7 @@ malformed comments as well.
 
 Primary expressions include names, literals, blocks, `@{ … }` action
 blocks, `if … then` conditionals, and parenthesized expressions. Empty parentheses produce Unit;
+an operator alone, as in `(+)`, is an Operator node for its function;
 one expression in parentheses is a Group, and two or more separated by commas are
 a Tuple. Tuples may have any length and a trailing comma, and they don't flatten:
 `((a, b), c)` has two elements. There is no one-element tuple, so `(a,)` is an error.

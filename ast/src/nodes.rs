@@ -31,11 +31,36 @@ pub struct Binding {
     pub span: Span,
 }
 
+/// `class Head { entries }` or `instance Head { entries }`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ClassItem {
+    pub keyword: Span,
+    /// The class name applied to its parameters or to the implementing types.
+    pub head: ExprId,
+    pub open: Option<Span>,
+    pub entries: Vec<ClassEntry>,
+    pub close: Option<Span>,
+    pub span: Span,
+}
+
+/// `name: Type;` in a class, or `name := value;` in an instance.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ClassEntry {
+    /// A Name or an Operator.
+    pub name: ExprId,
+    pub separator: Option<Span>,
+    pub value: ExprId,
+    pub semicolon: Option<Span>,
+    pub span: Span,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Declaration {
     Const(Binding),
     /// `type Name := ...;`, which declares a type distinct from every other.
     Type(Binding),
+    Class(ClassItem),
+    Instance(ClassItem),
 }
 
 impl Declaration {
@@ -43,6 +68,7 @@ impl Declaration {
     pub fn span(&self) -> Span {
         match self {
             Self::Const(binding) | Self::Type(binding) => binding.span,
+            Self::Class(item) | Self::Instance(item) => item.span,
         }
     }
 }

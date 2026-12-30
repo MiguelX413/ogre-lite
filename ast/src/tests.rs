@@ -444,3 +444,39 @@ fn quantifiers_and_constraints_check_their_parts() {
             .is_ok()
     );
 }
+
+#[test]
+fn classes_check_their_heads_and_entries() {
+    let mut builder = AstBuilder::new("class C(T) { a: T; }");
+    let head = builder.alloc(ExprKind::Error, span(6, 10)).unwrap();
+    let name = builder.alloc(ExprKind::Error, span(13, 14)).unwrap();
+    let value = builder.alloc(ExprKind::Error, span(16, 17)).unwrap();
+    let class = |head, value, entry_span| {
+        Declaration::Class(ClassItem {
+            keyword: span(0, 5),
+            head,
+            open: Some(span(11, 12)),
+            entries: vec![ClassEntry {
+                name,
+                separator: Some(span(14, 15)),
+                value,
+                semicolon: Some(span(17, 18)),
+                span: entry_span,
+            }],
+            close: Some(span(19, 20)),
+            span: span(0, 20),
+        })
+    };
+    let entry = span(13, 18);
+    let valid = class(head, value, entry);
+    assert_eq!(valid.span(), span(0, 20));
+    assert_eq!(builder.validate_declaration(&valid), Ok(()));
+    for (declaration, error) in [
+        (class(ExprId(3), value, entry), BuildError::InvalidChild),
+        (class(head, ExprId(3), entry), BuildError::InvalidChild),
+        (class(head, value, span(13, 17)), BuildError::InvalidSpan),
+        (class(head, value, span(13, 21)), BuildError::InvalidSpan),
+    ] {
+        assert_eq!(builder.validate_declaration(&declaration), Err(error));
+    }
+}

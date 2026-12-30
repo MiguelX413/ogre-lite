@@ -75,6 +75,10 @@ fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
         ExprKind::Universe { level } => "$".repeat(*level),
         ExprKind::If { .. } => conditional_shape(ast, id),
         ExprKind::Name(name) => name.text.into(),
+        ExprKind::Operator { op, .. } => match op {
+            ast::Operator::Binary(op) => format!("op({op:?})"),
+            ast::Operator::Comparison(op) => format!("op({op:?})"),
+        },
         ExprKind::Literal { text, .. } => (*text).into(),
         ExprKind::Group { expression, .. } => format!("group({})", child(*expression)),
         ExprKind::Unary { op, operand, .. } => format!("{op:?}({})", child(*operand)),
@@ -1046,6 +1050,7 @@ fn const_and_let_name_values_types_and_kinds() {
         .map(|declaration| match declaration {
             ast::Declaration::Const(b) => ("const", shape_in(parsed.ast(), b.pattern)),
             ast::Declaration::Type(b) => ("type", shape_in(parsed.ast(), b.pattern)),
+            _ => panic!("unexpected class"),
         })
         .collect::<Vec<_>>();
     let declared: Vec<_> = declared.iter().map(|(k, n)| (*k, n.as_str())).collect();
@@ -1944,6 +1949,194 @@ fn arrows_bind_results_directly_in_action_blocks() {
             kinds_file(&parse_file(source)),
             [MissingAssignment],
             "{source}"
+        );
+    }
+}
+
+#[test]
+fn operators_in_parentheses_are_functions() {
+    for (source, expected) in [
+        ("(+)", "op(Plus)"),
+        ("( /* add */ + )", "op(Plus)"),
+        ("(-)(a)(b)", "call(call(op(Minus), a), b)"),
+        ("fold((*), 1)", "call(fold, tuple(op(Star), 1))"),
+        ("(<=)(a)", "call(op(Le), a)"),
+        ("(!=)", "op(Ne)"),
+        ("(-a)", "group(Minus(a))"),
+    ] {
+        clean(source, expected);
+    }
+    // Only operators that apply to two values are functions.
+    for source in ["(!)", "(->)", "(×)", "(+ +)", "(+"] {
+        assert!(parse_expression(source).has_errors(), "{source}");
+    }
+}
+
+/// Describes the first class or instance as its form, head, and entries.
+fn first_class(source: &str) -> (String, Vec<DiagnosticKind>) {
+    let parsed = parse_file(source);
+    let (form, item) = parsed
+        .declarations()
+        .iter()
+        .find_map(|declaration| match declaration {
+            ast::Declaration::Class(item) => Some(("class", item)),
+            ast::Declaration::Instance(item) => Some(("instance", item)),
+            _ => None,
+        })
+        .unwrap();
+    let shape = |id| shape_in(parsed.ast(), id);
+    let entries: Vec<_> = item
+        .entries
+        .iter()
+        .map(|entry| format!("{} = {}", shape(entry.name), shape(entry.value)))
+        .collect();
+    (
+        format!("{form} {} [{}]", shape(item.head), entries.join(", ")),
+        kinds_file(&parsed),
+    )
+}
+
+#[test]
+fn classes_declare_names_and_instances_define_them() {
+    for (source, expected) in [
+        (
+            "class Num(T) { (+): T -> T -> T; zero: T; }",
+            "class call(Num, T) [op(Plus) = arrow(T, arrow(T, T)), zero = T]",
+        ),
+        (
+            "instance Num(U3 × U3) { (+) := (a, b) => (c, d) => (a + c, b + d); zero := (0, 0); }",
+            "instance call(Num, Product(U3, U3)) [op(Plus) = closure(tuple(a, b), closure(tuple(c, d), tuple(Plus(a, c), Plus(b, d)))), zero = tuple(0, 0)]",
+        ),
+        ("class Empty(T) {}", "class call(Empty, T) []"),
+        (
+            "class Map(F: $ -> $) { Item: $; }",
+            "class call(Map, typed(F, arrow($, $))) [Item = $]",
+        ),
+        (
+            "class Into(A)(B) { into: A -> B; }",
+            "class call(call(Into, A), B) [into = arrow(A, B)]",
+        ),
+    ] {
+        assert_eq!(first_class(source), (expected.into(), vec![]), "{source}");
+        assert!(parse_expression(source).has_errors());
+    }
+    let source =
+        "class Num(T) { zero: T; } const x := 1; instance Num(U3) { zero := 0; } type D := U3;";
+    let parsed = parse_file(source);
+    assert_eq!(parsed.diagnostics(), []);
+    assert_eq!(parsed.declarations().len(), 4);
+    let span = parsed.declarations()[0].span();
+    assert_eq!(
+        &source[span.byte_start..span.byte_end],
+        "class Num(T) { zero: T; }"
+    );
+}
+
+#[test]
+fn malformed_classes_keep_their_entries_and_later_declarations() {
+    use DiagnosticKind::{
+        ExpectedBlock, ExpectedClassHead, ExpectedExpression, ExpectedName, ExpectedType,
+        MissingAssignment, MissingClosing, MissingColon, MissingSemicolon,
+    };
+    let unclosed = MissingClosing(Delimiter::CurlyRight);
+    for (source, expected, diagnostics) in [
+        (
+            "class Num { a: T; }",
+            "class Num [a = T]",
+            vec![ExpectedClassHead],
+        ),
+        (
+            "class num(T) {}",
+            "class call(num, T) []",
+            vec![ExpectedClassHead],
+        ),
+        ("class {}", "class error []", vec![ExpectedClassHead]),
+        (
+            "class Num(U(3)) {}",
+            "class call(Num, call(U, 3)) []",
+            vec![ExpectedName],
+        ),
+        ("class Num(T)", "class call(Num, T) []", vec![ExpectedBlock]),
+        (
+            "class Num(T) { a := T; }",
+            "class call(Num, T) [a = T]",
+            vec![MissingColon],
+        ),
+        (
+            "instance Num(T) { a: 1; }",
+            "instance call(Num, T) [a = 1]",
+            vec![MissingAssignment],
+        ),
+        (
+            "class Num(T) { a: ; b: T; }",
+            "class call(Num, T) [a = error, b = T]",
+            vec![ExpectedType],
+        ),
+        (
+            "instance Num(T) { a := ; }",
+            "instance call(Num, T) [a = error]",
+            vec![ExpectedExpression],
+        ),
+        (
+            "class Num(T) { a: T b: T; }",
+            "class call(Num, T) [a = T, b = T]",
+            vec![MissingSemicolon],
+        ),
+        (
+            "class Num(T) { a: T := 1; b: T; }",
+            "class call(Num, T) [a = T, b = T]",
+            vec![MissingSemicolon],
+        ),
+        (
+            "class Num(T) { 3 { ; } x; let y := 1; b: T; }",
+            "class call(Num, T) [b = T]",
+            vec![ExpectedName, ExpectedName],
+        ),
+        (
+            "class Num(T) { a: T;",
+            "class call(Num, T) [a = T]",
+            vec![unclosed],
+        ),
+        (
+            "class Num(T) { a: T",
+            "class call(Num, T) [a = T]",
+            vec![MissingSemicolon, unclosed],
+        ),
+    ] {
+        let source = format!("{source} const next: U3 := 1;");
+        assert_eq!(
+            first_class(&source),
+            (expected.into(), diagnostics),
+            "{source}"
+        );
+        assert!(matches!(
+            parse_file(&source).declarations().last(),
+            Some(ast::Declaration::Const(_))
+        ));
+    }
+    let parsed = parse_file("const f := x => { x; class Num(T) {} instance Num(U3) {}");
+    assert_eq!(parsed.declarations().len(), 3);
+}
+
+#[test]
+fn file_token_soup_terminates_with_consistent_results() {
+    let pieces = [
+        "class", "instance", "Num(T)", "{", "}", "(", ")", "(+)", ":", ":=", ";", "a", "T",
+        "const", "type", "let", "=>", "->", ",", "if", "∀", "@",
+    ];
+    let mut state = 7_usize;
+    for _ in 0..20_000_u32 {
+        let mut source = String::from("class Num(T) { ");
+        for _ in 0..12_u32 {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345) % (1 << 31_u32);
+            source.push_str(pieces[(state >> 16_u32) % pieces.len()]);
+            source.push(' ');
+        }
+        let parsed = parse_file(&source);
+        assert_ne!(parsed.declarations(), []);
+        assert_eq!(
+            parse_file_tokens(&source, parsed.tokens().to_vec()).unwrap(),
+            parsed
         );
     }
 }
