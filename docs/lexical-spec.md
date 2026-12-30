@@ -44,7 +44,7 @@ exact source spelling. Identifier equivalence belongs to later name resolution.
 These exact lowercase spellings are keywords:
 
 ```text
-if then else match loop let const type class ret where
+if then else match loop let const type class ret where is
 claim cardinality bytes bits instance
 ```
 

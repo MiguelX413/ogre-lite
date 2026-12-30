@@ -48,7 +48,7 @@ Bool is not a special language type or keyword. Core source defines
 `const Bool := U1; const true: Bool := 1; const false: Bool := 0;` through ordinary
 language facilities. Comparison results are U1. Module/import/prelude loading
 rules remain deferred. Both fun and fn are ordinary identifiers. Const, type, class,
-instance, where, let, ret, if, then, and else are keywords.
+instance, where, is, let, ret, if, then, and else are keywords.
 
 ## Constants and local bindings
 
@@ -129,17 +129,19 @@ expression in a type's position names a type is a later check.
   another spelling of `∀`.
 - `(a: A) -> B` names the argument so that `B` can refer to it. Only a single name in
   parentheses can be used this way.
-- `A where condition` is the type of the values of `A` that meet the condition, which is
-  an ordinary function returning Bool: `U24 where is_nonzero` or
-  `U24 where n => n != 0`. It binds more loosely than operators but tighter than `->`,
-  so `U24 where is_nonzero -> U24` takes a constrained argument. A closure used as the
-  condition extends as far as it can and usually needs parentheses.
+- `A where condition` is the type of the values of `A` for which the condition is true.
+  The condition is a Bool that can use the names before it: `(n: U24) where n != 0`,
+  `(low: U24) × (high: U24) where low <= high`, or `(n: U24) where is_nonzero(n)` with a
+  condition defined elsewhere. `where` binds more loosely than operators but tighter than
+  `->`, so `(n: U24) where n != 0 -> U24` takes a constrained argument.
+- A `∀` can have a condition too: `∀T where T is Num. T -> T`. The dot after it needs a
+  space, since `Num.T` would read a member.
+- `T is Num` is a Bool, true when the type `T` has an instance of the class `Num`.
 
 Constrained types are transparent: two with the same values are the same type, and a
 value is accepted wherever its type's condition implies the expected one. When that
 can't be established at compile time, the program is rejected; no runtime check is
-inserted. `$ where Num` similarly
-selects the types that implement a class.
+inserted.
 
 Types exist only at compile time.
 
@@ -187,13 +189,12 @@ instance Num(U24 × U24) {
     zero := (0, 0);
 }
 
-const sum: ∀(T: $ where Num). T -> T -> T := x => y => x + y;
+const sum: ∀T where T is Num. T -> T -> T := x => y => x + y;
 ```
 
 Both are file declarations and need no semicolon after the closing brace. A class
 takes a type name, or a name with its kind: `class Map(F: $ -> $) { ... }`. Further
 arguments follow in their own parentheses. An instance takes the implementing types.
-`$ where Num` selects the types that have an instance.
 
 An operator in parentheses is an ordinary function, so `(+)(2)(3)` is `2 + 3`. This
 works for every operator that takes two values. Classes and instances use it to name
@@ -277,7 +278,7 @@ Files retain ordered inline declarations referencing expressions. No FunctionId
 arena is needed.
 
 Types are expression nodes too. `×` and `⨿` share the flat Compound node,
-`->`, `∀`, and `where` have Arrow, ForAll, and Where nodes, and `$` is a Universe node with its level. An omitted annotation differs from a missing type, which is an
+`->`, `∀`, `where`, and `is` have Arrow, ForAll, Where, and Is nodes, and `$` is a Universe node with its level. An omitted annotation differs from a missing type, which is an
 Error expression. So is a missing name, while `_` is a Discard.
 Retain keyword, colon, :=, =>, ->, comma, semicolon, and delimiter spans,
 including explicit missing-punctuation data. Preserve borrowed raw leaves,

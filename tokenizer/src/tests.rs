@@ -102,6 +102,7 @@ fn keywords_are_exact_and_lowercase() {
         Keyword::Class,
         Keyword::Ret,
         Keyword::Where,
+        Keyword::Is,
         Keyword::Claim,
         Keyword::Cardinality,
         Keyword::Bytes,

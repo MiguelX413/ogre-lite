@@ -254,6 +254,11 @@ impl<'src> AstBuilder<'src> {
                 self.check_optional(span, *dot)?;
                 self.check_expression(span, *body)?;
             }
+            ExprKind::Is { ty, keyword, class } => {
+                self.check_expression(span, *ty)?;
+                self.check_span(span, *keyword)?;
+                self.check_expression(span, *class)?;
+            }
             ExprKind::Where {
                 base,
                 keyword,

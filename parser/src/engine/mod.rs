@@ -20,6 +20,7 @@ use syntax::{Comment, Delimiter, Keyword, Literal, Punct, Span, Token, TokenType
 
 const POSTFIX: u8 = 35;
 const PREFIX: u8 = 33;
+const RELATIONAL: u8 = 23;
 const PRODUCT: u8 = 9;
 const COPRODUCT: u8 = 7;
 const WHERE: u8 = 5;
@@ -29,6 +30,7 @@ const TRAILING_IF: u8 = 1;
 enum Infix {
     Arrow,
     Where,
+    Is,
     Compound(CompoundOp, u8),
     Binary(BinaryOp, u8, bool),
     Compare(ComparisonOp, u8),
@@ -37,6 +39,7 @@ fn infix(kind: TokenType) -> Option<Infix> {
     let p = match kind {
         TokenType::Punct(p) => p,
         TokenType::Keyword(Keyword::Where) => return Some(Infix::Where),
+        TokenType::Keyword(Keyword::Is) => return Some(Infix::Is),
         _ => return None,
     };
     Some(match p {
@@ -51,10 +54,10 @@ fn infix(kind: TokenType) -> Option<Infix> {
         Punct::Minus => Infix::Binary(BinaryOp::Minus, 27, false),
         Punct::Shl => Infix::Binary(BinaryOp::Shl, 25, false),
         Punct::Shr => Infix::Binary(BinaryOp::Shr, 25, false),
-        Punct::Lt => Infix::Compare(ComparisonOp::Lt, 23),
-        Punct::Le => Infix::Compare(ComparisonOp::Le, 23),
-        Punct::Gt => Infix::Compare(ComparisonOp::Gt, 23),
-        Punct::Ge => Infix::Compare(ComparisonOp::Ge, 23),
+        Punct::Lt => Infix::Compare(ComparisonOp::Lt, RELATIONAL),
+        Punct::Le => Infix::Compare(ComparisonOp::Le, RELATIONAL),
+        Punct::Gt => Infix::Compare(ComparisonOp::Gt, RELATIONAL),
+        Punct::Ge => Infix::Compare(ComparisonOp::Ge, RELATIONAL),
         Punct::EqEq => Infix::Compare(ComparisonOp::Eq, 21),
         Punct::NotEq => Infix::Compare(ComparisonOp::Ne, 21),
         Punct::And => Infix::Binary(BinaryOp::And, 19, false),
@@ -277,6 +280,8 @@ struct Parser<'src> {
     conditionals: Conditionals,
     /// The delimiter depth of a binding's type, where `<-` ends the type.
     bind_arrow_ends: Option<usize>,
+    /// The delimiter depth of a `∀` condition, where a dot before a space ends it.
+    binder_dot_ends: Option<usize>,
     /// Diagnostics for `_` and `: Type`, by position, unless their surroundings
     /// accept them.
     misplaced: BTreeMap<usize, (DiagnosticKind, Span)>,
@@ -547,7 +552,7 @@ impl<'src> Parser<'src> {
             }
             TokenType::Keyword(Keyword::Then | Keyword::Else) => self.branch_keyword(depth),
             _ => {
-                if boundary(token.token_type) {
+                if boundary(token.token_type) || self.at_binder_dot() {
                     self.diagnose(DiagnosticKind::ExpectedExpression, token.span);
                     return self.alloc(ExprKind::Error, point(token.span));
                 }
@@ -787,6 +792,9 @@ impl<'src> Parser<'src> {
                     token.token_type,
                     TokenType::Punct(Punct::Dot | Punct::ColonColon)
                 ) {
+                    if self.at_binder_dot() {
+                        break;
+                    }
                     left = self.member(left)?;
                     continue;
                 }
@@ -829,15 +837,18 @@ impl<'src> Parser<'src> {
                     left = self.compound(left, op, bp, depth)?;
                 }
                 Some(Infix::Where) if WHERE >= min_bp => {
+                    left = self.constrained(left, depth)?;
+                }
+                Some(Infix::Is) if RELATIONAL >= min_bp => {
                     self.take();
-                    let condition = self.expression(WHERE + 1, depth + 1)?;
+                    let class = self.expression(RELATIONAL + 1, depth + 1)?;
                     left = self.alloc(
-                        ExprKind::Where {
-                            base: left,
+                        ExprKind::Is {
+                            ty: left,
                             keyword: token.span,
-                            condition,
+                            class,
                         },
-                        cover(self.span(left), self.span(condition)),
+                        cover(self.span(left), self.span(class)),
                     )?;
                 }
                 Some(Infix::Binary(op, bp, right)) if bp >= min_bp => {
@@ -932,6 +943,7 @@ fn parser<'src>(
         nodes: 0,
         file_mode: false,
         bind_arrow_ends: None,
+        binder_dot_ends: None,
         misplaced: BTreeMap::new(),
     }
 }

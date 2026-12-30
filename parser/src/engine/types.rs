@@ -1,5 +1,5 @@
 use super::{
-    DiagnosticKind, ExprId, ExprKind, Parser, Punct, Span, TokenType, boundary, cover, point,
+    DiagnosticKind, ExprId, ExprKind, Parser, Punct, Span, TokenType, WHERE, boundary, cover, point,
 };
 use ast::{Annotation, CompoundOp};
 
@@ -28,6 +28,20 @@ impl Parser<'_> {
             colon: Some(colon),
             ty: self.type_expression(depth).ok_or(())?,
         }))
+    }
+    /// Parses the rest of `base where condition`.
+    pub(super) fn constrained(&mut self, base: ExprId, depth: usize) -> Option<ExprId> {
+        self.accept_named(base);
+        let keyword = self.take().span;
+        let condition = self.expression(WHERE + 1, depth + 1)?;
+        self.alloc(
+            ExprKind::Where {
+                base,
+                keyword,
+                condition,
+            },
+            cover(self.span(base), self.span(condition)),
+        )
     }
     /// Parses the rest of a product or coproduct, whose parts may be named.
     pub(super) fn compound(

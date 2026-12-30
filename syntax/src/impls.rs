@@ -80,6 +80,7 @@ impl Display for Keyword {
             Self::Class => write!(f, "class"),
             Self::Ret => write!(f, "ret"),
             Self::Where => write!(f, "where"),
+            Self::Is => write!(f, "is"),
             Self::Claim => write!(f, "claim"),
             Self::Cardinality => write!(f, "cardinality"),
             Self::Bytes => write!(f, "bytes"),

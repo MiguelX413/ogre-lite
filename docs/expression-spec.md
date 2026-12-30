@@ -80,7 +80,7 @@ Group, Tuple, Unit, Block, and Index nodes store opening spans and optional
 closing spans; `None` records a missing closer rather than an invented source
 delimiter. A Block also has a marker span when written `@{ … }`.
 
-Node forms are `Error`, `Name`, `Operator`, `Literal`, `Unit`, `Group`, `Tuple`, `Closure`, `Discard`, `Typed`, `Named`, `Compound`, `Arrow`, `ForAll`, `Where`, `Universe`, `Block`,
+Node forms are `Error`, `Name`, `Operator`, `Literal`, `Unit`, `Group`, `Tuple`, `Closure`, `Discard`, `Typed`, `Named`, `Compound`, `Arrow`, `ForAll`, `Is`, `Where`, `Universe`, `Block`,
 `Unary`, `Binary`, `CompareChain`, `Call`, `Member`, `Associated`, and `Index`. Tuples also
 retain comma spans. A Call refers to its callee and to the Unit, Group, or Tuple
 node it passes. Statement nodes occupy a separate typed arena; types are
@@ -132,6 +132,7 @@ Precedence is listed from tightest to loosest:
 | `+ -` | Left |
 | `<< >>` | Left |
 | `< <= > >=` | Relational chain |
+| `is` | Left, alongside the relational operators |
 | `==` `!=` | Equality chain |
 | `&` | Left |
 | `^` | Left |
@@ -154,7 +155,9 @@ expression. The operand must be a pattern. See
 [Closures](lite-syntax-design.md#closures-calls-and-currying).
 
 `∀T. body` may also begin wherever an operand can, and its body includes the full
-following expression.
+following expression. The name can have a condition, as in `∀T where T is Num. body`.
+The dot that ends the condition must be followed by a space or a comment; one that
+touches the next token reads a member, as in `∀(p: Point) where p.x > 0. body`.
 
 An `if … then` conditional may appear wherever an operand can. Like a closure's
 body, its last branch includes the full following expression. See
@@ -166,6 +169,8 @@ must evaluate each operand once and stop at the first false link: `a < b < c`
 compares `a` with `b`, then `b` with `c`. Equality chains follow the same rule.
 `&` and `|` combine bits. `a && b` means `if a then b else false`, and `a || b` means
 `if a then true else b`, so the right side can rely on what the left side showed.
+`T is Num` is an Is node rather than a link of a chain, and `is` can't be used as a
+function the way `(<)` can.
 Relational and equality precedence tiers remain separate: `a < b == c` compares
 the result of `(a < b)` with `c`, rather than forming a mixed chain.
 
@@ -202,7 +207,7 @@ Recovery preserves useful structure:
 | `f(a @ [b(c], d)` | A tuple of `a` and `d`; recovery diagnoses the skipped mismatch |
 | `items[i j]` | The first expression is retained; extra text is diagnosed |
 | `@f(x)` | The call `f(x)`; the marker is diagnosed because no block follows |
-| `∀T T` | A quantifier with a missing-dot diagnostic |
+| `∀T T` or `∀T where p.T` | A quantifier with a missing-dot diagnostic |
 | `f(x) => a` | A closure whose parameter isn't a pattern |
 | `value.` or `Type::` | Member or Associated with its base and separator, but no name |
 | `a b` | Root `a`, with one trailing-input diagnostic covering `b` |

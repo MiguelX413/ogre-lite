@@ -72,6 +72,7 @@ fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
         } => {
             format!("where({}, {})", child(*base), child(*condition))
         }
+        ExprKind::Is { ty, class, .. } => format!("is({}, {})", child(*ty), child(*class)),
         ExprKind::Universe { level } => "$".repeat(*level),
         ExprKind::If { .. } => conditional_shape(ast, id),
         ExprKind::Name(name) => name.text.into(),
@@ -1631,17 +1632,88 @@ fn where_constrains_everything_up_to_an_arrow() {
             "where(A, closure(n, And(chain(n, Gt 0), chain(n, Lt 9))))",
         ),
         (
-            "(a: A) -> (A where b => b <= a) -> A",
-            "arrow(group(typed(a, A)), arrow(group(where(A, closure(b, chain(b, Le a)))), A))",
+            "(a: A) -> (b: A) where b <= a -> A",
+            "arrow(group(typed(a, A)), arrow(where(group(typed(b, A)), chain(b, Le a)), A))",
         ),
         (
-            "∀(T: $ where Num). T",
-            "forall(group(typed(T, where($, Num))), T)",
+            "(n: A) where n != 0 && p(n)",
+            "where(group(typed(n, A)), AndAnd(chain(n, Ne 0), call(p, n)))",
+        ),
+        (
+            "(a: A) × (b: B) where a < b",
+            "where(Product(group(typed(a, A)), group(typed(b, B))), chain(a, Lt b))",
+        ),
+        (
+            "A × ((n: B) where p(n))",
+            "Product(A, group(where(group(typed(n, B)), call(p, n))))",
         ),
         ("n => A where p", "closure(n, where(A, p))"),
         ("A where p if c else B", "trailing(c, where(A, p), B)"),
     ] {
         clean(source, expected);
+    }
+}
+
+#[test]
+fn quantifiers_take_conditions_that_end_at_a_separated_dot() {
+    use DiagnosticKind::{ExpectedExpression, MissingDot};
+    for (source, expected) in [
+        ("T is Num", "is(T, Num)"),
+        ("T is Num && U is Show", "AndAnd(is(T, Num), is(U, Show))"),
+        (
+            "Pair(T) is Map(U) == a",
+            "chain(is(call(Pair, T), call(Map, U)), Eq a)",
+        ),
+        (
+            "∀T where T is Num. T -> T",
+            "forall(where(T, is(T, Num)), arrow(T, T))",
+        ),
+        (
+            "∀(n: Nat) where n > 0. U(n)",
+            "forall(where(group(typed(n, Nat)), chain(n, Gt 0)), call(U, n))",
+        ),
+        // A dot that touches the next name reads a member.
+        (
+            "∀(p: P) where p.x > p.0 && q.\nA",
+            "forall(where(group(typed(p, P)), AndAnd(chain(member(p, x), Gt member(p, 0)), q)), A)",
+        ),
+        (
+            "∀T where p(a. b). T",
+            "forall(where(T, call(p, member(a, b))), T)",
+        ),
+        ("∀T where p where q. T", "forall(where(where(T, p), q), T)"),
+        (
+            "∀T where T is Num. ∀U where p(U). T",
+            "forall(where(T, is(T, Num)), forall(where(U, call(p, U)), T))",
+        ),
+        ("∀T where p. a. b", "forall(where(T, p), member(a, b))"),
+        ("∀T where p./* note */T", "forall(where(T, p), T)"),
+    ] {
+        clean(source, expected);
+    }
+    for (source, expected, diagnostics) in [
+        (
+            "∀T where T is Num.T -> T",
+            "forall(where(T, is(T, member(Num, T))), error)",
+            vec![
+                MissingDot,
+                DiagnosticKind::UnsupportedOperator(Punct::RArrow),
+            ],
+        ),
+        (
+            "∀T where. T",
+            "forall(where(T, error), T)",
+            vec![ExpectedExpression],
+        ),
+        (
+            "∀T where p",
+            "forall(where(T, p), error)",
+            vec![MissingDot, ExpectedExpression],
+        ),
+        ("T is", "is(T, error)", vec![ExpectedExpression]),
+        ("is Num", "error", vec![ExpectedExpression]),
+    ] {
+        recovers(source, expected, &diagnostics);
     }
 }
 

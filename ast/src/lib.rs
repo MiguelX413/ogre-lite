@@ -185,14 +185,21 @@ pub enum ExprKind<'src> {
         arrow: Span,
         result: ExprId,
     },
-    /// `∀binder. body`, where the binder is a Name or a Group around a Typed name.
+    /// `∀binder. body`. The binder is a Name or a Group around a Typed name, inside a
+    /// Where if it has a condition.
     ForAll {
         keyword: Span,
         binder: ExprId,
         dot: Option<Span>,
         body: ExprId,
     },
-    /// `base where condition`: the values of `base` that meet the condition.
+    /// `ty is class`: whether the type has an instance of the class.
+    Is {
+        ty: ExprId,
+        keyword: Span,
+        class: ExprId,
+    },
+    /// `base where condition`: the values of `base` for which the condition is true.
     Where {
         base: ExprId,
         keyword: Span,

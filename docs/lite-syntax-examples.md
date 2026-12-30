@@ -86,18 +86,19 @@ const twice: forall T. (T -> T) -> T -> T := f => x => f(f(x));
 const double: ∀(n: Nat). U(n) -> U(n) := x => x + x;
 const call_generic: Unit -> U24 := () => twice(decrement)(double(5));
 
-# A constraint is part of a type, and a condition is an ordinary function.
+# A constraint is part of a type. Its condition is a Bool that can use the names before it.
 const is_nonzero: U24 -> Bool := n => n != 0;
-const NonZero := U24 where is_nonzero;
+const NonZero := (n: U24) where is_nonzero(n);
+const Even := (n: U24) where n % 2 == 0;
 const divide: U24 -> NonZero -> U24 := a => b => a / b;
-const halve: U24 where is_nonzero -> U24 := n => n / 2;
+const halve: (n: U24) where is_nonzero(n) -> U24 := n => n / 2;
 
 # The caller can validate with the same condition.
 const divide_or_zero: U24 -> U24 -> U24 := a => b =>
     if is_nonzero(b) then divide(a)(b) else 0;
 
 # Naming an argument lets the rest of the type refer to it.
-const monus: (a: U24) -> (U24 where b => b <= a) -> U24 := a => b => a - b;
+const monus: (a: U24) -> (b: U24) where b <= a -> U24 := a => b => a - b;
 
 # A class names operations, and an instance supplies them for a type.
 class Num(T) {
@@ -108,7 +109,7 @@ instance Num(U24 × U24) {
     (+) := (a, b) => (c, d) => (a + c, b + d);
     zero := (0, 0);
 }
-const sum: ∀(T: $ where Num). T -> T -> T := x => y => x + y;
+const sum: ∀T where T is Num. T -> T -> T := x => y => x + y;
 const moved := (1, 2) + (3, 4);
 
 # An operator in parentheses is an ordinary function.
@@ -130,6 +131,7 @@ const across := start.x;
 # Every part has a position, whether or not it has a name.
 const also_across := start.0;
 const deep: Bool := nested.0.1;
+type Range := (low: U24) × (high: U24) where low <= high;
 const flip: Point -> Point := Point::new(x := a, y := b) => Point::new(x := b, y := a);
 
 # A sum holds a value of one of the types.

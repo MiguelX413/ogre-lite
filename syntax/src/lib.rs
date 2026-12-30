@@ -139,6 +139,7 @@ pub enum Keyword {
     Class,
     Ret,
     Where,
+    Is,
     Claim,
     Cardinality,
     Bytes,

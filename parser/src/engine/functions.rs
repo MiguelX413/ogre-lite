@@ -1,6 +1,6 @@
 use super::{
-    Delimiter, DiagnosticKind, ExprId, ExprKind, NameKind, POSTFIX, Parser, Punct, Span, TokenType,
-    cover, name, point,
+    Delimiter, DiagnosticKind, ExprId, ExprKind, Keyword, NameKind, POSTFIX, Parser, Punct, Span,
+    TokenType, cover, name, point,
 };
 
 /// What a binding or declaration introduces.
@@ -91,11 +91,11 @@ impl Parser<'_> {
             }
         }
     }
-    /// Parses `∀T. body` or `∀(n: Type). body`.
+    /// Parses `∀T. body` or `∀(n: Type). body`, with an optional `where` before the dot.
     pub(super) fn for_all(&mut self, depth: usize) -> Option<ExprId> {
         let keyword = self.take().span;
         let token = self.current();
-        let binder = if name(token).is_some()
+        let mut binder = if name(token).is_some()
             || token.token_type == TokenType::Delimiter(Delimiter::ParLeft)
         {
             // Postfix syntax would take the dot as member access.
@@ -106,6 +106,11 @@ impl Parser<'_> {
         if !matches!(self.kind(binder), ExprKind::Name(_)) && !self.accept_named(binder) {
             self.diagnose(DiagnosticKind::ExpectedName, self.span(binder));
         }
+        let outer = self.binder_dot_ends.replace(self.frames.len());
+        while self.current().token_type == TokenType::Keyword(Keyword::Where) {
+            binder = self.constrained(binder, depth)?;
+        }
+        self.binder_dot_ends = outer;
         let dot = self.eat_punct(Punct::Dot);
         if dot.is_none() {
             let location = point(self.current_span());
@@ -121,6 +126,17 @@ impl Parser<'_> {
             },
             cover(keyword, self.span(body)),
         )
+    }
+    /// Whether the current dot ends the condition of a `∀`. A dot that touches the next
+    /// token reads a member instead.
+    pub(super) fn at_binder_dot(&mut self) -> bool {
+        let dot = self.current();
+        dot.token_type == TokenType::Punct(Punct::Dot)
+            && self.binder_dot_ends == Some(self.frames.len())
+            && self.tokens[self.cursor + 1..]
+                .iter()
+                .find(|token| !matches!(token.token_type, TokenType::Comment(_)))
+                .is_none_or(|next| next.span.byte_start > dot.span.byte_end)
     }
     /// Accepts the `: Type` in `(name: Type)`, and reports whether `id` has that form.
     pub(super) fn accept_named(&mut self, id: ExprId) -> bool {

@@ -79,7 +79,8 @@ forms here don't parse yet (see the end).
   value of that product.
 - A type has at most one instance of a class.
 - `T is Num` is a `Bool`, true when `T` has an instance of `Num`. It is known at compile
-  time. Where it is known to be true, the class's operations work on `T`.
+  time. Where it is known to be true, the class's operations work on `T`, as in
+  `∀T where T is Num. T -> T -> T`.
 - `T::zero` reaches a member. If several classes of `T` have one, name the class:
   `Num(T)::zero`.
 
@@ -102,7 +103,5 @@ const add_zero: ∀T where T is Num. T -> T := x => T::zero + x;
 
 ## Not parsed yet
 
-- `(n: A) where …`; only a product of named parts can come before `where` this way
-- `∀T where …` and `is`
 - `:=` for classes and instances, and operators as part names; the parser still takes
   `class Num(T) { … }`
