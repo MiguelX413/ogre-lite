@@ -80,6 +80,13 @@ impl Parser<'_> {
                     pending.push(*expression);
                     self.misplaced.remove(&colon);
                 }
+                ExprKind::Named { value, .. } => pending.push(*value),
+                // `Type::name(pattern)` takes apart what the same call makes.
+                ExprKind::Call { callee, argument }
+                    if matches!(self.kind(*callee), ExprKind::Associated { .. }) =>
+                {
+                    pending.push(*argument);
+                }
                 _ => self.diagnose(DiagnosticKind::ExpectedPattern, span),
             }
         }

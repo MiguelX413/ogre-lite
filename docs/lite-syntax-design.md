@@ -78,7 +78,8 @@ an enclosing comma, semicolon, closer, or EOF. Braces are only needed for severa
 steps. A closure can be an operand, so `1 + x => x` means `1 + (x => x)`; calling one
 immediately requires grouping. Function types use `->`.
 
-The pattern is a name, `_`, `()`, or a tuple of patterns, any of them in parentheses.
+The pattern is a name, `_`, `()`, a tuple of patterns, or a call such as
+`Type::name(pattern)`, any of them in parentheses.
 In parentheses a pattern can also state its type: `(n: U24) => n + 1` or
 `(a: U24, _) => a`. Result types belong in the type of the name being defined. `_` and
 `: Type` are errors where nothing uses them, although the expression around them is
@@ -99,7 +100,7 @@ File names are visible throughout the file, permitting forward references and
 recursion through function bodies. Later analysis rejects constant-value dependency
 cycles.
 
-`(a, b)` is a tuple value of any length. `()` is the only value of the type `Unit`.
+`(a, b)` is a tuple value of any length, whose entries can be named. `()` is the only value of the type `Unit`.
 
 ## Types
 
@@ -115,6 +116,13 @@ expression in a type's position names a type is a later check.
 - `$` is the type of ordinary types, `$$` is the type of `$`, and so on. `$ -> $` is the
   type of a function from types to types. Names for these start with `$`: `$Wrapper`.
 
+- `A × B` is the type of pairs such as `(a, b)`, and `A ⨿ B` holds a value of either.
+  They can be typed as `><` and `<+>`. Both take any number of types and stay flat:
+  `A × B × C` is the type of `(a, b, c)`, while `(A × B) × C` is the type of
+  `((a, b), c)`. `×` binds tighter than `⨿`, and both bind more loosely than other
+  operators but tighter than `where`.
+- The parts can be named, each in its own parentheses: `(x: U24) × (y: U24)` or
+  `(none: Unit) ⨿ (some: T)`.
 - `∀T. body` is a type that holds for any type `T`: `∀T. T -> T` is the type of `x => x`.
   The type is never passed as an argument. `∀(n: Nat). body` states what is being
   chosen, so it can also be a value. The body extends as far as it can. `forall` is
@@ -133,6 +141,28 @@ can't be established at compile time, the program is rejected; no runtime check 
 inserted. `$ where Num` will similarly select the types that implement a class.
 
 Types exist only at compile time.
+
+### Making and using values
+
+`(x := 1, y := 2)` is a tuple with named entries, a value of `(x: U24) × (y: U24)`.
+`value.name` reads an entry, while `Type::name` looks up a name belonging to a type.
+
+Values of a type declared with `type` are made by functions that belong to it. A sum
+has one for each case, and any other type has `new`:
+
+```ogre
+type Point := (x: U24) × (y: U24);
+type Option: $ -> $ := T => (none: Unit) ⨿ (some: T);
+
+const start := Point::new(x := 1, y := 2);
+const found: Option(U24) := Option::some(5);
+const missing: Option(U24) := Option::none();
+```
+
+Each takes the case's contents, so a case holding Unit is called with `()`. The same
+call is also a pattern, which takes a value apart: `let Point::new(x := a, y := _) := start;`.
+Which names a type has, and whether a pattern covers every case, are later checks.
+`match` isn't parsed yet.
 
 Expected types supply the types of closure parameters and results. Local inference is monomorphic
 within the enclosing function body, including later-use constraints. Missing or
@@ -214,8 +244,8 @@ Bind statement, separate from Let.
 Files retain ordered inline declarations referencing expressions. No FunctionId
 arena is needed.
 
-Types are expression nodes too. `->`, `∀`, and `where` have Arrow, ForAll, and
-Where nodes, and `$` is a Universe node with its level. An omitted annotation differs from a missing type, which is an
+Types are expression nodes too. `×` and `⨿` share the flat Compound node,
+`->`, `∀`, and `where` have Arrow, ForAll, and Where nodes, and `$` is a Universe node with its level. An omitted annotation differs from a missing type, which is an
 Error expression. So is a missing name, while `_` is a Discard.
 Retain keyword, colon, :=, =>, ->, comma, semicolon, and delimiter spans,
 including explicit missing-punctuation data. Preserve borrowed raw leaves,

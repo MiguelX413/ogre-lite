@@ -93,6 +93,14 @@ pub struct ComparisonLink {
     pub next: ExprId,
 }
 
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub enum CompoundOp {
+    /// `×`: a value of each type.
+    Product,
+    /// `⨿`: a value of one of the types.
+    Coproduct,
+}
+
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum IfForm {
     /// `if condition then a else b`, retaining a missing `then` as `None`.
@@ -135,6 +143,19 @@ pub enum ExprKind<'src> {
         expression: ExprId,
         colon: Span,
         ty: ExprId,
+    },
+    /// `(name := value)`, as an element inside the parentheses.
+    Named {
+        name: ExprId,
+        assignment: Span,
+        value: ExprId,
+    },
+    /// The type `A × B × C` or `A ⨿ B ⨿ C`. Parentheses around some of the parts
+    /// make a different type, so the parts aren't nested in pairs.
+    Compound {
+        op: CompoundOp,
+        parts: Vec<ExprId>,
+        op_spans: Vec<Span>,
     },
     /// The function type `parameter -> result`.
     Arrow {
@@ -206,6 +227,12 @@ pub enum ExprKind<'src> {
     Member {
         base: ExprId,
         dot: Span,
+        member: Option<MemberName<'src>>,
+    },
+    /// `Type::name`, a name belonging to a type.
+    Associated {
+        base: ExprId,
+        colons: Span,
         member: Option<MemberName<'src>>,
     },
     Index {
@@ -346,6 +373,9 @@ impl<'src> AstBuilder<'src> {
             }
             | ExprKind::Member {
                 base: expression, ..
+            }
+            | ExprKind::Associated {
+                base: expression, ..
             } => child(*expression),
             ExprKind::Binary { left, right, .. }
             | ExprKind::Index {
@@ -370,9 +400,16 @@ impl<'src> AstBuilder<'src> {
                 within(*open) && close.is_none_or(within)
             }
             ExprKind::Unary { op_span, .. } | ExprKind::Binary { op_span, .. } => within(*op_span),
-            ExprKind::Member { dot, member, .. } => {
-                within(*dot) && member.is_none_or(|name| within(name.span))
+            ExprKind::Member {
+                dot: separator,
+                member,
+                ..
             }
+            | ExprKind::Associated {
+                colons: separator,
+                member,
+                ..
+            } => within(*separator) && member.is_none_or(|name| within(name.span)),
             ExprKind::CompareChain { links, .. } => links.iter().all(|link| within(link.op_span)),
             _ => true,
         };
@@ -391,6 +428,9 @@ impl<'src> AstBuilder<'src> {
                 return Err(BuildError::InvalidText);
             }
             ExprKind::Member {
+                member: Some(name), ..
+            }
+            | ExprKind::Associated {
                 member: Some(name), ..
             } if self.ast.source[name.span.byte_start..name.span.byte_end] != *name.name.text => {
                 return Err(BuildError::InvalidText);

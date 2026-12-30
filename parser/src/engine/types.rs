@@ -1,5 +1,7 @@
-use super::{DiagnosticKind, ExprId, ExprKind, Parser, Punct, Span, TokenType, boundary, point};
-use ast::Annotation;
+use super::{
+    DiagnosticKind, ExprId, ExprKind, Parser, Punct, Span, TokenType, boundary, cover, point,
+};
+use ast::{Annotation, CompoundOp};
 
 impl Parser<'_> {
     /// Types are ordinary expressions. Only a missing one is reported differently.
@@ -26,6 +28,37 @@ impl Parser<'_> {
             colon: Some(colon),
             ty: self.type_expression(depth).ok_or(())?,
         }))
+    }
+    /// Parses the rest of a product or coproduct, whose parts may be named.
+    pub(super) fn compound(
+        &mut self,
+        first: ExprId,
+        op: CompoundOp,
+        power: u8,
+        depth: usize,
+    ) -> Option<ExprId> {
+        let punct = match op {
+            CompoundOp::Product => Punct::Product,
+            CompoundOp::Coproduct => Punct::Coproduct,
+        };
+        self.accept_named(first);
+        let mut parts = vec![first];
+        let mut op_spans = Vec::new();
+        let mut last = first;
+        while let Some(op_span) = self.eat_punct(punct) {
+            op_spans.push(op_span);
+            last = self.expression(power + 1, depth + 1)?;
+            self.accept_named(last);
+            parts.push(last);
+        }
+        self.alloc(
+            ExprKind::Compound {
+                op,
+                parts,
+                op_spans,
+            },
+            cover(self.span(first), self.span(last)),
+        )
     }
     pub(super) fn eat_punct(&mut self, punct: Punct) -> Option<Span> {
         (self.current().token_type == TokenType::Punct(punct)).then(|| self.take().span)

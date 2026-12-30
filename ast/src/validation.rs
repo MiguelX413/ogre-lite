@@ -185,6 +185,25 @@ impl<'src> AstBuilder<'src> {
                 self.check_span(span, *colon)?;
                 self.check_expression(span, *ty)?;
             }
+            ExprKind::Named {
+                name,
+                assignment,
+                value,
+            } => {
+                self.check_expression(span, *name)?;
+                self.check_span(span, *assignment)?;
+                self.check_expression(span, *value)?;
+            }
+            ExprKind::Compound {
+                parts, op_spans, ..
+            } => {
+                for part in parts {
+                    self.check_expression(span, *part)?;
+                }
+                for op_span in op_spans {
+                    self.check_span(span, *op_span)?;
+                }
+            }
             ExprKind::Arrow {
                 parameter,
                 arrow,

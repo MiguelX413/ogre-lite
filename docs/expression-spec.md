@@ -80,8 +80,8 @@ Group, Tuple, Unit, Block, and Index nodes store opening spans and optional
 closing spans; `None` records a missing closer rather than an invented source
 delimiter. A Block also has a marker span when written `@{ … }`.
 
-Node forms are `Error`, `Name`, `Literal`, `Unit`, `Group`, `Tuple`, `Closure`, `Discard`, `Typed`, `Arrow`, `ForAll`, `Where`, `Universe`, `Block`,
-`Unary`, `Binary`, `CompareChain`, `Call`, `Member`, and `Index`. Tuples also
+Node forms are `Error`, `Name`, `Literal`, `Unit`, `Group`, `Tuple`, `Closure`, `Discard`, `Typed`, `Named`, `Compound`, `Arrow`, `ForAll`, `Where`, `Universe`, `Block`,
+`Unary`, `Binary`, `CompareChain`, `Call`, `Member`, `Associated`, and `Index`. Tuples also
 retain comma spans. A Call refers to its callee and to the Unit, Group, or Tuple
 node it passes. Statement nodes occupy a separate typed arena; types are
 expressions. Names and literals retain borrowed raw text and their
@@ -112,8 +112,8 @@ Whether those operations make sense is determined later.
 - The `(` or `[` must touch what it applies to. `f (x)` is parsed as a call but
   diagnosed. After a `}`, a separate `(` or `[` starts another expression instead,
   so `{ a } (b)` contains two.
-- Members must be ordinary or proper identifiers. Keywords, `_`, and numeric
-  tuple indices are unsupported.
+- `value.name` is a Member and `Type::name` an Associated node. The name must be an
+  identifier. Keywords, `_`, and numeric tuple indices are unsupported.
 - Indexing requires exactly one expression. Empty indices, multiple indices,
   and slices are unsupported. An explicit Index node preserves the syntax for
   later desugaring to an overloadable operation; no dispatch protocol is chosen
@@ -123,7 +123,7 @@ Precedence is listed from tightest to loosest:
 
 | Operators/forms | Association |
 | --- | --- |
-| Postfix calls, members, indices | Left |
+| Postfix calls, members, `::` names, indices | Left |
 | Unary `+ - ! ~` | Prefix |
 | `**` | Right |
 | `* / %` | Left |
@@ -134,6 +134,8 @@ Precedence is listed from tightest to loosest:
 | `&` | Left |
 | `^` | Left |
 | `|` | Left |
+| `×` | Flat list |
+| `⨿` | Flat list |
 | `where` | Left |
 | `->` | Right |
 | Trailing `if … else` | Right |
@@ -196,7 +198,7 @@ Recovery preserves useful structure:
 | `@f(x)` | The call `f(x)`; the marker is diagnosed because no block follows |
 | `∀T T` | A quantifier with a missing-dot diagnostic |
 | `f(x) => a` | A closure whose parameter isn't a pattern |
-| `value.` | Member with its base and dot, but no name |
+| `value.` or `Type::` | Member or Associated with its base and separator, but no name |
 | `a b` | Root `a`, with one trailing-input diagnostic covering `b` |
 
 A missing operand at a comma, semicolon, statement starter, closing delimiter,

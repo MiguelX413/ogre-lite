@@ -10,8 +10,8 @@ use crate::{
 };
 use ast::{
     Annotation, AstBuilder, AstComment, BinaryOp, Binding, ComparisonLink, ComparisonOp,
-    Declaration, ElseBranch, ExprId, ExprKind, IfForm, MemberName, Name, NameKind, StmtId,
-    StmtKind, UnaryOp,
+    CompoundOp, Declaration, ElseBranch, ExprId, ExprKind, IfForm, MemberName, Name, NameKind,
+    StmtId, StmtKind, UnaryOp,
 };
 use conditionals::Conditionals;
 use std::collections::BTreeMap;
@@ -19,6 +19,8 @@ use syntax::{Comment, Delimiter, Keyword, Literal, Punct, Span, Token, TokenType
 
 const POSTFIX: u8 = 31;
 const PREFIX: u8 = 29;
+const PRODUCT: u8 = 9;
+const COPRODUCT: u8 = 7;
 const WHERE: u8 = 5;
 const ARROW: u8 = 3;
 const TRAILING_IF: u8 = 1;
@@ -26,6 +28,7 @@ const TRAILING_IF: u8 = 1;
 enum Infix {
     Arrow,
     Where,
+    Compound(CompoundOp, u8),
     Binary(BinaryOp, u8, bool),
     Compare(ComparisonOp, u8),
 }
@@ -37,6 +40,8 @@ fn infix(kind: TokenType) -> Option<Infix> {
     };
     Some(match p {
         Punct::RArrow => Infix::Arrow,
+        Punct::Coproduct => Infix::Compound(CompoundOp::Coproduct, COPRODUCT),
+        Punct::Product => Infix::Compound(CompoundOp::Product, PRODUCT),
         Punct::StarStar => Infix::Binary(BinaryOp::Power, 27, true),
         Punct::Star => Infix::Binary(BinaryOp::Star, 25, false),
         Punct::Slash => Infix::Binary(BinaryOp::Slash, 25, false),
@@ -451,7 +456,7 @@ impl<'src> Parser<'src> {
                 || matches!(
                     token.token_type,
                     TokenType::Delimiter(Delimiter::ParLeft | Delimiter::SquareLeft)
-                        | TokenType::Punct(Punct::Dot)
+                        | TokenType::Punct(Punct::Dot | Punct::ColonColon)
                         | TokenType::Keyword(Keyword::If)
                 )
             {
@@ -591,9 +596,24 @@ impl<'src> Parser<'src> {
         };
         self.alloc(kind, cover(open, end))
     }
-    /// Parses an expression in parentheses, with its type if it has one.
+    /// Parses an expression in parentheses: `a`, `a: Type`, or `a := value`.
     fn element(&mut self, depth: usize) -> Option<ExprId> {
         let expression = self.expression(0, depth + 1)?;
+        if let Some(assignment) = self.eat_punct(Punct::Assign) {
+            let span = self.span(expression);
+            if !matches!(self.kind(expression), ExprKind::Name(_) | ExprKind::Error) {
+                self.diagnose(DiagnosticKind::ExpectedName, span);
+            }
+            let value = self.expression(0, depth + 1)?;
+            return self.alloc(
+                ExprKind::Named {
+                    name: expression,
+                    assignment,
+                    value,
+                },
+                cover(span, self.span(value)),
+            );
+        }
         let Some(colon) = self.eat_punct(Punct::Colon) else {
             return Some(expression);
         };
@@ -656,8 +676,9 @@ impl<'src> Parser<'src> {
             cover(self.span(base), end),
         )
     }
+    /// Parses the rest of `value.name` or `Type::name`.
     fn member(&mut self, base: ExprId) -> Option<ExprId> {
-        let dot = self.take().span;
+        let separator = self.take();
         let token = self.current();
         let (member, end) = if let Some(name) = name(token) {
             self.take();
@@ -683,12 +704,40 @@ impl<'src> Parser<'src> {
                 self.take();
                 (None, token.span)
             } else {
-                (None, dot)
+                (None, separator.span)
             }
         };
+        let kind = if separator.token_type == TokenType::Punct(Punct::Dot) {
+            ExprKind::Member {
+                base,
+                dot: separator.span,
+                member,
+            }
+        } else {
+            ExprKind::Associated {
+                base,
+                colons: separator.span,
+                member,
+            }
+        };
+        self.alloc(kind, cover(self.span(base), end))
+    }
+    /// Parses the rest of a chain of comparisons with the same precedence.
+    fn comparison(&mut self, first: ExprId, bp: u8, depth: usize) -> Option<ExprId> {
+        let mut links = Vec::new();
+        let mut end = self.span(first);
+        while let Some(Infix::Compare(op, next_bp)) = infix(self.current().token_type) {
+            if next_bp != bp {
+                break;
+            }
+            let op_span = self.take().span;
+            let next = self.expression(bp + 1, depth + 1)?;
+            end = self.span(next);
+            links.push(ComparisonLink { op, op_span, next });
+        }
         self.alloc(
-            ExprKind::Member { base, dot, member },
-            cover(self.span(base), end),
+            ExprKind::CompareChain { first, links },
+            cover(self.span(first), end),
         )
     }
     fn expression(&mut self, min_bp: u8, depth: usize) -> Option<ExprId> {
@@ -708,7 +757,10 @@ impl<'src> Parser<'src> {
         loop {
             let token = self.current();
             if POSTFIX >= min_bp {
-                if token.token_type == TokenType::Punct(Punct::Dot) {
+                if matches!(
+                    token.token_type,
+                    TokenType::Punct(Punct::Dot | Punct::ColonColon)
+                ) {
                     left = self.member(left)?;
                     continue;
                 }
@@ -747,6 +799,9 @@ impl<'src> Parser<'src> {
                         cover(self.span(left), self.span(result)),
                     )?;
                 }
+                Some(Infix::Compound(op, bp)) if bp >= min_bp => {
+                    left = self.compound(left, op, bp, depth)?;
+                }
                 Some(Infix::Where) if WHERE >= min_bp => {
                     self.take();
                     let condition = self.expression(WHERE + 1, depth + 1)?;
@@ -773,22 +828,7 @@ impl<'src> Parser<'src> {
                     )?;
                 }
                 Some(Infix::Compare(_, bp)) if bp >= min_bp => {
-                    let first = left;
-                    let mut links = Vec::new();
-                    let mut end = self.span(left);
-                    while let Some(Infix::Compare(op, next_bp)) = infix(self.current().token_type) {
-                        if next_bp != bp {
-                            break;
-                        }
-                        let op_span = self.take().span;
-                        let next = self.expression(bp + 1, depth + 1)?;
-                        end = self.span(next);
-                        links.push(ComparisonLink { op, op_span, next });
-                    }
-                    left = self.alloc(
-                        ExprKind::CompareChain { first, links },
-                        cover(self.span(first), end),
-                    )?;
+                    left = self.comparison(left, bp, depth)?;
                 }
                 _ => break,
             }

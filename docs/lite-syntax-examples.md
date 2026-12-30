@@ -6,8 +6,8 @@ implemented yet.
 These examples avoid undecided string and floating-point types.
 Integer operations illustrate syntax; overflow, conversions, and code generation
 remain later semantic design. This is a definition catalog, not an executable:
-entry points are not specified yet, and names such as `IO`, `Text`, `Nat`, `Pair`,
-`Nested`, `print`, and `read_number` stand for a future library.
+entry points are not specified yet, and names such as `IO`, `Text`, `Nat`,
+`print`, and `read_number` stand for a future library.
 
 ```ogre
 # `const` names values and types alike. Bool is an ordinary library definition.
@@ -55,15 +55,15 @@ const increment: U24 -> U24 := x => x + 1;
 const call_apply: Unit -> U24 := () => apply(increment)(7);
 
 # A comma makes a tuple, which is a single argument.
-const pair_up: U24 -> Pair(U24)(U3) := x => (x, 2);
-const nested_tuple: Unit -> Nested := () => ((1, 2), 3);
-const pass_tuple: Unit -> Pair(U24)(U3) := () => same_pair(1, 2);
-const same_pair := (pair: Pair(U24)(U3)) => pair;
+const pair_up: U24 -> U24 × U3 := x => (x, 2);
+const nested_tuple: Unit -> (U24 × U24) × U24 := () => ((1, 2), 3);
+const pass_tuple: Unit -> U24 × U3 := () => same_pair(1, 2);
+const same_pair := (pair: U24 × U3) => pair;
 
 # An argument in the shape of a tuple takes it apart, and so can `let`.
-const swap: Pair(U24)(U3) -> Pair(U3)(U24) := (a, b) => (b, a);
-const first: Pair(U24)(U3) -> U24 := (a: U24, _) => a;
-const sum_nested: Nested -> U24 := numbers => {
+const swap: U24 × U3 -> U3 × U24 := (a, b) => (b, a);
+const first: U24 × U3 -> U24 := (a: U24, _) => a;
+const sum_nested: (U24 × U24) × U24 -> U24 := numbers => {
     let ((a, b), c) := numbers;
     a + b + c
 };
@@ -102,6 +102,23 @@ const monus: (a: U24) -> (U24 where b => b <= a) -> U24 := a => b => a - b;
 # `type` declares a type distinct from every other, where `const` only names one.
 type UserId := U24;
 type Boxed: $ -> $ := T => T;
+const user := UserId::new(5);
+const user_number: UserId -> U24 := UserId::new(number) => number;
+
+# A product holds a value of each type, and its parts can be named.
+const point: U24 × Bool := (1, true);
+const nested: (U24 >< Bool) >< U3 := ((1, true), 2);
+type Point := (x: U24) × (y: U24);
+const start := Point::new(x := 1, y := 2);
+const across := start.x;
+const flip: Point -> Point := Point::new(x := a, y := b) => Point::new(x := b, y := a);
+
+# A sum holds a value of one of the types.
+type Color := (red: Unit) ⨿ (green: Unit) <+> (blue: Unit);
+type Option: $ -> $ := T => (none: Unit) ⨿ (some: T);
+const sky := Color::blue();
+const found: Option(U24) := Option::some(5);
+const missing: Option(U24) := Option(U24)::none();
 const pass_action: IO(U24) -> (IO(U24) -> IO(Unit)) -> IO(Unit) := action => next => next(action);
 
 # `()` is an ordinary argument, passed by `answer()`.
@@ -266,7 +283,7 @@ const cycle_a: U24 := cycle_b;
 const cycle_b: U24 := cycle_a;
 ```
 
-Member/index syntax remains available from the existing expression grammar, but
-records, indexable types, and their semantic protocols are not defined here.
+Index syntax remains available from the existing expression grammar, but indexable
+types and their semantic protocols are not defined here. `match` isn't parsed yet.
 Mutable captures, modules, and primitive
 conversions remain deferred.

@@ -5,6 +5,28 @@ use syntax::{Base, Delimiter, LineColumn, Literal, NumericIssues, Punct, TokenTy
 fn shape(parsed: &ParsedExpression<'_>, id: ExprId) -> String {
     shape_in(parsed.ast(), id)
 }
+fn conditional_shape(ast: &ast::Ast<'_>, id: ExprId) -> String {
+    let child = |id| shape_in(ast, id);
+    let ExprKind::If {
+        form,
+        condition,
+        then_branch,
+        else_branch,
+        ..
+    } = &ast.get(id).unwrap().kind
+    else {
+        panic!("expected a conditional")
+    };
+    let form = match form {
+        IfForm::Leading { .. } => "if",
+        IfForm::Trailing => "trailing",
+    };
+    let condition = child(*condition);
+    let then_branch = child(*then_branch);
+    let else_branch =
+        else_branch.map_or_else(String::new, |b| format!(", {}", child(b.expression)));
+    format!("{form}({condition}, {then_branch}{else_branch})")
+}
 fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
     let child = |id| shape_in(ast, id);
     match &ast.get(id).unwrap().kind {
@@ -28,6 +50,20 @@ fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
         } => {
             format!("arrow({}, {})", child(*parameter), child(*result))
         }
+        ExprKind::Named { name, value, .. } => {
+            format!("named({}, {})", child(*name), child(*value))
+        }
+        ExprKind::Compound { op, parts, .. } => {
+            let parts = parts.iter().map(|id| child(*id)).collect::<Vec<_>>();
+            format!("{op:?}({})", parts.join(", "))
+        }
+        ExprKind::Associated { base, member, .. } => {
+            format!(
+                "associated({}, {})",
+                child(*base),
+                member.map_or("missing", |m| m.name.text)
+            )
+        }
         ExprKind::ForAll { binder, body, .. } => {
             format!("forall({}, {})", child(*binder), child(*body))
         }
@@ -37,23 +73,7 @@ fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
             format!("where({}, {})", child(*base), child(*condition))
         }
         ExprKind::Universe { level } => "$".repeat(*level),
-        ExprKind::If {
-            form,
-            condition,
-            then_branch,
-            else_branch,
-            ..
-        } => {
-            let form = match form {
-                IfForm::Leading { .. } => "if",
-                IfForm::Trailing => "trailing",
-            };
-            let condition = child(*condition);
-            let then_branch = child(*then_branch);
-            let else_branch =
-                else_branch.map_or_else(String::new, |b| format!(", {}", child(b.expression)));
-            format!("{form}({condition}, {then_branch}{else_branch})")
-        }
+        ExprKind::If { .. } => conditional_shape(ast, id),
         ExprKind::Name(name) => name.text.into(),
         ExprKind::Literal { text, .. } => (*text).into(),
         ExprKind::Group { expression, .. } => format!("group({})", child(*expression)),
@@ -1473,7 +1493,7 @@ fn malformed_trailing_conditionals_keep_their_remaining_parts() {
 fn conditional_token_soup_terminates_with_consistent_results() {
     let pieces = [
         "if", "then", "else", "a", "{", "}", "(", ")", ";", ",", "|", "+", ".", "@", "=>", "_",
-        ": U3", "->", "$", "∀", "where", "let a", "<-", "ret",
+        ": U3", "->", "$", "∀", "where", "×", "⨿", "::", ":=", "let a", "<-", "ret",
     ];
     let mut state = 1_usize;
     for _ in 0..20_000_u32 {
@@ -1627,6 +1647,119 @@ fn malformed_quantifiers_and_constraints_keep_their_parts() {
         (
             "(a: A, b: B) -> C",
             "arrow(tuple(typed(a, A), typed(b, B)), C)",
+            vec![UnexpectedToken, UnexpectedToken],
+        ),
+    ] {
+        recovers(source, expected, &diagnostics);
+    }
+}
+
+#[test]
+fn products_and_coproducts_are_flat() {
+    for (source, expected) in [
+        ("A × B", "Product(A, B)"),
+        ("A >< B >< C", "Product(A, B, C)"),
+        ("(A × B) × C", "Product(group(Product(A, B)), C)"),
+        ("A ⨿ B <+> C", "Coproduct(A, B, C)"),
+        ("A × B ⨿ C × D", "Coproduct(Product(A, B), Product(C, D))"),
+        ("A × B -> C", "arrow(Product(A, B), C)"),
+        ("A × B where p", "where(Product(A, B), p)"),
+        (
+            "U(3) × U(n + 1)",
+            "Product(call(U, 3), call(U, Plus(n, 1)))",
+        ),
+        (
+            "(x: A) × (y: B)",
+            "Product(group(typed(x, A)), group(typed(y, B)))",
+        ),
+        (
+            "(none: Unit) ⨿ (some: T)",
+            "Coproduct(group(typed(none, Unit)), group(typed(some, T)))",
+        ),
+    ] {
+        clean(source, expected);
+    }
+    let source = "A × B × C";
+    let parsed = parse_expression(source);
+    let ExprKind::Compound { op_spans, .. } = &parsed.ast().get(parsed.root()).unwrap().kind else {
+        panic!()
+    };
+    let symbols: Vec<_> = op_spans
+        .iter()
+        .map(|span| &source[span.byte_start..span.byte_end])
+        .collect();
+    assert_eq!(symbols, ["×", "×"]);
+}
+
+#[test]
+fn names_belong_to_tuples_types_and_patterns() {
+    for (source, expected) in [
+        (
+            "(x := 1, y := a + b)",
+            "tuple(named(x, 1), named(y, Plus(a, b)))",
+        ),
+        (
+            "Point::new(x := 1, y := 2)",
+            "call(associated(Point, new), tuple(named(x, 1), named(y, 2)))",
+        ),
+        ("a.b::c", "associated(member(a, b), c)"),
+        (
+            "Option(U3)::some(5)",
+            "call(associated(call(Option, U3), some), 5)",
+        ),
+        ("Option::none()", "call(associated(Option, none), unit)"),
+        (
+            "UserId::new(n) => n",
+            "closure(call(associated(UserId, new), n), n)",
+        ),
+        (
+            "Point::new(x := a, y := _) => a",
+            "closure(call(associated(Point, new), tuple(named(x, a), named(y, _))), a)",
+        ),
+        (
+            "(Option(T)::some(a: T), b) => a",
+            "closure(tuple(call(associated(call(Option, T), some), typed(a, T)), b), a)",
+        ),
+    ] {
+        clean(source, expected);
+    }
+    let parsed = parse_expression("{ let UserId::new(n) := user; n }");
+    assert_eq!(parsed.diagnostics(), []);
+}
+
+#[test]
+fn malformed_compounds_and_names_keep_their_parts() {
+    use DiagnosticKind::{
+        ExpectedExpression, ExpectedMember, ExpectedName, ExpectedPattern, UnexpectedToken,
+    };
+    for (source, expected, diagnostics) in [
+        ("A ×", "Product(A, error)", vec![ExpectedExpression]),
+        (
+            "× A",
+            "error",
+            vec![DiagnosticKind::UnsupportedOperator(Punct::Product)],
+        ),
+        ("A::", "associated(A, missing)", vec![ExpectedMember]),
+        ("A::3", "associated(A, missing)", vec![ExpectedMember]),
+        ("(1 := 2)", "group(named(1, 2))", vec![ExpectedName]),
+        (
+            "(x := )",
+            "group(named(x, error))",
+            vec![ExpectedExpression],
+        ),
+        (
+            "A::b => c",
+            "closure(associated(A, b), c)",
+            vec![ExpectedPattern],
+        ),
+        (
+            "A.b(c) => c",
+            "closure(call(member(A, b), c), c)",
+            vec![ExpectedPattern],
+        ),
+        (
+            "(x: A, y: B)",
+            "tuple(typed(x, A), typed(y, B))",
             vec![UnexpectedToken, UnexpectedToken],
         ),
     ] {
