@@ -76,11 +76,11 @@ long as needed, including when returned. No capture annotations or user-facing
 lifetime parameters are required. Mutable captures and storage implementation
 are deferred.
 
-Currying is fundamental: `|x, y| body` means `|x| |y| body`, `f(a, b)` means
-`f(a)(b)`, and `(A, B) -> C` means `(A) -> (B) -> C`. Partial application returns
+Currying is fundamental: `|x, y| body` means `|x| |y| body` and `(A, B) -> C` means
+`(A) -> (B) -> C`. A call passes one argument, so `f(a)(b)` passes two in turn. Partial application returns
 the remaining function. Evaluation is incremental: evaluate f, evaluate a, apply,
-then evaluate b and apply again. Zero-argument functions and calls remain distinct
-zero-argument forms; they are not erased by currying.
+then evaluate b and apply again. `f(a, b)` passes one tuple instead, and `f()` passes
+unit. The parenthesis must touch the function; `f (a)` is an error.
 
 Unbraced lambda bodies include the full expression through an enclosing comma,
 semicolon, closer, or EOF. Immediate lambda invocation requires grouping.
@@ -90,8 +90,8 @@ forward references and recursion through function bodies. Later analysis rejects
 constant-value dependency cycles.
 
 Function types nest, associate right, support grouping and trailing parameter
-commas, and have zero-argument forms `() -> Type`. Tuple types/values remain
-deferred. Standalone () is the primitive unit type and value, distinct from a
+commas, and have zero-argument forms `() -> Type`. `(a, b)` is a tuple value of any
+length; tuple types remain deferred. Standalone () is the primitive unit type and value, distinct from a
 zero-argument parameter list by context. Core may
 define `type Unit := ();` through the ordinary alias mechanism.
 

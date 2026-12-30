@@ -27,6 +27,8 @@ pub enum DiagnosticKind {
     ReturnOutsideAction,
     BindOutsideAction,
     MissingComma,
+    /// `f (x)` or `items [i]`, where the delimiter must touch what precedes it.
+    SpaceBeforeArgument,
     MissingClosing(Delimiter),
     MismatchedClosing {
         expected: Delimiter,

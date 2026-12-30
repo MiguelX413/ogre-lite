@@ -142,6 +142,13 @@ pub enum ExprKind<'src> {
         open: Span,
         close: Option<Span>,
     },
+    /// `(a, b)`. Fewer than two elements occur only in malformed syntax.
+    Tuple {
+        elements: Vec<ExprId>,
+        commas: Vec<Span>,
+        open: Span,
+        close: Option<Span>,
+    },
     Unary {
         op: UnaryOp,
         op_span: Span,
@@ -157,12 +164,10 @@ pub enum ExprKind<'src> {
         first: ExprId,
         links: Vec<ComparisonLink>,
     },
+    /// The argument is the Unit, Group, or Tuple node touching the callee.
     Call {
         callee: ExprId,
-        arguments: Vec<ExprId>,
-        commas: Vec<Span>,
-        open: Span,
-        close: Option<Span>,
+        argument: ExprId,
     },
     Member {
         base: ExprId,
@@ -314,9 +319,7 @@ impl<'src> AstBuilder<'src> {
                 index: right,
                 ..
             } => child(*left) && child(*right),
-            ExprKind::Call {
-                callee, arguments, ..
-            } => child(*callee) && arguments.iter().all(|id| child(*id)),
+            ExprKind::Call { callee, argument } => child(*callee) && child(*argument),
             ExprKind::CompareChain { first, links } => {
                 child(*first) && links.iter().all(|link| child(link.next))
             }
@@ -329,9 +332,9 @@ impl<'src> AstBuilder<'src> {
             self.valid_span(s) && s.byte_start >= span.byte_start && s.byte_end <= span.byte_end
         };
         let spans_valid = match &kind {
-            ExprKind::Group { open, close, .. }
-            | ExprKind::Call { open, close, .. }
-            | ExprKind::Index { open, close, .. } => within(*open) && close.is_none_or(within),
+            ExprKind::Group { open, close, .. } | ExprKind::Index { open, close, .. } => {
+                within(*open) && close.is_none_or(within)
+            }
             ExprKind::Unary { op_span, .. } | ExprKind::Binary { op_span, .. } => within(*op_span),
             ExprKind::Member { dot, member, .. } => {
                 within(*dot) && member.is_none_or(|name| within(name.span))

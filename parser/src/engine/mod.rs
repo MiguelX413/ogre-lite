@@ -234,6 +234,14 @@ impl<'src> Parser<'src> {
         }
         token
     }
+    /// The last token taken, ignoring comments.
+    fn previous(&self) -> Option<TokenType> {
+        self.tokens[..self.cursor]
+            .iter()
+            .rev()
+            .map(|token| token.token_type)
+            .find(|kind| !matches!(kind, TokenType::Comment(_)))
+    }
     fn span(&self, id: ExprId) -> Span {
         self.builder.get(id).expect("allocated expression").span
     }
@@ -441,7 +449,7 @@ impl<'src> Parser<'src> {
                     token.span,
                 )
             }
-            TokenType::Delimiter(Delimiter::ParLeft) => self.group(depth),
+            TokenType::Delimiter(Delimiter::ParLeft) => self.parenthesized(depth),
             TokenType::Punct(p @ (Punct::Plus | Punct::Minus | Punct::Not | Punct::Tilde)) => {
                 self.take();
                 let op = match p {
@@ -478,50 +486,21 @@ impl<'src> Parser<'src> {
             }
         }
     }
-    fn group(&mut self, depth: usize) -> Option<ExprId> {
-        let open = self.take().span;
-        self.frames.push(Frame {
-            close: Delimiter::ParRight,
-            comma: false,
-        });
-        if self.current().token_type == TokenType::Delimiter(Delimiter::ParRight) {
-            let close = self.take().span;
-            self.frames.pop();
-            return self.alloc(
-                ExprKind::Unit {
-                    open,
-                    close: Some(close),
-                },
-                cover(open, close),
-            );
-        }
-        let expression = self.expression(0, depth + 1)?;
-        self.extra_text(Delimiter::ParRight);
-        let (close, end) = self.finish_close(Delimiter::ParRight, open);
-        self.frames.pop();
-        self.alloc(
-            ExprKind::Group {
-                expression,
-                open,
-                close,
-            },
-            cover(open, end),
-        )
-    }
-    fn call(&mut self, callee: ExprId, depth: usize) -> Option<ExprId> {
+    /// Parses `()`, `(a)`, or `(a, b)`, whether grouping or passed to a function.
+    fn parenthesized(&mut self, depth: usize) -> Option<ExprId> {
         let open = self.take().span;
         self.frames.push(Frame {
             close: Delimiter::ParRight,
             comma: true,
         });
-        let mut arguments = Vec::new();
+        let mut elements = Vec::new();
         let mut commas = Vec::new();
         loop {
             let token = self.current();
             if boundary(token.token_type) && token.token_type != TokenType::Punct(Punct::Comma) {
                 break;
             }
-            arguments.push(self.expression(0, depth + 1)?);
+            elements.push(self.expression(0, depth + 1)?);
             let next = self.current();
             if next.token_type == TokenType::Punct(Punct::Comma) {
                 commas.push(self.take().span);
@@ -542,17 +521,62 @@ impl<'src> Parser<'src> {
                 break;
             }
         }
+        if let [element] = elements[..]
+            && !commas.is_empty()
+            && !self.is_error(element)
+        {
+            // `(a,)` is neither a group nor a tuple.
+            let location = point(self.current().span);
+            self.diagnose(DiagnosticKind::ExpectedExpression, location);
+        }
         let (close, end) = self.finish_close(Delimiter::ParRight, open);
         self.frames.pop();
-        self.alloc(
-            ExprKind::Call {
-                callee,
-                arguments,
+        let kind = match elements[..] {
+            [] => ExprKind::Unit { open, close },
+            [expression] if commas.is_empty() => ExprKind::Group {
+                expression,
+                open,
+                close,
+            },
+            _ => ExprKind::Tuple {
+                elements,
                 commas,
                 open,
                 close,
             },
-            cover(self.span(callee), end),
+        };
+        self.alloc(kind, cover(open, end))
+    }
+    fn is_error(&self, id: ExprId) -> bool {
+        let node = self.builder.get(id).expect("allocated expression");
+        matches!(node.kind, ExprKind::Error)
+    }
+    /// Whether the current `(` or `[` applies to the expression before it.
+    fn applies(&mut self, base: ExprId) -> bool {
+        let token = self.current();
+        if !matches!(
+            token.token_type,
+            TokenType::Delimiter(Delimiter::ParLeft | Delimiter::SquareLeft)
+        ) {
+            return false;
+        }
+        if token.span.byte_start == self.span(base).byte_end {
+            return true;
+        }
+        // After `}`, a separate delimiter starts another expression.
+        if self.previous() == Some(TokenType::Delimiter(Delimiter::CurlyRight)) {
+            return false;
+        }
+        if !self.is_error(base) {
+            self.diagnose(DiagnosticKind::SpaceBeforeArgument, token.span);
+        }
+        true
+    }
+    fn call(&mut self, callee: ExprId, depth: usize) -> Option<ExprId> {
+        let argument = self.parenthesized(depth)?;
+        self.alloc(
+            ExprKind::Call { callee, argument },
+            cover(self.span(callee), self.span(argument)),
         )
     }
     fn index(&mut self, base: ExprId, depth: usize) -> Option<ExprId> {
@@ -627,20 +651,17 @@ impl<'src> Parser<'src> {
         loop {
             let token = self.current();
             if POSTFIX >= min_bp {
-                match token.token_type {
-                    TokenType::Delimiter(Delimiter::ParLeft) => {
-                        left = self.call(left, depth)?;
-                        continue;
-                    }
-                    TokenType::Delimiter(Delimiter::SquareLeft) => {
-                        left = self.index(left, depth)?;
-                        continue;
-                    }
-                    TokenType::Punct(Punct::Dot) => {
-                        left = self.member(left)?;
-                        continue;
-                    }
-                    _ => {}
+                if token.token_type == TokenType::Punct(Punct::Dot) {
+                    left = self.member(left)?;
+                    continue;
+                }
+                if self.applies(left) {
+                    left = if token.token_type == TokenType::Delimiter(Delimiter::ParLeft) {
+                        self.call(left, depth)?
+                    } else {
+                        self.index(left, depth)?
+                    };
+                    continue;
                 }
             }
             if TRAILING_IF >= min_bp && self.at_trailing_if() {

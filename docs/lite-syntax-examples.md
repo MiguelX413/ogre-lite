@@ -7,8 +7,8 @@ in [the exploration note](lite-type-functions-exploration.md).
 These examples avoid undecided string and floating-point types.
 Integer operations illustrate syntax; overflow, conversions, and code generation
 remain later semantic design. This is a definition catalog, not an executable:
-entry points are not specified yet, and names such as `IO`, `Text`, `print`, and
-`read_number` stand for a future library.
+entry points are not specified yet, and names such as `IO`, `Text`, `Pair`, `Nested`,
+`print`, and `read_number` stand for a future library.
 
 ```ogre
 # Aliases and Boolean constants use ordinary library facilities.
@@ -31,12 +31,13 @@ const add: (U24, U24) -> U24 := |x, y| x + y;
 const subtract := |x: I24, y: I24| => I24 x - y;
 const multiply := |x: U24, y: U24| => U24 { x * y };
 
-# Multiple parameters, calls, and function types are curried sugar.
+# Multiple parameters and function types are curried sugar. A call passes one argument.
 const add_expanded: (U24) -> (U24) -> U24 := |x| |y| x + y;
 const add_one: (U24) -> U24 := add(1);
 const call_examples: () -> U24 := || {
-    let a := add(2, 3);
-    let b := add(2)(3);
+    let a := add(2)(3);
+    let add_five := add(5);
+    let b := add_five(3);
     let c := add_one(4);
     a + b + c
 };
@@ -51,7 +52,13 @@ const captured_local: (U24) -> (U24) -> U24 := |x| {
 # Higher-order functions use the same concrete function types.
 const apply: ((U24) -> U24, U24) -> U24 := |operation, x| operation(x);
 const increment: (U24) -> U24 := |x| x + 1;
-const call_apply: () -> U24 := || apply(increment, 7);
+const call_apply: () -> U24 := || apply(increment)(7);
+
+# A comma makes a tuple, which is a single argument.
+const pair_up := |x: U24| => Pair(U24, U3) (x, 2);
+const nested_tuple: () -> Nested := || ((1, 2), 3);
+const pass_tuple: () -> Pair(U24, U3) := || same_pair(1, 2);
+const same_pair := |pair: Pair(U24, U3)| => Pair(U24, U3) pair;
 
 # Type arguments touch the type name. A space before the parenthesis starts the body.
 const pass_action: (IO(U24), (IO(U24)) -> IO(())) -> IO(()) := |action, next| next(action);
@@ -88,7 +95,7 @@ const blocks: (U24) -> U24 := |x| {
         let _ := small;
         x + 1
     };
-    let argument := apply(|value| value + 1, { x });
+    let argument := apply(|value| value + 1)({ x });
     let operated := { x } + 1;
     let called := { increment }(x);
     let immediate := (|value: U24| value + 1)(x);
@@ -193,6 +200,10 @@ type word := U24;
 # are unsupported.
 const missing: (U24) -> U24;
 fun old_definition(x: U24) -> U24 { x }
+
+# The parenthesis of a call touches the function, and `(x,)` isn't a tuple.
+const separated_call: U24 := increment (7);
+const one_element: U24 := (7,);
 
 # Type arguments can't be empty or separated from the name.
 const no_argument: IO() := action;

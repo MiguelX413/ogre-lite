@@ -76,13 +76,14 @@ references; its caller supplies accurate line/column positions.
 Each expression has a full `Span`, using the byte and line/scalar-column ranges
 from the lexical specification. Unary, binary, and comparison operators have
 separate symbol spans. Member names and their dots retain separate spans too.
-Group, Call, Unit, Block, Lambda, and Index nodes store opening spans and optional
+Group, Tuple, Unit, Block, Lambda, and Index nodes store opening spans and optional
 closing spans; `None` records a missing closer rather than an invented source
 delimiter. A Block also has a marker span when written `@{ … }`.
 
-Node forms are `Error`, `Name`, `Literal`, `Unit`, `Group`, `Lambda`, `Block`,
-`Unary`, `Binary`, `CompareChain`, `Call`, `Member`, and `Index`. Calls also
-retain comma spans. Statement nodes occupy a separate typed arena; types remain
+Node forms are `Error`, `Name`, `Literal`, `Unit`, `Group`, `Tuple`, `Lambda`, `Block`,
+`Unary`, `Binary`, `CompareChain`, `Call`, `Member`, and `Index`. Tuples also
+retain comma spans. A Call refers to its callee and to the Unit, Group, or Tuple
+node it passes. Statement nodes occupy a separate typed arena; types remain
 inline syntax nodes. Names and literals retain borrowed raw text and their
 lexical kind/validity metadata. Dedicated `UnaryOp`,
 `BinaryOp`, and `ComparisonOp` enums contain only the operators for each form.
@@ -101,15 +102,20 @@ malformed comments as well.
 
 Primary expressions include names, literals, lambdas, blocks, `@{ … }` action
 blocks, `if … then` conditionals, and parenthesized expressions. Empty parentheses produce Unit;
-nonempty parentheses preserve an explicit Group node. Tuple `(a, b)` forms
-remain unsupported.
+one expression in parentheses is a Group, and two or more separated by commas are
+a Tuple. Tuples may have any length and a trailing comma, and they don't flatten:
+`((a, b), c)` has two elements. There is no one-element tuple, so `(a,)` is an error.
 
 Calls, members, and indices accept arbitrary expression bases and chain from
 left to right: `f(x).field[i](y)` and `(a + b)(x)` are syntactically valid.
 Whether those operations make sense is determined later.
 
-- Calls require parentheses, allow no arguments, and allow a trailing comma:
-  `f()`, `f(a, b,)`, and `f(x)(y)` are valid. Bare application `f x` is unsupported.
+- A call passes one argument, the parenthesized expression touching the callee.
+  `f(x)(y)` calls `f` and then its result, `f()` passes unit, and `f(a, b)` passes
+  one tuple. `f((a, b))` means the same. Bare application `f x` is unsupported.
+- The `(` or `[` must touch what it applies to. `f (x)` is parsed as a call but
+  diagnosed. After a `}`, a separate `(` or `[` starts another expression instead,
+  so `{ a } (b)` contains two.
 - Members must be ordinary or proper identifiers. Keywords, `_`, and numeric
   tuple indices are unsupported.
 - Indexing requires exactly one expression. Empty indices, multiple indices,
@@ -138,8 +144,8 @@ Thus `-2 ** 2` is `(-2) ** 2`, `2 ** 3 ** 2` is `2 ** (3 ** 2)`,
 `2 ** -3` is allowed, and `a + b << c` is `(a + b) << c`. Tokenizer aliases,
 such as `不` for `!`, retain their operator meaning. No operator is evaluated by
 the parser. An operand-position `|` begins a lambda whose body includes the full
-following expression. Infix `|` remains a binary operator. Call, lambda, and
-function-type lists retain source sugar for later curried lowering.
+following expression. Infix `|` remains a binary operator. Lambda and function-type
+lists retain source sugar for later curried lowering.
 
 An `if … then` conditional may appear wherever an operand can. Like a lambda
 body, its last branch includes the full following expression. See
@@ -176,12 +182,13 @@ Recovery preserves useful structure:
 
 | Input | Recovered structure |
 | --- | --- |
-| `f(,x)` | An Error argument before `x`; the comma is consumed by the call |
-| `f(a,,b)` | An Error argument between `a` and `b` |
-| `f(a b)` | Two arguments with a missing-comma diagnostic |
-| `f(a[b)` | Index without `]`; the enclosing Call still consumes `)` |
-| `f(a @ [b(c], d)` | Two arguments; recovery diagnoses the skipped mismatch and retains `d` |
-| `(a b)` or `items[i j]` | The first expression is retained; extra text is diagnosed |
+| `f(,x)` | A tuple with an Error element before `x` |
+| `f(a,,b)` | A tuple with an Error element between `a` and `b` |
+| `f(a b)` or `(a b)` | A tuple of both, with a missing-comma diagnostic |
+| `f (x)` | A call, with a diagnostic at the separated parenthesis |
+| `f(a[b)` | Index without `]`; the enclosing parentheses still consume `)` |
+| `f(a @ [b(c], d)` | A tuple of `a` and `d`; recovery diagnoses the skipped mismatch |
+| `items[i j]` | The first expression is retained; extra text is diagnosed |
 | `@f(x)` | The call `f(x)`; the marker is diagnosed because no block follows |
 | `value.` | Member with its base and dot, but no name |
 | `a b` | Root `a`, with one trailing-input diagnostic covering `b` |

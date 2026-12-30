@@ -4,7 +4,7 @@
 //! use ast::ExprKind;
 //! use parser::parse_expression;
 //!
-//! let parsed = parse_expression("f(a, b,).field[0]");
+//! let parsed = parse_expression("f(a)(b).field[0]");
 //! assert!(!parsed.has_errors());
 //! let root = parsed.ast().get(parsed.root()).unwrap();
 //! assert!(matches!(root.kind, ExprKind::Index { .. }));
@@ -13,7 +13,7 @@
 //! assert!(incomplete.has_errors());
 //! assert!(matches!(
 //!     incomplete.ast().get(incomplete.root()).unwrap().kind,
-//!     ExprKind::Call { close: Some(_), .. }
+//!     ExprKind::Call { .. }
 //! ));
 //! ```
 //!

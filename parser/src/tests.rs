@@ -46,15 +46,17 @@ fn shape(parsed: &ParsedExpression<'_>, id: ExprId) -> String {
                 .join(", ");
             format!("chain({}, {links})", child(*first))
         }
-        ExprKind::Call {
-            callee, arguments, ..
-        } => {
-            let args = arguments
-                .iter()
-                .map(|id| child(*id))
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("call({}, [{args}])", child(*callee))
+        ExprKind::Tuple { elements, .. } => {
+            let elements = elements.iter().map(|id| child(*id)).collect::<Vec<_>>();
+            format!("tuple({})", elements.join(", "))
+        }
+        // The parentheses of a single argument are left out.
+        ExprKind::Call { callee, argument } => {
+            let argument = match parsed.ast().get(*argument).unwrap().kind {
+                ExprKind::Group { expression, .. } => expression,
+                _ => *argument,
+            };
+            format!("call({}, {})", child(*callee), child(argument))
         }
         ExprKind::Member { base, member, .. } => {
             format!(
@@ -67,6 +69,13 @@ fn shape(parsed: &ParsedExpression<'_>, id: ExprId) -> String {
             format!("index({}, {})", child(*base), child(*index))
         }
     }
+}
+/// The parenthesized node passed by a root call.
+fn argument<'a, 'src>(parsed: &'a ParsedExpression<'src>) -> &'a ExprKind<'src> {
+    let ExprKind::Call { argument, .. } = parsed.ast().get(parsed.root()).unwrap().kind else {
+        panic!("expected a call")
+    };
+    &parsed.ast().get(argument).unwrap().kind
 }
 fn root_shape(parsed: &ParsedExpression<'_>) -> String {
     shape(parsed, parsed.root())
@@ -99,7 +108,7 @@ fn precedence_and_associativity() {
         ),
         (
             "!~+a.field[0](x)",
-            "Not(Tilde(Plus(call(index(member(a, field), 0), [x]))))",
+            "Not(Tilde(Plus(call(index(member(a, field), 0), x))))",
         ),
     ] {
         clean(source, expected);
@@ -120,10 +129,10 @@ fn calls_members_indices_and_grouping() {
     for (source, expected) in [
         (
             "f(x).field[i](y)",
-            "call(index(member(call(f, [x]), field), i), [y])",
+            "call(index(member(call(f, x), field), i), y)",
         ),
-        ("(a + b)(x)", "call(group(Plus(a, b)), [x])"),
-        ("f()(a, b,)", "call(call(f, []), [a, b])"),
+        ("(a + b)(x)", "call(group(Plus(a, b)), x)"),
+        ("f()(a, b,)", "call(call(f, unit), tuple(a, b))"),
         ("value.Field", "member(value, Field)"),
         ("(a)", "group(a)"),
         ("items[i + 1]", "index(items, Plus(i, 1))"),
@@ -206,18 +215,22 @@ fn missing_arguments_and_commas_preserve_later_arguments() {
     for (source, expected, diagnostic) in [
         (
             "f(,x)",
-            "call(f, [error, x])",
+            "call(f, tuple(error, x))",
             DiagnosticKind::ExpectedExpression,
         ),
         (
             "f(a,,b)",
-            "call(f, [a, error, b])",
+            "call(f, tuple(a, error, b))",
             DiagnosticKind::ExpectedExpression,
         ),
-        ("f(a b)", "call(f, [a, b])", DiagnosticKind::MissingComma),
+        (
+            "f(a b)",
+            "call(f, tuple(a, b))",
+            DiagnosticKind::MissingComma,
+        ),
         (
             "f(a +, b)",
-            "call(f, [Plus(a, error), b])",
+            "call(f, tuple(Plus(a, error), b))",
             DiagnosticKind::ExpectedExpression,
         ),
     ] {
@@ -239,16 +252,16 @@ fn missing_arguments_and_commas_preserve_later_arguments() {
 #[test]
 fn recovery_preserves_enclosing_closers() {
     let parsed = parse_expression("f(a[b)");
-    assert_eq!(root_shape(&parsed), "call(f, [index(a, b)])");
-    let ExprKind::Call {
-        arguments, close, ..
-    } = &parsed.ast().get(parsed.root()).unwrap().kind
+    assert_eq!(root_shape(&parsed), "call(f, index(a, b))");
+    let ExprKind::Group {
+        expression, close, ..
+    } = argument(&parsed)
     else {
         panic!()
     };
     assert!(close.is_some());
     assert!(matches!(
-        parsed.ast().get(arguments[0]).unwrap().kind,
+        parsed.ast().get(*expression).unwrap().kind,
         ExprKind::Index { close: None, .. }
     ));
     assert_eq!(
@@ -264,22 +277,81 @@ fn recovery_preserves_enclosing_closers() {
     );
     for source in ["f(a[b, c)", "f(a[(b), c)"] {
         let parsed = parse_expression(source);
-        let ExprKind::Call {
-            arguments, close, ..
-        } = &parsed.ast().get(parsed.root()).unwrap().kind
+        let ExprKind::Tuple {
+            elements, close, ..
+        } = argument(&parsed)
         else {
             panic!()
         };
-        assert_eq!(arguments.len(), 2, "{source}");
+        assert_eq!(elements.len(), 2, "{source}");
         assert!(close.is_some());
     }
 }
 
 #[test]
-fn extra_group_and_index_text_is_not_tuple_or_slice_syntax() {
+fn commas_make_tuples_wherever_parentheses_appear() {
     for (source, expected) in [
-        ("(a b)", "group(a)"),
-        ("(a,b)", "group(a)"),
+        ("(a, b)", "tuple(a, b)"),
+        ("(a, b, c,)", "tuple(a, b, c)"),
+        ("((a, b), c)", "tuple(tuple(a, b), c)"),
+        ("(a, b) + (c, d)", "Plus(tuple(a, b), tuple(c, d))"),
+        ("f((a, b))", "call(f, tuple(a, b))"),
+        ("f(())", "call(f, unit)"),
+        ("f(a)(b)", "call(call(f, a), b)"),
+    ] {
+        clean(source, expected);
+    }
+    for (source, expected, diagnostic) in [
+        ("(a,)", "tuple(a)", DiagnosticKind::ExpectedExpression),
+        ("(,)", "tuple(error)", DiagnosticKind::ExpectedExpression),
+        (
+            "(,a)",
+            "tuple(error, a)",
+            DiagnosticKind::ExpectedExpression,
+        ),
+        ("(a b)", "tuple(a, b)", DiagnosticKind::MissingComma),
+        ("(a : b)", "group(a)", DiagnosticKind::UnexpectedToken),
+    ] {
+        let parsed = parse_expression(source);
+        assert_eq!(root_shape(&parsed), expected, "{source}");
+        assert_eq!(kinds(&parsed), [diagnostic], "{source}");
+    }
+}
+
+#[test]
+fn arguments_and_indices_touch_what_they_apply_to() {
+    for (source, expected) in [
+        ("f (a)", "call(f, a)"),
+        ("f\n(a, b)", "call(f, tuple(a, b))"),
+        ("f(a) (b)", "call(call(f, a), b)"),
+        ("f/**/(a)", "call(f, a)"),
+        ("items [i]", "index(items, i)"),
+    ] {
+        let parsed = parse_expression(source);
+        assert_eq!(root_shape(&parsed), expected, "{source}");
+        assert_eq!(
+            kinds(&parsed),
+            [DiagnosticKind::SpaceBeforeArgument],
+            "{source}"
+        );
+    }
+    clean("a + (b)", "Plus(a, group(b))");
+    clean(
+        "if (a) then (b) else (c)",
+        "if(group(a), group(b), group(c))",
+    );
+    clean("{ a }(b)", "call(block, b)");
+    // After a block, a separate parenthesis starts another expression instead.
+    let parsed = parse_expression("{ if a then { b } (c) }");
+    assert_eq!(parsed.diagnostics(), []);
+    let parsed = parse_expression("1 + { a } (b)");
+    assert_eq!(root_shape(&parsed), "Plus(1, block)");
+    assert_eq!(kinds(&parsed), [DiagnosticKind::TrailingInput]);
+}
+
+#[test]
+fn extra_index_text_is_not_slice_syntax() {
+    for (source, expected) in [
         ("items[i j]", "index(items, i)"),
         ("items[i,j]", "index(items, i)"),
         ("items[i:j]", "index(items, i)"),
@@ -298,14 +370,23 @@ fn missing_members_and_delimiters_keep_their_structure() {
         assert_eq!(root_shape(&parsed), "member(value, missing)", "{source}");
         assert_eq!(kinds(&parsed), [DiagnosticKind::ExpectedMember]);
     }
-    for source in ["(a", "f(a", "a[b", "(a]", "a[b}"] {
+    for source in ["(a", "a[b", "(a]", "a[b}"] {
         let parsed = parse_expression(source);
         assert!(parsed.has_errors());
         assert!(matches!(
             parsed.ast().get(parsed.root()).unwrap().kind,
-            ExprKind::Group { close: None, .. }
-                | ExprKind::Call { close: None, .. }
-                | ExprKind::Index { close: None, .. }
+            ExprKind::Group { close: None, .. } | ExprKind::Index { close: None, .. }
+        ));
+    }
+    for source in ["f(a", "f("] {
+        let parsed = parse_expression(source);
+        assert_eq!(
+            kinds(&parsed),
+            [DiagnosticKind::MissingClosing(Delimiter::ParRight)]
+        );
+        assert!(matches!(
+            argument(&parsed),
+            ExprKind::Group { close: None, .. } | ExprKind::Unit { close: None, .. }
         ));
     }
 }
@@ -550,7 +631,7 @@ fn issue_positions_handle_offsets_inside_crlf() {
 #[test]
 fn synchronization_reports_nested_mismatched_closers() {
     for (source, expected, open, closer, found) in [
-        ("(a b {c])", "group(a)", 5, 7, Delimiter::SquareRight),
+        ("(a = {c])", "group(a)", 5, 7, Delimiter::SquareRight),
         (
             "items[a b {c)]",
             "index(items, a)",
@@ -560,7 +641,7 @@ fn synchronization_reports_nested_mismatched_closers() {
         ),
         (
             "f(a = {b], c)",
-            "call(f, [a, c])",
+            "call(f, tuple(a, c))",
             6,
             8,
             Delimiter::SquareRight,
@@ -601,7 +682,7 @@ fn synchronization_unwinds_to_matching_skipped_openers() {
         ("f(a @ [b(c{x], d)", 2),
     ] {
         let parsed = parse_expression(source);
-        assert_eq!(root_shape(&parsed), "call(f, [a, d])", "{source}");
+        assert_eq!(root_shape(&parsed), "call(f, tuple(a, d))", "{source}");
         assert_eq!(
             parsed
                 .diagnostics()
@@ -622,16 +703,16 @@ fn synchronization_unwinds_to_matching_skipped_openers() {
 fn synchronization_preserves_closers_owned_by_enclosing_expressions() {
     let source = "f(a[b @ {c), d)";
     let parsed = parse_expression(source);
-    assert_eq!(root_shape(&parsed), "call(f, [index(a, b)])");
-    let ExprKind::Call {
-        arguments, close, ..
-    } = &parsed.ast().get(parsed.root()).unwrap().kind
+    assert_eq!(root_shape(&parsed), "call(f, index(a, b))");
+    let ExprKind::Group {
+        expression, close, ..
+    } = argument(&parsed)
     else {
         panic!()
     };
     assert_eq!(close.unwrap().byte_start, 10);
     assert!(matches!(
-        parsed.ast().get(arguments[0]).unwrap().kind,
+        parsed.ast().get(*expression).unwrap().kind,
         ExprKind::Index { close: None, .. }
     ));
     assert_eq!(
@@ -650,8 +731,8 @@ fn synchronization_preserves_closers_owned_by_enclosing_expressions() {
 #[test]
 fn long_delimiter_recovery_respects_the_diagnostic_budget() {
     let source = format!("f(a @ {}{}, d)", "[".repeat(10_000), "}".repeat(10_000));
-    let parsed = parse_expression_with_options(&source, options(2, 4, 3));
-    assert_eq!(root_shape(&parsed), "call(f, [a, d])");
+    let parsed = parse_expression_with_options(&source, options(2, 5, 3));
+    assert_eq!(root_shape(&parsed), "call(f, tuple(a, d))");
     assert_eq!(parsed.diagnostics().len(), 3);
     assert_eq!(
         parsed.diagnostics().last().unwrap().kind,
@@ -783,9 +864,7 @@ fn unit_empty_calls_and_zero_parameter_lambdas_remain_distinct() {
     }
     let parsed = parse_expression("(|| 42)()");
     assert!(!parsed.has_errors());
-    assert!(
-        matches!(parsed.ast().get(parsed.root()).unwrap().kind, ExprKind::Call { ref arguments, .. } if arguments.is_empty())
-    );
+    assert!(matches!(argument(&parsed), ExprKind::Unit { .. }));
 }
 
 #[test]
@@ -798,13 +877,13 @@ fn lambdas_bind_the_full_body_and_infix_bars_still_work() {
     assert_eq!(shape(&parsed, body), "Or(Plus(x, 1), 2)");
     let parsed = parse_expression("f(|x| x + 1, |y| y)");
     assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics());
-    let ExprKind::Call {
-        arguments, commas, ..
-    } = &parsed.ast().get(parsed.root()).unwrap().kind
+    let ExprKind::Tuple {
+        elements, commas, ..
+    } = argument(&parsed)
     else {
         panic!()
     };
-    assert_eq!(arguments.len(), 2);
+    assert_eq!(elements.len(), 2);
     assert_eq!(commas.len(), 1);
     clean("a | b", "Or(a, b)");
 }
@@ -1090,7 +1169,7 @@ fn leading_conditionals_take_whole_expressions() {
             "if(chain(a, Lt b), Plus(a, 1), Plus(b, 1))",
         ),
         ("if a then {} else {} + 1", "if(a, block, Plus(block, 1))"),
-        ("if a then f else g(x)", "if(a, f, call(g, [x]))"),
+        ("if a then f else g(x)", "if(a, f, call(g, x))"),
         ("(if a then b else c) + 1", "Plus(group(if(a, b, c)), 1)"),
         (
             "1 + if a then b else c + 2",
@@ -1106,7 +1185,7 @@ fn leading_conditionals_take_whole_expressions() {
             "if(a, if(b, c, d), e)",
         ),
         ("if if a then b else c then d", "if(if(a, b, c), d)"),
-        ("f(if a then b, c)", "call(f, [if(a, b), c])"),
+        ("f(if a then b, c)", "call(f, tuple(if(a, b), c))"),
     ] {
         clean(source, expected);
     }
@@ -1230,7 +1309,7 @@ fn trailing_conditionals_bind_more_loosely_than_operators() {
             "a if if b then c else d else e",
             "trailing(if(b, c, d), a, e)",
         ),
-        ("f(a if b, c)", "call(f, [trailing(b, a), c])"),
+        ("f(a if b, c)", "call(f, tuple(trailing(b, a), c))"),
     ] {
         clean(source, expected);
     }
@@ -1288,7 +1367,7 @@ fn then_decides_whether_if_continues_a_braced_statement() {
         ),
         (
             "{ {} if f(|x, y| x) then d }",
-            vec!["block", "if(call(f, [lambda]), d)"],
+            vec!["block", "if(call(f, lambda), d)"],
         ),
     ] {
         let expected: Vec<_> = expected.iter().map(ToString::to_string).collect();
@@ -1333,7 +1412,7 @@ fn malformed_trailing_conditionals_keep_their_remaining_parts() {
         ),
         (
             "f(a if b then c)",
-            "call(f, [a, if(b, c)])",
+            "call(f, tuple(a, if(b, c)))",
             DiagnosticKind::MissingComma,
         ),
     ] {
@@ -1525,7 +1604,7 @@ fn action_blocks_keep_their_marker_and_continue_like_blocks() {
         ("@ /* note */ {}", "action"),
         ("@{} if a else @{}", "trailing(a, action, action)"),
         ("if a then @{} else {}", "if(a, action, block)"),
-        ("f(@{}, a)", "call(f, [action, a])"),
+        ("f(@{}, a)", "call(f, tuple(action, a))"),
         ("@{}.run", "member(action, run)"),
     ] {
         clean(source, expected);
@@ -1565,13 +1644,13 @@ fn action_blocks_keep_their_marker_and_continue_like_blocks() {
 fn malformed_action_blocks_keep_their_remaining_parts() {
     use DiagnosticKind::{ExpectedBlock, MissingClosing, MissingComma, MissingThen};
     for (source, expected, diagnostic) in [
-        ("@print(a) + b", "Plus(call(print, [a]), b)", ExpectedBlock),
+        ("@print(a) + b", "Plus(call(print, a), b)", ExpectedBlock),
         ("@if a then b", "if(a, b)", ExpectedBlock),
         ("@", "error", ExpectedBlock),
         ("@ * b", "Star(error, b)", ExpectedBlock),
-        ("f(@, a)", "call(f, [error, a])", ExpectedBlock),
+        ("f(@, a)", "call(f, tuple(error, a))", ExpectedBlock),
         ("if a @{} else b", "if(a, action, b)", MissingThen),
-        ("f(a @{})", "call(f, [a, action])", MissingComma),
+        ("f(a @{})", "call(f, tuple(a, action))", MissingComma),
         ("@{ a", "action", MissingClosing(Delimiter::CurlyRight)),
     ] {
         recovers(source, expected, &[diagnostic]);
@@ -1609,7 +1688,7 @@ fn arrows_bind_results_directly_in_action_blocks() {
     for (source, expected, diagnostics) in [
         ("@{ let a <- b; }", "bind <- b", vec![]),
         ("@{ let a<-b; }", "bind <- b", vec![]),
-        ("@{ let _ <- f(x); }", "bind <- call(f, [x])", vec![]),
+        ("@{ let _ <- f(x); }", "bind <- call(f, x)", vec![]),
         ("@{ let a: IO(U3) <- b; }", "bind <- b", vec![]),
         ("@{ let a <- @{ b }; }", "bind <- action", vec![]),
         (

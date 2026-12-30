@@ -201,7 +201,21 @@ impl<'src> AstBuilder<'src> {
         span: Span,
     ) -> Result<(), BuildError> {
         match kind {
-            ExprKind::Call { commas, .. } => {
+            ExprKind::Call { callee, argument } => {
+                self.check_expression(span, *callee)?;
+                self.check_expression(span, *argument)?;
+            }
+            ExprKind::Tuple {
+                elements,
+                commas,
+                open,
+                close,
+            } => {
+                self.check_span(span, *open)?;
+                self.check_optional(span, *close)?;
+                for element in elements {
+                    self.check_expression(span, *element)?;
+                }
                 for comma in commas {
                     self.check_span(span, *comma)?;
                 }
