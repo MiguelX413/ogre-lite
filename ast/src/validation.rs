@@ -122,6 +122,25 @@ impl<'src> AstBuilder<'src> {
                         return Err(BuildError::InvalidText);
                     }
                 }
+                TypeKind::Apply {
+                    name,
+                    name_span,
+                    arguments,
+                    commas,
+                    open,
+                    close,
+                } => {
+                    self.check_span(ty.span, *name_span)?;
+                    if self.ast.source[name_span.byte_start..name_span.byte_end] != *name.text {
+                        return Err(BuildError::InvalidText);
+                    }
+                    self.check_span(ty.span, *open)?;
+                    self.check_optional(ty.span, *close)?;
+                    for comma in commas {
+                        self.check_span(ty.span, *comma)?;
+                    }
+                    pending.extend(arguments.iter().map(|argument| (ty.span, argument)));
+                }
                 TypeKind::Unit { open, close } => {
                     self.check_span(ty.span, *open)?;
                     self.check_optional(ty.span, *close)?;

@@ -1330,3 +1330,156 @@ fn conditional_token_soup_terminates_with_consistent_results() {
         );
     }
 }
+
+fn type_shape(ty: &ast::TypeExpr<'_>) -> String {
+    let list = |types: &[ast::TypeExpr<'_>]| {
+        let types: Vec<_> = types.iter().map(type_shape).collect();
+        types.join(", ")
+    };
+    match &ty.kind {
+        ast::TypeKind::Error => "error".into(),
+        ast::TypeKind::Name(name) => name.text.into(),
+        ast::TypeKind::Apply {
+            name, arguments, ..
+        } => format!("{}[{}]", name.text, list(arguments)),
+        ast::TypeKind::Unit { .. } => "unit".into(),
+        ast::TypeKind::Group { ty, .. } => format!("Group({})", type_shape(ty)),
+        ast::TypeKind::Function {
+            parameters, result, ..
+        } => format!("Function({}; {})", list(parameters), type_shape(result)),
+    }
+}
+
+fn alias_shape(ty: &str) -> (String, Vec<DiagnosticKind>) {
+    let source = format!("type T := {ty}; const next: U3 := 1;");
+    let parsed = parse_file(&source);
+    assert_eq!(parsed.declarations().len(), 2, "{source}");
+    let ast::Declaration::Type(alias) = &parsed.declarations()[0] else {
+        panic!("{source}")
+    };
+    (type_shape(&alias.target), kinds_file(&parsed))
+}
+
+#[test]
+fn type_arguments_nest_and_keep_their_punctuation() {
+    for (source, expected) in [
+        ("IO(U24)", "IO[U24]"),
+        ("IO(())", "IO[unit]"),
+        ("IO((U24))", "IO[Group(U24)]"),
+        ("IO( U24 )", "IO[U24]"),
+        ("Pair(U3, IO(IO(U24)),)", "Pair[U3, IO[IO[U24]]]"),
+        ("IO((A, B) -> C)", "IO[Function(A, B; C)]"),
+        ("(IO(A)) -> IO(B)", "Function(IO[A]; IO[B])"),
+        ("() -> () -> IO(B)", "Function(; Function(; IO[B]))"),
+    ] {
+        assert_eq!(alias_shape(source), (expected.into(), vec![]), "{source}");
+    }
+    let source = "type T := Pair(U3, IO(U24),);";
+    let parsed = parse_file(source);
+    let ast::Declaration::Type(alias) = &parsed.declarations()[0] else {
+        panic!()
+    };
+    let ast::TypeKind::Apply {
+        name_span,
+        commas,
+        open,
+        close,
+        ..
+    } = &alias.target.kind
+    else {
+        panic!()
+    };
+    let text = |span: syntax::Span| &source[span.byte_start..span.byte_end];
+    assert_eq!(text(alias.target.span), "Pair(U3, IO(U24),)");
+    assert_eq!(text(*name_span), "Pair");
+    assert_eq!((text(*open), text(close.unwrap())), ("(", ")"));
+    assert_eq!(commas.len(), 2);
+}
+
+#[test]
+fn only_a_touching_parenthesis_starts_type_arguments() {
+    for (source, result, expected_body) in [
+        ("|x| => IO(U24) x", "IO[U24]", "x"),
+        ("|x| => IO(U24) (x)", "IO[U24]", "group(x)"),
+        ("|x| => IO(U24)(x)", "IO[U24]", "group(x)"),
+        (
+            "|x| => U24 (x + 1) * 2",
+            "U24",
+            "Star(group(Plus(x, 1)), 2)",
+        ),
+        ("|x| => U24\n(x)", "U24", "group(x)"),
+        ("|x| => U24/* note */(x)", "U24", "group(x)"),
+        (
+            "|x| => () -> IO(U24) (x)",
+            "Function(; IO[U24])",
+            "group(x)",
+        ),
+        ("|x| => () -> U24 (x)", "Function(; U24)", "group(x)"),
+    ] {
+        let parsed = parse_expression(source);
+        assert_eq!(kinds(&parsed), [], "{source}");
+        let ExprKind::Lambda {
+            result: Some(annotation),
+            body,
+            ..
+        } = &parsed.ast().get(parsed.root()).unwrap().kind
+        else {
+            panic!("{source}")
+        };
+        assert_eq!(type_shape(&annotation.ty), result, "{source}");
+        assert_eq!(shape(&parsed, *body), expected_body, "{source}");
+    }
+    let parsed = parse_file("const a: IO (U24) := b;");
+    assert_eq!(
+        parsed.diagnostics()[0].kind,
+        DiagnosticKind::MissingAssignment
+    );
+}
+
+#[test]
+fn malformed_type_arguments_keep_the_remaining_types() {
+    use DiagnosticKind::{
+        ExpectedType, ExpectedTypeName, MissingClosing, MissingComma, UnexpectedToken,
+    };
+    let unclosed = MissingClosing(Delimiter::ParRight);
+    for (source, expected, diagnostics) in [
+        ("IO()", "IO[]", vec![ExpectedType]),
+        ("IO(,)", "IO[error]", vec![ExpectedType]),
+        ("io(U24)", "io[U24]", vec![ExpectedTypeName]),
+        ("Pair(A B)", "Pair[A, B]", vec![MissingComma]),
+        ("Pair(A + 1, B)", "Pair[A, B]", vec![UnexpectedToken]),
+        (
+            "U24(x + 1)",
+            "U24[x]",
+            vec![ExpectedTypeName, UnexpectedToken],
+        ),
+        ("IO(U24", "IO[U24]", vec![unclosed]),
+        ("IO(IO(U24)", "IO[IO[U24]]", vec![unclosed]),
+        ("IO(", "IO[]", vec![ExpectedType, unclosed]),
+    ] {
+        assert_eq!(
+            alias_shape(source),
+            (expected.into(), diagnostics),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn type_arguments_count_toward_limits() {
+    let nested = |depth| format!("type T := {}U3{};", "IO(".repeat(depth), ")".repeat(depth));
+    // The alias uses the first level, and the innermost name uses the last.
+    let source = nested(254);
+    assert!(!parse_file(&source).has_errors());
+    for (source, options, limit) in [
+        (nested(255), options(256, 1000, 10), LimitKind::Depth),
+        (nested(3), options(256, 4, 10), LimitKind::Nodes),
+    ] {
+        let parsed = parse_file_with_options(&source, options);
+        assert_eq!(kinds_file(&parsed), [DiagnosticKind::Limit(limit)]);
+    }
+    let source = nested(20_000);
+    let parsed = parse_file_with_options(&source, options(30_000, 100_000, 10));
+    assert!(!parsed.has_errors());
+    assert_eq!(parsed.clone(), parsed);
+}

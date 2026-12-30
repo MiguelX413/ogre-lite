@@ -95,6 +95,13 @@ deferred. Standalone () is the primitive unit type and value, distinct from a
 zero-argument parameter list by context. Core may
 define `type Unit := ();` through the ordinary alias mechanism.
 
+A type name can take arguments, as in `IO(U24)`, `IO(())`, or `Pair(U3, U24,)`.
+At least one argument is required, and a trailing comma is allowed. The opening
+parenthesis must touch the name. After a space it isn't part of the type:
+`|x| => U24 (x + 1)` returns `U24` and has the body `(x + 1)`, while
+`|m| => IO(U24) m` returns `IO(U24)`.
+`IO` is an ordinary name; which names accept arguments is a later type-checking rule.
+
 Expected types supply lambda parameter/results. Local inference is monomorphic
 within the enclosing function body, including later-use constraints. Missing or
 incompatible inferred types are later errors. A missing lambda result annotation
@@ -149,7 +156,7 @@ form, its keyword spans, and an optional else branch. Blocks retain ordered stat
 Files retain ordered inline declarations referencing expressions. No FunctionId
 arena is needed. Alias statements/file declarations retain inline type syntax.
 
-Types are inline spanned Name, Unit, Function, Group, or Error nodes with boxed
+Types are inline spanned Name, Apply, Unit, Function, Group, or Error nodes with boxed
 children where necessary. Omitted annotations differ from malformed Error types. Preserve
 missing parameter/type slots and distinguish ignored names from missing names.
 Retain keyword, colon, :=, =>, ->, comma, bar, semicolon, and delimiter spans,
@@ -175,6 +182,9 @@ Missing required semicolons preserve following starters/closers. Retain malforme
 bindings, missing syntax, and Error initializers. Consume wrong = with a diagnostic
 without accepting it as :=. Diagnose missing const type information unless a
 complete explicit lambda signature supplies it.
+
+Diagnose empty type argument lists. Unexpected text in a closed argument list is
+skipped, retaining the arguments around it.
 
 Recover missing lambda commas while retaining later parameters. Missing bars
 before recognizable bodies preserve those bodies. Ambiguous cases may recover

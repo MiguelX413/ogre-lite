@@ -52,6 +52,11 @@ const apply: ((U24) -> U24, U24) -> U24 := |operation, x| operation(x);
 const increment: (U24) -> U24 := |x| x + 1;
 const call_apply: () -> U24 := || apply(increment, 7);
 
+# Type arguments touch the type name. A space before the parenthesis starts the body.
+const pass_action: (IO(U24), (IO(U24)) -> IO(())) -> IO(()) := |action, next| next(action);
+const same_action := |action: IO(U24)| => IO(U24) action;
+const scaled := |x: U24| => U24 (x + 1) * 2;
+
 # Zero parameters, complete lambda signatures, grouped types, trailing commas.
 const answer := || => U24 42;
 const spaced_bars: () -> U24 := | | 42;
@@ -169,6 +174,10 @@ type word := U24;
 # are unsupported.
 const missing: (U24) -> U24;
 fun old_definition(x: U24) -> U24 { x }
+
+# Type arguments can't be empty or separated from the name.
+const no_argument: IO() := action;
+const separated: IO (U24) := action;
 
 # Type functions and dependent signatures are deferred.
 const BinaryOp: (Type, Type) -> Type := |T, U| (T, T) -> U;

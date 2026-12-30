@@ -71,6 +71,15 @@ impl Drop for TypeExpr<'_> {
 pub enum TypeKind<'src> {
     Error,
     Name(Name<'src>),
+    /// `Name(Type, ...)`. The arguments are empty only in malformed syntax.
+    Apply {
+        name: Name<'src>,
+        name_span: Span,
+        arguments: Vec<TypeExpr<'src>>,
+        commas: Vec<Span>,
+        open: Span,
+        close: Option<Span>,
+    },
     Unit {
         open: Span,
         close: Option<Span>,

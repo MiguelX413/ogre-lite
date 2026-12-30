@@ -310,3 +310,66 @@ fn conditionals_check_children_and_keyword_spans() {
     assert_eq!(builder.len(), 3);
     assert!(builder.alloc(valid, span(0, 18)).is_ok());
 }
+
+#[test]
+fn type_arguments_check_names_punctuation_and_children() {
+    let builder = AstBuilder::new("IO(U3,)");
+    let name = |text| Name {
+        text,
+        kind: NameKind::Proper { underscore: None },
+    };
+    let check = |text, name_span, comma, close, argument| {
+        builder.validate_declaration(&Declaration::Type(TypeAlias {
+            keyword: span(0, 0),
+            name: BindingName::Missing(span(0, 0)),
+            assignment: None,
+            target: TypeExpr {
+                kind: TypeKind::Apply {
+                    name: name(text),
+                    name_span,
+                    arguments: vec![TypeExpr {
+                        kind: TypeKind::Name(name("U3")),
+                        span: argument,
+                    }],
+                    commas: vec![comma],
+                    open: span(2, 3),
+                    close: Some(close),
+                },
+                span: span(0, 7),
+            },
+            semicolon: None,
+            span: span(0, 7),
+        }))
+    };
+    let (word, comma, close, argument) = (span(0, 2), span(5, 6), span(6, 7), span(3, 5));
+    let outside = span(6, 9);
+    assert_eq!(check("IO", word, comma, close, argument), Ok(()));
+    for (result, error) in [
+        (
+            check("Io", word, comma, close, argument),
+            BuildError::InvalidText,
+        ),
+        (
+            check("IO", outside, comma, close, argument),
+            BuildError::InvalidSpan,
+        ),
+        (
+            check("IO", word, outside, close, argument),
+            BuildError::InvalidSpan,
+        ),
+        (
+            check("IO", word, comma, outside, argument),
+            BuildError::InvalidSpan,
+        ),
+        (
+            check("IO", word, comma, close, outside),
+            BuildError::InvalidSpan,
+        ),
+        (
+            check("IO", word, comma, close, span(3, 4)),
+            BuildError::InvalidText,
+        ),
+    ] {
+        assert_eq!(result, Err(error));
+    }
+}
