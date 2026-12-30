@@ -48,9 +48,10 @@ type Unit := ();
 const true: Bool := 1;
 const add := |x: U24, y: U24| => U24 x + y;
 const add_two: (U24) -> U24 := add(2);
-const example: () -> U24 := || {
+const example: () -> IO(U24) := || @{
     let local := |value: U24| add_two(value);
-    ret local(3);
+    let start <- read_number;
+    ret local(start);
 };"#;
     let parsed = parse_file(source);
     println!("File syntax: {source}");

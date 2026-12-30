@@ -78,7 +78,7 @@ from the lexical specification. Unary, binary, and comparison operators have
 separate symbol spans. Member names and their dots retain separate spans too.
 Group, Call, Unit, Block, Lambda, and Index nodes store opening spans and optional
 closing spans; `None` records a missing closer rather than an invented source
-delimiter.
+delimiter. A Block also has a marker span when written `@{ … }`.
 
 Node forms are `Error`, `Name`, `Literal`, `Unit`, `Group`, `Lambda`, `Block`,
 `Unary`, `Binary`, `CompareChain`, `Call`, `Member`, and `Index`. Calls also
@@ -99,8 +99,8 @@ malformed comments as well.
 
 ## Grammar and precedence
 
-Primary expressions include names, literals, lambdas, blocks, `if … then`
-conditionals, and parenthesized expressions. Empty parentheses produce Unit;
+Primary expressions include names, literals, lambdas, blocks, `@{ … }` action
+blocks, `if … then` conditionals, and parenthesized expressions. Empty parentheses produce Unit;
 nonempty parentheses preserve an explicit Group node. Tuple `(a, b)` forms
 remain unsupported.
 
@@ -155,6 +155,7 @@ the result of `(a < b)` with `c`, rather than forming a mixed chain.
 Assignment expressions, quantifiers, `++`/`--`, and the special `%`/`|`
 arithmetic variants are unsupported. `:=`, `->`, and `=>` have defined roles in
 bindings, types, and lambda annotations; they are not binary expression operators.
+`<-` is not a token. A `let` binding recognizes an adjacent `<` and `-` in place of `:=`.
 Unsupported operator tokens remain whole during recovery; `++x` is not
 reinterpreted as two unary pluses.
 
@@ -181,6 +182,7 @@ Recovery preserves useful structure:
 | `f(a[b)` | Index without `]`; the enclosing Call still consumes `)` |
 | `f(a @ [b(c], d)` | Two arguments; recovery diagnoses the skipped mismatch and retains `d` |
 | `(a b)` or `items[i j]` | The first expression is retained; extra text is diagnosed |
+| `@f(x)` | The call `f(x)`; the marker is diagnosed because no block follows |
 | `value.` | Member with its base and dot, but no name |
 | `a b` | Root `a`, with one trailing-input diagnostic covering `b` |
 

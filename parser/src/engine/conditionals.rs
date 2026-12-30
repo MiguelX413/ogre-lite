@@ -1,6 +1,6 @@
 use super::{
     Delimiter, DiagnosticKind, ElseBranch, ExprId, ExprKind, IfForm, Keyword, Parser, Punct, Span,
-    Token, TokenType, boundary, closing, cover, opening, point, starts_expression,
+    Token, TokenType, boundary, closing, cover, opening, opens_block, point,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -95,6 +95,10 @@ impl Conditionals {
             if matches!(kind, TokenType::Comment(_)) {
                 continue;
             }
+            // In `if a @{ b }`, the marker belongs to the block.
+            if kind == TokenType::Punct(Punct::At) && opens_block(&tokens[index + 1..]) {
+                continue;
+            }
             if let Some(expected) = opening(kind) {
                 if expected == Delimiter::CurlyRight && previous.is_some_and(ends_operand) {
                     pending.missing_then();
@@ -148,7 +152,7 @@ impl Parser<'_> {
         let condition = self.expression(0, depth + 1)?;
         let then = self.then_keyword(expected_then);
         let next = self.current();
-        let then_branch = if then.is_some() || starts_expression(next.token_type) {
+        let then_branch = if then.is_some() || self.at_expression() {
             self.expression(0, depth + 1)?
         } else {
             // The missing `then` was already reported.
@@ -226,7 +230,7 @@ impl Parser<'_> {
         }
         self.diagnose(DiagnosticKind::UnexpectedToken, token.span);
         self.take();
-        if starts_expression(self.current().token_type) {
+        if self.at_expression() {
             self.expression(0, depth + 1)
         } else {
             self.alloc(ExprKind::Error, token.span)

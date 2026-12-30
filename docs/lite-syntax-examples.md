@@ -7,7 +7,8 @@ in [the exploration note](lite-type-functions-exploration.md).
 These examples avoid undecided string and floating-point types.
 Integer operations illustrate syntax; overflow, conversions, and code generation
 remain later semantic design. This is a definition catalog, not an executable:
-entry points and I/O are not specified yet.
+entry points are not specified yet, and names such as `IO`, `Text`, `print`, and
+`read_number` stand for a future library.
 
 ```ogre
 # Aliases and Boolean constants use ordinary library facilities.
@@ -104,12 +105,30 @@ const blocks: (U24) -> U24 := |x| {
     { nested + argument }
 };
 
-# Returns exit the innermost lambda, not the surrounding block.
-const returns: (U24) -> U24 := |x| {
-    let local := |value: U24| { ret value + 1; };
-    { ret local(x); }
-    # Parsing retains unreachable syntax for later analysis.
-    x
+# IO actions are values. This names one without running it.
+const read_again: IO(U24) := read_number;
+
+# An action block combines steps into one action. `<-` names a step's result.
+const read_sum: (Text) -> IO(U24) := |prompt| @{
+    print(prompt);
+    let a <- read_number;
+    let b: U24 <- read_number;
+    let _ <- read_again;
+    # := only names a value, so this doesn't run anything.
+    let total := a + b;
+    ret total;
+};
+
+# A final action supplies the block's result.
+const read_after: (Text) -> IO(U24) := |prompt| @{ print(prompt); read_number };
+
+# Each block that runs steps has its own marker. A return ends only that block.
+const countdown: (U24) -> IO(()) := |n| @{
+    if n > 0 then @{ show(n); countdown(n - 1); }
+    @{ print_blank; } if n > 0 else @{ ret; }
+    # Unmarked blocks are pure, including here.
+    let doubled := { let copy := n; copy + n };
+    show(doubled)
 };
 
 # Conditions and branches may be any expression, with or without braces.
@@ -118,8 +137,8 @@ const compare: (U24, U24) -> U3 := |a, b|
     if a == b then 0 else if a < b then 1 else 2;
 const conditionals: (U24) -> U24 := |x| {
     # Without else, the result is unit. A final block needs no semicolon.
-    if x == 0 then { ret 1; }
-    if x == 1 then { ret 2; } else { sink(x); }
+    if x == 0 then { sink(1); }
+    if x == 1 then { sink(2); } else { sink(x); }
 
     # The addition belongs to the else branch unless the conditional is grouped.
     let in_else := if x > 9 then { x } else { 0 } + 1;
@@ -132,7 +151,7 @@ const trailing: (U24) -> U24 := |x| {
     sink(x) if x > 9;
     { sink(x); } if x > 5 else { sink(0); }
     # This if has a then, so it starts a new statement after the brace.
-    if x == 0 then { ret 1; }
+    if x == 0 then { sink(1); }
     x + 1 if x < 9 else 0
 };
 
@@ -142,7 +161,7 @@ const explicit_unit: () -> () := || ();
 const discard: (U24) -> U24 := |x| {
     let empty := {};
     let ended := { let _ := x; };
-    let sink := |_: U24| { ret; };
+    let sink := |_: U24| {};
     sink(x);
     let _ := empty;
     let _ := ended;
@@ -178,6 +197,14 @@ fun old_definition(x: U24) -> U24 { x }
 # Type arguments can't be empty or separated from the name.
 const no_argument: IO() := action;
 const separated: IO (U24) := action;
+
+# These belong directly inside an action block. The inner block here is unmarked.
+const bind_outside: U24 := { let x <- read_number; x };
+const return_outside: (U24) -> U24 := |x| { ret x; };
+const inner_block: IO(()) := @{ { let x <- read_number; } };
+
+# A marker needs a block, and a single action needs no marker.
+const marked_call: IO(()) := @print(text);
 
 # Type functions and dependent signatures are deferred.
 const BinaryOp: (Type, Type) -> Type := |T, U| (T, T) -> U;

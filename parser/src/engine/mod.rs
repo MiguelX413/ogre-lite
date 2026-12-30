@@ -99,6 +99,13 @@ fn starts_expression(kind: TokenType) -> bool {
             | TokenType::Punct(Punct::Plus | Punct::Minus | Punct::Not | Punct::Tilde | Punct::Or)
     )
 }
+/// Whether the first token other than a comment opens a block.
+fn opens_block(tokens: &[Token<'_>]) -> bool {
+    tokens
+        .iter()
+        .find(|token| !matches!(token.token_type, TokenType::Comment(_)))
+        .is_some_and(|token| token.token_type == TokenType::Delimiter(Delimiter::CurlyLeft))
+}
 fn issue_span(token: Token<'_>, offset: usize, missing: bool) -> Span {
     let mut start = token.span.start;
     start.advance(&token.lexeme[..offset]);
@@ -201,7 +208,6 @@ struct Parser<'src> {
     frames: Vec<Frame>,
     aborted: Option<Span>,
     nodes: usize,
-    lambda_depth: usize,
     file_mode: bool,
     conditionals: Conditionals,
 }
@@ -384,6 +390,9 @@ impl<'src> Parser<'src> {
         self.diagnose(DiagnosticKind::UnexpectedToken, token.span);
         self.synchronize(Some(expected), stop_comma);
     }
+    fn at_expression(&mut self) -> bool {
+        starts_expression(self.current().token_type) || self.at_action_block()
+    }
     fn recover_operand(&mut self, first: Token<'src>) -> Span {
         let mut end = first.span;
         loop {
@@ -513,7 +522,7 @@ impl<'src> Parser<'src> {
             if boundary(next.token_type) {
                 break;
             }
-            if starts_expression(next.token_type) {
+            if self.at_expression() {
                 self.diagnose(DiagnosticKind::MissingComma, point(next.span));
                 continue;
             }
@@ -601,7 +610,8 @@ impl<'src> Parser<'src> {
     fn expression_inner(&mut self, min_bp: u8, depth: usize) -> Option<ExprId> {
         self.enter(depth)?;
         let mut left = match self.current().token_type {
-            TokenType::Delimiter(Delimiter::CurlyLeft) => self.block(depth)?,
+            TokenType::Delimiter(Delimiter::CurlyLeft) => self.block(None, depth)?,
+            TokenType::Punct(Punct::At) => self.action_block(depth)?,
             TokenType::Punct(Punct::Or) => self.lambda(depth)?,
             TokenType::Keyword(Keyword::If) => self.conditional(depth)?,
             _ => self.primary(depth)?,
@@ -734,7 +744,6 @@ fn parser<'src>(
         frames: Vec::new(),
         aborted: None,
         nodes: 0,
-        lambda_depth: 0,
         file_mode: false,
     }
 }

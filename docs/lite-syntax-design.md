@@ -107,7 +107,7 @@ within the enclosing function body, including later-use constraints. Missing or
 incompatible inferred types are later errors. A missing lambda result annotation
 means inference/contextual checking, not an implicit unit result.
 
-## Blocks and returns
+## Blocks
 
 Blocks are general expressions, retaining statements and an optional final value.
 A final expression supplies the block value; semicolons discard values. Empty
@@ -116,10 +116,36 @@ omit semicolons and discard their result; final bare blocks supply their result.
 Expressions beginning with blocks continue through valid operators/postfix forms.
 Newlines remain whitespace. Repeated semicolons are retained empty statements.
 
-`ret;` returns unit; `ret expression;` returns a value from the innermost lambda,
-including from nested blocks. Returns are statements with required semicolons,
-not expression operands. Retain returns outside lambdas with syntax diagnostics,
-and retain unreachable syntax for later analysis.
+Plain blocks are pure and have no early return. Use a conditional to choose a value.
+
+## Actions
+
+Effects appear in types: a value of type `IO(U24)` is an action that produces a
+U24 when run. Actions are ordinary values, so passing or naming one doesn't run
+it. A single action needs no special syntax.
+
+`@{ ... }` combines steps into one action. Its expression statements are actions
+to run in order, discarding their results. Besides the statements of a plain block,
+it allows:
+
+- `let name <- action;` runs an action and names its result. An annotation and
+  `_` work as they do with `:=`, which only names a value. The arrow is written
+  without a space between `<` and `-`; elsewhere `a <-b` is still a comparison.
+- `ret value;` ends the block with a value; `ret;` ends it with unit.
+
+A final expression without a semicolon is an action that supplies the result.
+Without one, the result is unit. As a step, `if` without `else` does nothing when
+its condition is false.
+
+The marker applies only to the block right after it and doesn't extend to nested
+blocks or conditional branches. Write
+`if ready then @{ start; } else @{ wait; }`, and likewise
+`@{ start; } if ready else @{ wait; }`. An unmarked block is pure even inside an
+action block, so `<-` and `ret` are errors directly inside it. `ret` ends only the
+action block that directly contains it, never an enclosing block or lambda.
+
+The syntax isn't tied to IO. Which types it accepts is a later type-checking rule,
+as is checking that steps are actions. Parsing retains unreachable syntax.
 
 ## Conditionals
 
@@ -145,14 +171,14 @@ is a trailing `if`. Thus `{ a } if x then b` contains two expressions, while
 `{ a } if x else b` is one. Statements not ending with a block still require
 semicolons before a new `if`.
 
-A return is a statement, so an early return is `if done then { ret; }`.
-
 ## AST and public API
 
 The AST stores expressions and statements in separate arenas with ExprId and
 StmtId indices. Children must exist before parents, including across arenas.
 Lambda, Block, and If are expression nodes. If records its leading or trailing
-form, its keyword spans, and an optional else branch. Blocks retain ordered statements and an optional final ExprId.
+form, its keyword spans, and an optional else branch. Blocks retain an optional `@`
+span, ordered statements, and an optional final ExprId. `let name <- action;` is a
+Bind statement, separate from Let.
 Files retain ordered inline declarations referencing expressions. No FunctionId
 arena is needed. Alias statements/file declarations retain inline type syntax.
 
@@ -185,6 +211,9 @@ complete explicit lambda signature supplies it.
 
 Diagnose empty type argument lists. Unexpected text in a closed argument list is
 skipped, retaining the arguments around it.
+
+Retain misplaced `<-` bindings and returns with diagnostics. A marker without a block
+is reported, and the expression after it is retained.
 
 Recover missing lambda commas while retaining later parameters. Missing bars
 before recognizable bodies preserve those bodies. Ambiguous cases may recover

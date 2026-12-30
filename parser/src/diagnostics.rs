@@ -23,7 +23,9 @@ pub enum DiagnosticKind {
     MissingBar,
     MissingThen,
     MissingConstType,
-    ReturnOutsideFunction,
+    ExpectedBlock,
+    ReturnOutsideAction,
+    BindOutsideAction,
     MissingComma,
     MissingClosing(Delimiter),
     MismatchedClosing {

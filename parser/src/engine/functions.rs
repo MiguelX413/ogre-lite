@@ -60,9 +60,7 @@ impl<'src> Parser<'src> {
             .annotation(Punct::FatArrow, depth + 1)
             .ok()?
             .map(Box::new);
-        self.lambda_depth += 1;
         let body = self.expression(0, depth + 1)?;
-        self.lambda_depth -= 1;
         self.alloc(
             ExprKind::Lambda {
                 parameters,

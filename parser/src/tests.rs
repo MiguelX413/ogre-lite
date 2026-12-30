@@ -7,6 +7,9 @@ fn shape(parsed: &ParsedExpression<'_>, id: ExprId) -> String {
     match &parsed.ast().get(id).unwrap().kind {
         ExprKind::Error => "error".into(),
         ExprKind::Unit { .. } => "unit".into(),
+        ExprKind::Block {
+            marker: Some(_), ..
+        } => "action".into(),
         ExprKind::Block { .. } => "block".into(),
         ExprKind::Lambda { .. } => "lambda".into(),
         ExprKind::If {
@@ -536,7 +539,7 @@ fn synchronization_reports_nested_mismatched_closers() {
             Delimiter::ParRight,
         ),
         (
-            "f(a @ {b], c)",
+            "f(a = {b], c)",
             "call(f, [a, c])",
             6,
             8,
@@ -824,21 +827,33 @@ fn blocks_preserve_statements_tails_and_missing_semicolons() {
 }
 
 #[test]
-fn returns_require_lambda_context_and_retain_following_syntax() {
-    let parsed = parse_expression("{ ret 1; 2 }");
-    assert_eq!(kinds(&parsed), [DiagnosticKind::ReturnOutsideFunction]);
-    let parsed = parse_expression("|| { { ret 1 } 2 }");
-    assert_eq!(kinds(&parsed), [DiagnosticKind::MissingSemicolon]);
-    assert_eq!(
-        parsed
+fn returns_belong_directly_in_action_blocks() {
+    use DiagnosticKind::{MissingSemicolon, ReturnOutsideAction};
+    for (source, returns, diagnostics) in [
+        ("@{ ret 1; }", 1, vec![]),
+        ("|| @{ ret; }", 1, vec![]),
+        ("@{ if a then @{ ret 1; } else @{ ret 2; } }", 2, vec![]),
+        ("{ let f := @{ ret 1; }; f }", 1, vec![]),
+        ("@{ ret 1 }", 1, vec![MissingSemicolon]),
+        ("{ ret 1; 2 }", 1, vec![ReturnOutsideAction]),
+        ("|| { ret 1; }", 1, vec![ReturnOutsideAction]),
+        ("@{ { ret 1; } }", 1, vec![ReturnOutsideAction]),
+        (
+            "@{ let f := || { ret 1; }; ret 2; }",
+            2,
+            vec![ReturnOutsideAction],
+        ),
+        ("@{ @{ a } ret 1; }", 1, vec![]),
+    ] {
+        let parsed = parse_expression(source);
+        assert_eq!(kinds(&parsed), diagnostics, "{source}");
+        let count = parsed
             .ast()
             .statements()
             .filter(|(_, s)| matches!(s.kind, ast::StmtKind::Return { .. }))
-            .count(),
-        1
-    );
-    let parsed = parse_expression("|| { let f := || { ret; }; ret f(); 2 }");
-    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics());
+            .count();
+        assert_eq!(count, returns, "{source}");
+    }
 }
 
 #[test]
@@ -956,6 +971,8 @@ fn deeply_nested_blocks_and_lambdas_stop_at_the_default_limit() {
         "|| ".repeat(1000),
         "{ let x := ".repeat(1000),
         "{ ret ".repeat(1000),
+        "@{ ret ".repeat(1000),
+        "@{ let x <- ".repeat(1000),
         "f(".repeat(1000),
         "if ".repeat(1000),
         "if a then ".repeat(1000),
@@ -982,7 +999,7 @@ fn missing_member_names_preserve_statement_and_declaration_starters() {
     );
     let parsed = parse_expression("{ let x := a. let y := 2; y }");
     assert_eq!(parsed.ast().statements().len(), 2);
-    let parsed = parse_expression("|| { a. ret 2; }");
+    let parsed = parse_expression("@{ a. ret 2; }");
     assert!(
         parsed
             .ast()
@@ -1119,7 +1136,7 @@ fn conditionals_ending_in_blocks_may_omit_semicolons() {
     let (shapes, diagnostics) = block_shapes("{ if a then b c }");
     assert_eq!(shapes, ["if(a, b)", "c"]);
     assert_eq!(diagnostics, [DiagnosticKind::MissingSemicolon]);
-    let parsed = parse_expression("|| { if a then { ret; } b }");
+    let parsed = parse_expression("@{ if a then @{ ret; } b }");
     assert_eq!(parsed.diagnostics(), []);
 }
 
@@ -1136,11 +1153,7 @@ fn malformed_conditionals_keep_their_remaining_parts() {
         ("if a + then b", "if(Plus(a, error), b)", ExpectedExpression),
         ("if a. then b", "if(member(a, missing), b)", ExpectedMember),
         ("if a = 3 then b else c", "if(a, b, c)", UnexpectedToken),
-        (
-            "if @ a then b",
-            "if(error, b)",
-            DiagnosticKind::UnsupportedOperator(Punct::At),
-        ),
+        ("if @ a then b", "if(a, b)", DiagnosticKind::ExpectedBlock),
     ] {
         recovers(source, expected, &[diagnostic]);
     }
@@ -1296,7 +1309,7 @@ fn malformed_trailing_conditionals_keep_their_remaining_parts() {
         (
             "@ if a else b",
             "trailing(a, error, b)",
-            DiagnosticKind::UnsupportedOperator(Punct::At),
+            DiagnosticKind::ExpectedBlock,
         ),
         (
             "f(a if b then c)",
@@ -1311,7 +1324,8 @@ fn malformed_trailing_conditionals_keep_their_remaining_parts() {
 #[test]
 fn conditional_token_soup_terminates_with_consistent_results() {
     let pieces = [
-        "if", "then", "else", "a", "{", "}", "(", ")", ";", ",", "|", "+", ".",
+        "if", "then", "else", "a", "{", "}", "(", ")", ";", ",", "|", "+", ".", "@", "let a", "<-",
+        "ret",
     ];
     let mut state = 1_usize;
     for _ in 0..20_000_u32 {
@@ -1482,4 +1496,130 @@ fn type_arguments_count_toward_limits() {
     let parsed = parse_file_with_options(&source, options(30_000, 100_000, 10));
     assert!(!parsed.has_errors());
     assert_eq!(parsed.clone(), parsed);
+}
+
+#[test]
+fn action_blocks_keep_their_marker_and_continue_like_blocks() {
+    for (source, expected) in [
+        ("@{}", "action"),
+        ("@ /* note */ {}", "action"),
+        ("@{} if a else @{}", "trailing(a, action, action)"),
+        ("if a then @{} else {}", "if(a, action, block)"),
+        ("f(@{}, a)", "call(f, [action, a])"),
+        ("@{}.run", "member(action, run)"),
+    ] {
+        clean(source, expected);
+    }
+    for (source, expected) in [
+        (
+            "@{ @{} if a then @{} @{} b }",
+            vec!["action", "if(a, action)", "action", "b"],
+        ),
+        (
+            "@{ @{} if a else @{} {} b }",
+            vec!["trailing(a, action, action)", "block", "b"],
+        ),
+        ("@{ a; b }", vec!["a", "b"]),
+    ] {
+        assert_eq!(
+            block_shapes(source),
+            (expected.iter().map(ToString::to_string).collect(), vec![]),
+            "{source}"
+        );
+    }
+    let source = " @{ a } ";
+    let parsed = parse_expression(source);
+    let root = parsed.ast().get(parsed.root()).unwrap();
+    let ExprKind::Block {
+        marker: Some(marker),
+        ..
+    } = root.kind
+    else {
+        panic!()
+    };
+    let text = |span: syntax::Span| &source[span.byte_start..span.byte_end];
+    assert_eq!([marker, root.span].map(text), ["@", "@{ a }"]);
+}
+
+#[test]
+fn malformed_action_blocks_keep_their_remaining_parts() {
+    use DiagnosticKind::{ExpectedBlock, MissingClosing, MissingComma, MissingThen};
+    for (source, expected, diagnostic) in [
+        ("@print(a) + b", "Plus(call(print, [a]), b)", ExpectedBlock),
+        ("@if a then b", "if(a, b)", ExpectedBlock),
+        ("@", "error", ExpectedBlock),
+        ("@ * b", "Star(error, b)", ExpectedBlock),
+        ("f(@, a)", "call(f, [error, a])", ExpectedBlock),
+        ("if a @{} else b", "if(a, action, b)", MissingThen),
+        ("f(a @{})", "call(f, [a, action])", MissingComma),
+        ("@{ a", "action", MissingClosing(Delimiter::CurlyRight)),
+    ] {
+        recovers(source, expected, &[diagnostic]);
+    }
+    let (shapes, diagnostics) = block_shapes("@{ if a @{} if b then c }");
+    assert_eq!(shapes, ["if(a, action)", "if(b, c)"]);
+    assert_eq!(diagnostics, [MissingThen]);
+}
+
+/// Describes the first `let` statement as its form, assignment text, and value.
+fn first_binding(source: &str) -> (String, Vec<DiagnosticKind>) {
+    let parsed = parse_expression(source);
+    let description = parsed
+        .ast()
+        .statements()
+        .find_map(|(_, statement)| {
+            let (form, binding) = match &statement.kind {
+                ast::StmtKind::Let(binding) => ("let", binding),
+                ast::StmtKind::Bind(binding) => ("bind", binding),
+                _ => return None,
+            };
+            let assignment = binding
+                .assignment
+                .map_or("missing", |span| &source[span.byte_start..span.byte_end]);
+            let value = shape(&parsed, binding.initializer);
+            Some(format!("{form} {assignment} {value}"))
+        })
+        .unwrap();
+    (description, kinds(&parsed))
+}
+
+#[test]
+fn arrows_bind_results_directly_in_action_blocks() {
+    use DiagnosticKind::{BindOutsideAction, MissingAssignment, MissingColon};
+    for (source, expected, diagnostics) in [
+        ("@{ let a <- b; }", "bind <- b", vec![]),
+        ("@{ let a<-b; }", "bind <- b", vec![]),
+        ("@{ let _ <- f(x); }", "bind <- call(f, [x])", vec![]),
+        ("@{ let a: IO(U3) <- b; }", "bind <- b", vec![]),
+        ("@{ let a <- @{ b }; }", "bind <- action", vec![]),
+        (
+            "@{ let a := b <-c; }",
+            "let := chain(b, Lt Minus(c))",
+            vec![],
+        ),
+        ("@{ let a U3 <- b; }", "bind <- b", vec![MissingColon]),
+        ("{ let a <- b; }", "bind <- b", vec![BindOutsideAction]),
+        ("@{ { let a <- b; } }", "bind <- b", vec![BindOutsideAction]),
+        (
+            "@{ || { let a <- b; } }",
+            "bind <- b",
+            vec![BindOutsideAction],
+        ),
+    ] {
+        assert_eq!(
+            first_binding(source),
+            (expected.into(), diagnostics),
+            "{source}"
+        );
+    }
+    let (_, diagnostics) = first_binding("@{ let a < - b; }");
+    assert_eq!(diagnostics[0], MissingAssignment);
+    clean("a <-b", "chain(a, Lt Minus(b))");
+    for source in ["const a: U3 <- b;", "type A <- U3;"] {
+        assert_eq!(
+            kinds_file(&parse_file(source)),
+            [MissingAssignment],
+            "{source}"
+        );
+    }
 }

@@ -1,8 +1,18 @@
 use super::{
     Annotation, Binding, Declaration, Delimiter, DiagnosticKind, ExprId, ExprKind, Frame, Keyword,
-    ParsedFile, Parser, Punct, Span, StmtId, StmtKind, TokenType, TypeAlias, boundary, closing,
-    cover, functions, opening, point,
+    PREFIX, ParsedFile, Parser, Punct, Span, StmtId, StmtKind, TokenType, TypeAlias, boundary,
+    closing, cover, functions, opening, opens_block, point,
 };
+
+/// What directly contains a binding or return.
+#[derive(Copy, Clone, Eq, PartialEq)]
+enum Scope {
+    File,
+    /// `{ ... }`
+    Plain,
+    /// `@{ ... }`
+    Action,
+}
 
 enum BlockItem {
     Statement(StmtId),
@@ -24,11 +34,29 @@ impl<'src> Parser<'src> {
         }
         let location = self.current_span();
         self.diagnose(DiagnosticKind::MissingAssignment, point(location));
-        self.eat_punct(Punct::Eq);
+        if self.eat_punct(Punct::Eq).is_none() {
+            self.eat_bind_arrow();
+        }
         None
     }
-    pub(super) fn binding(&mut self, depth: usize, constant: bool) -> Option<Binding<'src>> {
+    /// `<-` isn't a token, so that `a <-b` stays a comparison elsewhere.
+    fn eat_bind_arrow(&mut self) -> Option<Span> {
+        let first = self.current();
+        let second = *self.tokens.get(self.cursor + 1)?;
+        if first.token_type != TokenType::Punct(Punct::Lt)
+            || second.token_type != TokenType::Punct(Punct::Minus)
+            || second.span.byte_start != first.span.byte_end
+        {
+            return None;
+        }
+        self.take();
+        self.take();
+        Some(cover(first.span, second.span))
+    }
+    /// Parses a binding and reports whether it uses `<-`.
+    fn binding(&mut self, depth: usize, scope: Scope) -> Option<(Binding<'src>, bool)> {
         let keyword = self.take().span;
+        let constant = scope == Scope::File;
         let name = self.binding_name(false, !constant);
         let mut annotation = self.annotation(Punct::Colon, depth + 1).ok()?;
         if annotation.is_none()
@@ -41,7 +69,17 @@ impl<'src> Parser<'src> {
                 ty: self.parse_type(depth + 1)?,
             });
         }
-        let assignment = self.assignment();
+        let arrow = if constant {
+            None
+        } else {
+            self.eat_bind_arrow()
+        };
+        if let Some(arrow) = arrow
+            && scope != Scope::Action
+        {
+            self.diagnose(DiagnosticKind::BindOutsideAction, arrow);
+        }
+        let assignment = arrow.or_else(|| self.assignment());
         let initializer = self.expression(0, depth + 1)?;
         if constant && annotation.is_none() && !self.complete_lambda(initializer) {
             self.diagnose(
@@ -51,7 +89,7 @@ impl<'src> Parser<'src> {
         }
         let semicolon = self.semicolon();
         let span = cover(keyword, semicolon.unwrap_or(self.span(initializer)));
-        Some(Binding {
+        let binding = Binding {
             keyword,
             name,
             annotation,
@@ -59,7 +97,8 @@ impl<'src> Parser<'src> {
             initializer,
             semicolon,
             span,
-        })
+        };
+        Some((binding, arrow.is_some()))
     }
     fn complete_lambda(&self, mut id: ExprId) -> bool {
         loop {
@@ -88,10 +127,10 @@ impl<'src> Parser<'src> {
             span,
         })
     }
-    fn return_statement(&mut self, depth: usize) -> Option<StmtId> {
+    fn return_statement(&mut self, depth: usize, scope: Scope) -> Option<StmtId> {
         let keyword = self.take().span;
-        if self.lambda_depth == 0 {
-            self.diagnose(DiagnosticKind::ReturnOutsideFunction, keyword);
+        if scope != Scope::Action {
+            self.diagnose(DiagnosticKind::ReturnOutsideAction, keyword);
         }
         let value = if boundary(self.current().token_type) {
             None
@@ -111,7 +150,30 @@ impl<'src> Parser<'src> {
             cover(keyword, end),
         )
     }
-    pub(super) fn block(&mut self, depth: usize) -> Option<ExprId> {
+    pub(super) fn at_action_block(&mut self) -> bool {
+        self.current().token_type == TokenType::Punct(Punct::At)
+            && opens_block(&self.tokens[self.cursor + 1..])
+    }
+    pub(super) fn action_block(&mut self, depth: usize) -> Option<ExprId> {
+        let is_block = self.at_action_block();
+        let marker = self.take();
+        if is_block {
+            return self.block(Some(marker.span), depth);
+        }
+        self.diagnose(DiagnosticKind::ExpectedBlock, marker.span);
+        // Keep what follows, such as the call in `@print(text)`.
+        if self.at_expression() && !self.at_trailing_if() {
+            return self.expression(PREFIX, depth + 1);
+        }
+        let span = self.recover_operand(marker);
+        self.alloc(ExprKind::Error, span)
+    }
+    pub(super) fn block(&mut self, marker: Option<Span>, depth: usize) -> Option<ExprId> {
+        let scope = if marker.is_some() {
+            Scope::Action
+        } else {
+            Scope::Plain
+        };
         let open = self.take().span;
         self.frames.push(Frame {
             close: Delimiter::CurlyRight,
@@ -135,7 +197,7 @@ impl<'src> Parser<'src> {
                 break;
             }
             let before = self.cursor;
-            match self.block_item(depth, token)? {
+            match self.block_item(depth, scope, token)? {
                 BlockItem::Statement(statement) => statements.push(statement),
                 BlockItem::Tail(expression) => {
                     tail = Some(expression);
@@ -150,29 +212,39 @@ impl<'src> Parser<'src> {
         self.frames.pop();
         self.alloc(
             ExprKind::Block {
-                marker: None,
+                marker,
                 statements,
                 tail,
                 open,
                 close,
             },
-            cover(open, end),
+            cover(marker.unwrap_or(open), end),
         )
     }
-    fn block_item(&mut self, depth: usize, token: super::Token<'src>) -> Option<BlockItem> {
+    fn block_item(
+        &mut self,
+        depth: usize,
+        scope: Scope,
+        token: super::Token<'src>,
+    ) -> Option<BlockItem> {
         let statement = match token.token_type {
-            TokenType::Keyword(Keyword::Let) => self.let_statement(depth)?,
+            TokenType::Keyword(Keyword::Let) => self.let_statement(depth, scope)?,
             TokenType::Keyword(Keyword::Type) => self.alias_statement(depth)?,
-            TokenType::Keyword(Keyword::Ret) => self.return_statement(depth + 1)?,
+            TokenType::Keyword(Keyword::Ret) => self.return_statement(depth + 1, scope)?,
             TokenType::Punct(Punct::Semi) => self.empty_statement()?,
             _ => return self.block_expression(depth),
         };
         Some(BlockItem::Statement(statement))
     }
-    fn let_statement(&mut self, depth: usize) -> Option<StmtId> {
-        let binding = self.binding(depth + 1, false)?;
+    fn let_statement(&mut self, depth: usize, scope: Scope) -> Option<StmtId> {
+        let (binding, runs_action) = self.binding(depth + 1, scope)?;
         let span = binding.span;
-        self.alloc_statement(StmtKind::Let(binding), span)
+        let kind = if runs_action {
+            StmtKind::Bind(binding)
+        } else {
+            StmtKind::Let(binding)
+        };
+        self.alloc_statement(kind, span)
     }
     fn alias_statement(&mut self, depth: usize) -> Option<StmtId> {
         let alias = self.alias(depth + 1)?;
@@ -219,7 +291,8 @@ impl<'src> Parser<'src> {
                     if self.reserve(token.span).is_none() {
                         break;
                     }
-                    self.binding(1, true).map(Declaration::Const)
+                    self.binding(1, Scope::File)
+                        .map(|(binding, _)| Declaration::Const(binding))
                 }
                 TokenType::Keyword(Keyword::Type) => {
                     if self.reserve(token.span).is_none() {
