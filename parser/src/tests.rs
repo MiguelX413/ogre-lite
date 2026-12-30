@@ -28,6 +28,14 @@ fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
         } => {
             format!("arrow({}, {})", child(*parameter), child(*result))
         }
+        ExprKind::ForAll { binder, body, .. } => {
+            format!("forall({}, {})", child(*binder), child(*body))
+        }
+        ExprKind::Where {
+            base, condition, ..
+        } => {
+            format!("where({}, {})", child(*base), child(*condition))
+        }
         ExprKind::Universe { level } => "$".repeat(*level),
         ExprKind::If {
             form,
@@ -1123,6 +1131,7 @@ fn deeply_nested_blocks_and_closures_stop_at_the_default_limit() {
         "if a then b else ".repeat(1000),
         "a if ".repeat(1000),
         "a if b else ".repeat(1000),
+        "∀T. ".repeat(1000),
     ] {
         let parsed = parse_expression_with_options(&source, options(256, 100_000, 1000));
         assert!(kinds(&parsed).contains(&DiagnosticKind::Limit(LimitKind::Depth)));
@@ -1464,7 +1473,7 @@ fn malformed_trailing_conditionals_keep_their_remaining_parts() {
 fn conditional_token_soup_terminates_with_consistent_results() {
     let pieces = [
         "if", "then", "else", "a", "{", "}", "(", ")", ";", ",", "|", "+", ".", "@", "=>", "_",
-        ": U3", "->", "$", "let a", "<-", "ret",
+        ": U3", "->", "$", "∀", "where", "let a", "<-", "ret",
     ];
     let mut state = 1_usize;
     for _ in 0..20_000_u32 {
@@ -1543,6 +1552,86 @@ fn types_are_ordinary_expressions() {
             ..
         })
     ));
+}
+
+#[test]
+fn quantifiers_and_named_arguments_scope_over_the_rest_of_a_type() {
+    for (source, expected) in [
+        ("∀T. T -> T", "forall(T, arrow(T, T))"),
+        ("forall T. T", "forall(T, T)"),
+        ("∀A. ∀B. A -> B", "forall(A, forall(B, arrow(A, B)))"),
+        (
+            "∀(n: Nat). U(n) -> U(n)",
+            "forall(group(typed(n, Nat)), arrow(call(U, n), call(U, n)))",
+        ),
+        ("(∀T. T) -> A", "arrow(group(forall(T, T)), A)"),
+        ("A -> ∀T. T", "arrow(A, forall(T, T))"),
+        (
+            "(a: A) -> B(a) -> C",
+            "arrow(group(typed(a, A)), arrow(call(B, a), C))",
+        ),
+        ("A -> (b: B) -> C", "arrow(A, arrow(group(typed(b, B)), C))"),
+    ] {
+        clean(source, expected);
+    }
+}
+
+#[test]
+fn where_constrains_everything_up_to_an_arrow() {
+    for (source, expected) in [
+        ("A where p", "where(A, p)"),
+        ("A where p(1) -> B", "arrow(where(A, call(p, 1)), B)"),
+        ("A -> B where p", "arrow(A, where(B, p))"),
+        ("A where p where q", "where(where(A, p), q)"),
+        (
+            "A where n => n > 0 & n < 9",
+            "where(A, closure(n, And(chain(n, Gt 0), chain(n, Lt 9))))",
+        ),
+        (
+            "(a: A) -> (A where b => b <= a) -> A",
+            "arrow(group(typed(a, A)), arrow(group(where(A, closure(b, chain(b, Le a)))), A))",
+        ),
+        (
+            "∀(T: $ where Num). T",
+            "forall(group(typed(T, where($, Num))), T)",
+        ),
+        ("n => A where p", "closure(n, where(A, p))"),
+        ("A where p if c else B", "trailing(c, where(A, p), B)"),
+    ] {
+        clean(source, expected);
+    }
+}
+
+#[test]
+fn malformed_quantifiers_and_constraints_keep_their_parts() {
+    use DiagnosticKind::{ExpectedExpression, ExpectedName, MissingDot, UnexpectedToken};
+    for (source, expected, diagnostics) in [
+        ("∀T T", "forall(T, T)", vec![MissingDot]),
+        ("∀. T", "forall(error, T)", vec![ExpectedName]),
+        ("∀(T). T", "forall(group(T), T)", vec![ExpectedName]),
+        ("∀(A, B). A", "forall(tuple(A, B), A)", vec![ExpectedName]),
+        ("∀T.", "forall(T, error)", vec![ExpectedExpression]),
+        (
+            "∀(1: A). A",
+            "forall(group(typed(1, A)), A)",
+            vec![ExpectedName, UnexpectedToken],
+        ),
+        ("A where", "where(A, error)", vec![ExpectedExpression]),
+        ("where p", "error", vec![ExpectedExpression]),
+        // Only the argument of a function type can be named.
+        (
+            "A -> (b: B)",
+            "arrow(A, group(typed(b, B)))",
+            vec![UnexpectedToken],
+        ),
+        (
+            "(a: A, b: B) -> C",
+            "arrow(tuple(typed(a, A), typed(b, B)), C)",
+            vec![UnexpectedToken, UnexpectedToken],
+        ),
+    ] {
+        recovers(source, expected, &diagnostics);
+    }
 }
 
 #[test]

@@ -399,3 +399,48 @@ fn action_blocks_check_markers_and_bindings() {
     );
     assert!(builder.alloc(block(span(0, 1)), span(0, 16)).is_ok());
 }
+
+#[test]
+fn quantifiers_and_constraints_check_their_parts() {
+    let mut builder = AstBuilder::new("∀T. T where p");
+    // `∀` takes three bytes but one column.
+    let at = |start: usize, end: usize| {
+        Span::new(
+            LineColumn::new(0, start.saturating_sub(2)),
+            LineColumn::new(0, end - 2),
+            start,
+            end,
+        )
+    };
+    let keyword = at(0, 3);
+    let binder = builder.alloc(ExprKind::Error, at(3, 4)).unwrap();
+    let base = builder.alloc(ExprKind::Error, at(6, 7)).unwrap();
+    let condition = builder.alloc(ExprKind::Error, at(14, 15)).unwrap();
+    let constrained = |keyword| ExprKind::Where {
+        base,
+        keyword,
+        condition,
+    };
+    assert_eq!(
+        builder.alloc(constrained(at(8, 13)), at(6, 14)),
+        Err(BuildError::InvalidSpan)
+    );
+    let body = builder.alloc(constrained(at(8, 13)), at(6, 15)).unwrap();
+    let for_all = |dot, body| ExprKind::ForAll {
+        keyword,
+        binder,
+        dot,
+        body,
+    };
+    for (kind, error) in [
+        (for_all(None, ExprId(4)), BuildError::InvalidChild),
+        (for_all(Some(at(15, 16)), body), BuildError::InvalidSpan),
+    ] {
+        assert_eq!(builder.alloc(kind, at(0, 15)), Err(error));
+    }
+    assert!(
+        builder
+            .alloc(for_all(Some(at(4, 5)), body), at(0, 15))
+            .is_ok()
+    );
+}

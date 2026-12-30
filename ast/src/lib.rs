@@ -142,6 +142,19 @@ pub enum ExprKind<'src> {
         arrow: Span,
         result: ExprId,
     },
+    /// `∀binder. body`, where the binder is a Name or a Group around a Typed name.
+    ForAll {
+        keyword: Span,
+        binder: ExprId,
+        dot: Option<Span>,
+        body: ExprId,
+    },
+    /// `base where condition`: the values of `base` that meet the condition.
+    Where {
+        base: ExprId,
+        keyword: Span,
+        condition: ExprId,
+    },
     /// `$`, `$$`, and so on. The level counts the `$` characters.
     Universe {
         level: usize,

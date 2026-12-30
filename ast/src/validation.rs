@@ -152,6 +152,30 @@ impl<'src> AstBuilder<'src> {
                 self.check_span(span, *arrow)?;
                 self.check_expression(span, *body)?;
             }
+            ExprKind::If {
+                form,
+                keyword,
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                self.check_span(span, *keyword)?;
+                if let IfForm::Leading { then } = form {
+                    self.check_optional(span, *then)?;
+                }
+                self.check_expression(span, *condition)?;
+                self.check_expression(span, *then_branch)?;
+                if let Some(branch) = else_branch {
+                    self.check_span(span, branch.keyword)?;
+                    self.check_expression(span, branch.expression)?;
+                }
+            }
+            _ => self.validate_type(kind, span)?,
+        }
+        Ok(())
+    }
+    fn validate_type(&self, kind: &ExprKind<'src>, span: Span) -> Result<(), BuildError> {
+        match kind {
             ExprKind::Typed {
                 expression,
                 colon,
@@ -170,23 +194,25 @@ impl<'src> AstBuilder<'src> {
                 self.check_span(span, *arrow)?;
                 self.check_expression(span, *result)?;
             }
-            ExprKind::If {
-                form,
+            ExprKind::ForAll {
                 keyword,
-                condition,
-                then_branch,
-                else_branch,
+                binder,
+                dot,
+                body,
             } => {
                 self.check_span(span, *keyword)?;
-                if let IfForm::Leading { then } = form {
-                    self.check_optional(span, *then)?;
-                }
+                self.check_expression(span, *binder)?;
+                self.check_optional(span, *dot)?;
+                self.check_expression(span, *body)?;
+            }
+            ExprKind::Where {
+                base,
+                keyword,
+                condition,
+            } => {
+                self.check_expression(span, *base)?;
+                self.check_span(span, *keyword)?;
                 self.check_expression(span, *condition)?;
-                self.check_expression(span, *then_branch)?;
-                if let Some(branch) = else_branch {
-                    self.check_span(span, branch.keyword)?;
-                    self.check_expression(span, branch.expression)?;
-                }
             }
             _ => {}
         }

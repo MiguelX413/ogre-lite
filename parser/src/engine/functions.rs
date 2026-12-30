@@ -1,6 +1,6 @@
 use super::{
-    DiagnosticKind, ExprId, ExprKind, NameKind, POSTFIX, Parser, Punct, Span, TokenType, cover,
-    name, point,
+    Delimiter, DiagnosticKind, ExprId, ExprKind, NameKind, POSTFIX, Parser, Punct, Span, TokenType,
+    cover, name, point,
 };
 
 /// What a binding or declaration introduces.
@@ -37,8 +37,7 @@ impl Parser<'_> {
         if name(token).is_none()
             && !matches!(
                 token.token_type,
-                TokenType::Punct(Punct::Underscore)
-                    | TokenType::Delimiter(super::Delimiter::ParLeft)
+                TokenType::Punct(Punct::Underscore) | TokenType::Delimiter(Delimiter::ParLeft)
             )
         {
             self.diagnose(expected, point(token.span));
@@ -85,11 +84,59 @@ impl Parser<'_> {
             }
         }
     }
-    /// Records syntax that is valid only if a pattern around it is found later.
-    pub(super) fn only_in_pattern(&mut self, kind: DiagnosticKind, span: Span) {
+    /// Parses `∀T. body` or `∀(n: Type). body`.
+    pub(super) fn for_all(&mut self, depth: usize) -> Option<ExprId> {
+        let keyword = self.take().span;
+        let token = self.current();
+        let binder = if name(token).is_some()
+            || token.token_type == TokenType::Delimiter(Delimiter::ParLeft)
+        {
+            // Postfix syntax would take the dot as member access.
+            self.primary(depth + 1)?
+        } else {
+            self.alloc(ExprKind::Error, point(token.span))?
+        };
+        if !matches!(self.kind(binder), ExprKind::Name(_)) && !self.accept_named(binder) {
+            self.diagnose(DiagnosticKind::ExpectedName, self.span(binder));
+        }
+        let dot = self.eat_punct(Punct::Dot);
+        if dot.is_none() {
+            let location = point(self.current_span());
+            self.diagnose(DiagnosticKind::MissingDot, location);
+        }
+        let body = self.expression(0, depth + 1)?;
+        self.alloc(
+            ExprKind::ForAll {
+                keyword,
+                binder,
+                dot,
+                body,
+            },
+            cover(keyword, self.span(body)),
+        )
+    }
+    /// Accepts the `: Type` in `(name: Type)`, and reports whether `id` has that form.
+    pub(super) fn accept_named(&mut self, id: ExprId) -> bool {
+        let ExprKind::Group { expression, .. } = self.kind(id) else {
+            return false;
+        };
+        let ExprKind::Typed {
+            expression, colon, ..
+        } = *self.kind(*expression)
+        else {
+            return false;
+        };
+        let named = matches!(self.kind(expression), ExprKind::Name(_));
+        if named {
+            self.misplaced.remove(&colon.byte_start);
+        }
+        named
+    }
+    /// Records syntax that is an error unless something around it accepts it later.
+    pub(super) fn only_if_accepted(&mut self, kind: DiagnosticKind, span: Span) {
         self.misplaced.insert(span.byte_start, (kind, span));
     }
-    /// Reports the recorded syntax that no pattern has accepted.
+    /// Reports the recorded syntax that nothing has accepted.
     pub(super) fn report_misplaced(&mut self) {
         for (kind, span) in std::mem::take(&mut self.misplaced).into_values() {
             self.diagnose(kind, span);

@@ -19,17 +19,21 @@ use syntax::{Comment, Delimiter, Keyword, Literal, Punct, Span, Token, TokenType
 
 const POSTFIX: u8 = 31;
 const PREFIX: u8 = 29;
+const WHERE: u8 = 5;
 const ARROW: u8 = 3;
 const TRAILING_IF: u8 = 1;
 
 enum Infix {
     Arrow,
+    Where,
     Binary(BinaryOp, u8, bool),
     Compare(ComparisonOp, u8),
 }
 fn infix(kind: TokenType) -> Option<Infix> {
-    let TokenType::Punct(p) = kind else {
-        return None;
+    let p = match kind {
+        TokenType::Punct(p) => p,
+        TokenType::Keyword(Keyword::Where) => return Some(Infix::Where),
+        _ => return None,
     };
     Some(match p {
         Punct::RArrow => Infix::Arrow,
@@ -111,7 +115,12 @@ fn starts_expression(kind: TokenType) -> bool {
             | TokenType::Keyword(Keyword::If)
             | TokenType::Delimiter(Delimiter::ParLeft | Delimiter::CurlyLeft)
             | TokenType::Punct(
-                Punct::Plus | Punct::Minus | Punct::Not | Punct::Tilde | Punct::Underscore
+                Punct::Plus
+                    | Punct::Minus
+                    | Punct::Not
+                    | Punct::Tilde
+                    | Punct::Underscore
+                    | Punct::ForAll
             )
     )
 }
@@ -235,7 +244,8 @@ struct Parser<'src> {
     conditionals: Conditionals,
     /// The delimiter depth of a binding's type, where `<-` ends the type.
     bind_arrow_ends: Option<usize>,
-    /// Diagnostics for `_` and `: Type`, by position, unless a pattern accepts them.
+    /// Diagnostics for `_` and `: Type`, by position, unless their surroundings
+    /// accept them.
     misplaced: BTreeMap<usize, (DiagnosticKind, Span)>,
 }
 
@@ -481,7 +491,7 @@ impl<'src> Parser<'src> {
             TokenType::Delimiter(Delimiter::ParLeft) => self.parenthesized(depth),
             TokenType::Punct(Punct::Underscore) => {
                 self.take();
-                self.only_in_pattern(DiagnosticKind::ExpectedExpression, token.span);
+                self.only_if_accepted(DiagnosticKind::ExpectedExpression, token.span);
                 self.alloc(ExprKind::Discard, token.span)
             }
             TokenType::Punct(p @ (Punct::Plus | Punct::Minus | Punct::Not | Punct::Tilde)) => {
@@ -587,7 +597,7 @@ impl<'src> Parser<'src> {
         let Some(colon) = self.eat_punct(Punct::Colon) else {
             return Some(expression);
         };
-        self.only_in_pattern(DiagnosticKind::UnexpectedToken, colon);
+        self.only_if_accepted(DiagnosticKind::UnexpectedToken, colon);
         let ty = self.type_expression(depth + 1)?;
         self.alloc(
             ExprKind::Typed {
@@ -691,6 +701,7 @@ impl<'src> Parser<'src> {
         let mut left = match self.current().token_type {
             TokenType::Delimiter(Delimiter::CurlyLeft) => self.block(None, depth)?,
             TokenType::Punct(Punct::At) => self.action_block(depth)?,
+            TokenType::Punct(Punct::ForAll) => self.for_all(depth)?,
             TokenType::Keyword(Keyword::If) => self.conditional(depth)?,
             _ => self.primary(depth)?,
         };
@@ -725,6 +736,7 @@ impl<'src> Parser<'src> {
             match infix(token.token_type) {
                 Some(Infix::Arrow) if ARROW >= min_bp => {
                     self.take();
+                    self.accept_named(left);
                     let result = self.expression(ARROW, depth + 1)?;
                     left = self.alloc(
                         ExprKind::Arrow {
@@ -733,6 +745,18 @@ impl<'src> Parser<'src> {
                             result,
                         },
                         cover(self.span(left), self.span(result)),
+                    )?;
+                }
+                Some(Infix::Where) if WHERE >= min_bp => {
+                    self.take();
+                    let condition = self.expression(WHERE + 1, depth + 1)?;
+                    left = self.alloc(
+                        ExprKind::Where {
+                            base: left,
+                            keyword: token.span,
+                            condition,
+                        },
+                        cover(self.span(left), self.span(condition)),
                     )?;
                 }
                 Some(Infix::Binary(op, bp, right)) if bp >= min_bp => {

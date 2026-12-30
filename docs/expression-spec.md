@@ -80,7 +80,7 @@ Group, Tuple, Unit, Block, and Index nodes store opening spans and optional
 closing spans; `None` records a missing closer rather than an invented source
 delimiter. A Block also has a marker span when written `@{ … }`.
 
-Node forms are `Error`, `Name`, `Literal`, `Unit`, `Group`, `Tuple`, `Closure`, `Discard`, `Typed`, `Arrow`, `Universe`, `Block`,
+Node forms are `Error`, `Name`, `Literal`, `Unit`, `Group`, `Tuple`, `Closure`, `Discard`, `Typed`, `Arrow`, `ForAll`, `Where`, `Universe`, `Block`,
 `Unary`, `Binary`, `CompareChain`, `Call`, `Member`, and `Index`. Tuples also
 retain comma spans. A Call refers to its callee and to the Unit, Group, or Tuple
 node it passes. Statement nodes occupy a separate typed arena; types are
@@ -134,6 +134,7 @@ Precedence is listed from tightest to loosest:
 | `&` | Left |
 | `^` | Left |
 | `|` | Left |
+| `where` | Left |
 | `->` | Right |
 | Trailing `if … else` | Right |
 
@@ -146,6 +147,9 @@ An operand followed by `=>` begins a closure, whose body includes the full follo
 expression. The operand must be a pattern. See
 [Closures](lite-syntax-design.md#closures-calls-and-currying).
 
+`∀T. body` may also begin wherever an operand can, and its body includes the full
+following expression.
+
 An `if … then` conditional may appear wherever an operand can. Like a closure's
 body, its last branch includes the full following expression. See
 [Conditionals](lite-syntax-design.md#conditionals) for both forms.
@@ -157,7 +161,7 @@ compares `a` with `b`, then `b` with `c`. Equality chains follow the same rule.
 Relational and equality precedence tiers remain separate: `a < b == c` compares
 the result of `(a < b)` with `c`, rather than forming a mixed chain.
 
-Assignment expressions, quantifiers, `++`/`--`, and the special `%`/`|`
+Assignment expressions, `∃`, `++`/`--`, and the special `%`/`|`
 arithmetic variants are unsupported. `:=` and `=>` have defined roles in
 bindings and closures; they are not binary expression operators.
 `<-` is not a token. A `let` binding recognizes an adjacent `<` and `-` in place of `:=`,
@@ -190,6 +194,7 @@ Recovery preserves useful structure:
 | `f(a @ [b(c], d)` | A tuple of `a` and `d`; recovery diagnoses the skipped mismatch |
 | `items[i j]` | The first expression is retained; extra text is diagnosed |
 | `@f(x)` | The call `f(x)`; the marker is diagnosed because no block follows |
+| `∀T T` | A quantifier with a missing-dot diagnostic |
 | `f(x) => a` | A closure whose parameter isn't a pattern |
 | `value.` | Member with its base and dot, but no name |
 | `a b` | Root `a`, with one trailing-input diagnostic covering `b` |

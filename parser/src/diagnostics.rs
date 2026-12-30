@@ -20,6 +20,8 @@ pub enum DiagnosticKind {
     MissingAssignment,
     MissingSemicolon,
     MissingColon,
+    /// `∀T T -> T`, where a dot should follow the name.
+    MissingDot,
     MissingThen,
     ExpectedBlock,
     ReturnOutsideAction,

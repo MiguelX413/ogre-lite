@@ -6,8 +6,8 @@ implemented yet.
 These examples avoid undecided string and floating-point types.
 Integer operations illustrate syntax; overflow, conversions, and code generation
 remain later semantic design. This is a definition catalog, not an executable:
-entry points are not specified yet, and names such as `IO`, `Text`, `Pair`, `Nested`,
-`print`, and `read_number` stand for a future library.
+entry points are not specified yet, and names such as `IO`, `Text`, `Nat`, `Pair`,
+`Nested`, `print`, and `read_number` stand for a future library.
 
 ```ogre
 # `const` names values and types alike. Bool is an ordinary library definition.
@@ -79,6 +79,25 @@ const decrement: Endo(U24) := x => x - 1;
 # Names above types start with `$`.
 const $Wrapper := $ -> $;
 const ApplyTo: $Wrapper -> $ -> $ := F => T => F(T);
+
+# `∀` means "for any". The type isn't passed, because the function doesn't use it.
+const identity: ∀T. T -> T := x => x;
+const twice: forall T. (T -> T) -> T -> T := f => x => f(f(x));
+const double: ∀(n: Nat). U(n) -> U(n) := x => x + x;
+const call_generic: Unit -> U24 := () => twice(decrement)(double(5));
+
+# A constraint is part of a type, and a condition is an ordinary function.
+const is_nonzero: U24 -> Bool := n => n != 0;
+const NonZero := U24 where is_nonzero;
+const divide: U24 -> NonZero -> U24 := a => b => a / b;
+const halve: U24 where is_nonzero -> U24 := n => n / 2;
+
+# The caller can validate with the same condition.
+const divide_or_zero: U24 -> U24 -> U24 := a => b =>
+    if is_nonzero(b) then divide(a)(b) else 0;
+
+# Naming an argument lets the rest of the type refer to it.
+const monus: (a: U24) -> (U24 where b => b <= a) -> U24 := a => b => a - b;
 
 # `type` declares a type distinct from every other, where `const` only names one.
 type UserId := U24;
@@ -214,6 +233,9 @@ const two_parameters: U24 -> U24 -> U24 := |x, y| x + y;
 const not_a_pattern: U24 -> U24 := x + 1 => x;
 const no_value: U24 := _;
 
+# Only a named argument can state its type in a function type.
+const named_pair: (a: U24, b: U24) -> U24 := (a, b) => a + b;
+
 # `type` only declares types, whose names start uppercase.
 type word := U24;
 type $Kind := $;
@@ -246,5 +268,5 @@ const cycle_b: U24 := cycle_a;
 
 Member/index syntax remains available from the existing expression grammar, but
 records, indexable types, and their semantic protocols are not defined here.
-Mutable captures, generic inference, type functions, modules, and primitive
+Mutable captures, modules, and primitive
 conversions remain deferred.

@@ -81,7 +81,8 @@ immediately requires grouping. Function types use `->`.
 The pattern is a name, `_`, `()`, or a tuple of patterns, any of them in parentheses.
 In parentheses a pattern can also state its type: `(n: U24) => n + 1` or
 `(a: U24, _) => a`. Result types belong in the type of the name being defined. `_` and
-`: Type` are errors outside patterns, although an expression can be parsed around them.
+`: Type` are errors where nothing uses them, although the expression around them is
+retained.
 Whether a pattern can fail to match, and duplicate names in one, are later checks.
 
 Closures are first-class values with immutable by-value captures retained for as
@@ -113,6 +114,23 @@ expression in a type's position names a type is a later check.
   the arguments they accept are later checks.
 - `$` is the type of ordinary types, `$$` is the type of `$`, and so on. `$ -> $` is the
   type of a function from types to types. Names for these start with `$`: `$Wrapper`.
+
+- `∀T. body` is a type that holds for any type `T`: `∀T. T -> T` is the type of `x => x`.
+  The type is never passed as an argument. `∀(n: Nat). body` states what is being
+  chosen, so it can also be a value. The body extends as far as it can. `forall` is
+  another spelling of `∀`.
+- `(a: A) -> B` names the argument so that `B` can refer to it. Only a single name in
+  parentheses can be used this way.
+- `A where condition` is the type of the values of `A` that meet the condition, which is
+  an ordinary function returning Bool: `U24 where is_nonzero` or
+  `U24 where n => n != 0`. It binds more loosely than operators but tighter than `->`,
+  so `U24 where is_nonzero -> U24` takes a constrained argument. A closure used as the
+  condition extends as far as it can and usually needs parentheses.
+
+Constrained types are transparent: two with the same values are the same type, and a
+value is accepted wherever its type's condition implies the expected one. When that
+can't be established at compile time, the program is rejected; no runtime check is
+inserted. `$ where Num` will similarly select the types that implement a class.
 
 Types exist only at compile time.
 
@@ -196,8 +214,8 @@ Bind statement, separate from Let.
 Files retain ordered inline declarations referencing expressions. No FunctionId
 arena is needed.
 
-Types are expression nodes too. Function types are Arrow nodes, and `$` is a Universe
-node with its level. An omitted annotation differs from a missing type, which is an
+Types are expression nodes too. `->`, `∀`, and `where` have Arrow, ForAll, and
+Where nodes, and `$` is a Universe node with its level. An omitted annotation differs from a missing type, which is an
 Error expression. So is a missing name, while `_` is a Discard.
 Retain keyword, colon, :=, =>, ->, comma, semicolon, and delimiter spans,
 including explicit missing-punctuation data. Preserve borrowed raw leaves,
