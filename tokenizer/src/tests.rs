@@ -50,11 +50,11 @@ fn eof_is_emitted_once_at_the_physical_end() {
 
 #[test]
 fn whitespace_is_ascii_only_and_unknown_text_is_grouped() {
-    let source = " \t\u{b}\u{c}é\u{a0}☃$?foo不β+2";
+    let source = " \t\u{b}\u{c}é\u{a0}☃?foo不β+2";
     let result = tokens(source);
     assert_eq!(
         result.iter().map(|t| t.lexeme).collect::<Vec<_>>(),
-        ["é\u{a0}☃$?", "foo", "不", "β", "+", "2"]
+        ["é\u{a0}☃?", "foo", "不", "β", "+", "2"]
     );
     assert_eq!(result[0].token_type, TokenType::Unknown);
     assert_eq!(result[2].token_type, TokenType::Punct(Punct::Not));
@@ -107,6 +107,7 @@ fn keywords_are_exact_and_lowercase() {
         Keyword::Bytes,
         Keyword::Bits,
         Keyword::Const,
+        Keyword::Instance,
     ] {
         let source = keyword.to_string();
         let result = tokens(&source);
@@ -166,6 +167,9 @@ fn punctuation_preserves_longest_matches() {
         Punct::StarPercent,
         Punct::StarPipe,
         Punct::ShlPipe,
+        Punct::NotEq,
+        Punct::Product,
+        Punct::Coproduct,
     ] {
         let source = punct.to_string();
         let result = tokens(&source);
@@ -187,6 +191,7 @@ fn unicode_operator_aliases_remain_recognized() {
         ("≥", Punct::Ge),
         ("≤", Punct::Le),
         ("≔", Punct::Assign),
+        ("≠", Punct::NotEq),
         ("∨", Punct::Or),
         ("∧", Punct::And),
     ] {
@@ -196,6 +201,52 @@ fn unicode_operator_aliases_remain_recognized() {
         assert_eq!(result[0].span.byte_end, source.len());
         assert_eq!(result[0].span.end, LineColumn::new(0, 1));
     }
+}
+
+#[test]
+fn typed_spellings_match_their_symbols() {
+    for (source, punct) in [
+        ("forall", Punct::ForAll),
+        ("><", Punct::Product),
+        ("<+>", Punct::Coproduct),
+    ] {
+        let result = tokens(source);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].token_type, TokenType::Punct(punct));
+    }
+    let lexemes = |source| tokens(source).iter().map(|t| t.lexeme).collect::<Vec<_>>();
+    assert_eq!(lexemes("a<+b>c"), ["a", "<", "+", "b", ">", "c"]);
+    assert_eq!(lexemes("a><b"), ["a", "><", "b"]);
+    assert_eq!(lexemes("!x!=y"), ["!", "x", "!=", "y"]);
+    assert_eq!(lexemes("A×B⨿C"), ["A", "×", "B", "⨿", "C"]);
+}
+
+#[test]
+fn universes_and_their_names_are_distinct_tokens() {
+    let named = |lowercase, underscore| TokenType::UniverseIdent {
+        lowercase,
+        underscore,
+    };
+    for (source, kind) in [
+        ("$", TokenType::Universe),
+        ("$$$", TokenType::Universe),
+        ("$Wrapper", named(None, None)),
+        ("$$Wrapper2", named(None, None)),
+        ("$wrapper", named(Some(1), None)),
+        ("$$2", named(Some(2), None)),
+        ("$Bad_name", named(None, Some(4))),
+        ("$_", named(None, Some(1))),
+        ("$bad_name", named(Some(1), Some(4))),
+    ] {
+        let result = tokens(source);
+        assert_eq!(result.len(), 1, "{source}");
+        assert_eq!(result[0].token_type, kind, "{source}");
+    }
+    let result = tokens("a$->$ é$");
+    assert_eq!(
+        result.iter().map(|t| t.lexeme).collect::<Vec<_>>(),
+        ["a", "$", "->", "$", "é", "$"]
+    );
 }
 
 #[test]

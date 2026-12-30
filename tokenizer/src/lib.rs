@@ -169,6 +169,10 @@ fn is_token_start(c: char) -> bool {
                 | '≥'
                 | '≤'
                 | '≔'
+                | '≠'
+                | '×'
+                | '⨿'
+                | '$'
                 | '∨'
                 | '∧'
                 | '∃'
@@ -353,6 +357,9 @@ impl<'a> Iterator for SplitTokens<'a> {
             sp!('不') => st!('不', TokenType::Punct(Punct::Not)),
             sp!('≥') => st!('≥', TokenType::Punct(Punct::Ge)),
             sp!('≤') => st!('≤', TokenType::Punct(Punct::Le)),
+            sp!('≠') => st!('≠', TokenType::Punct(Punct::NotEq)),
+            sp!('×') => st!('×', TokenType::Punct(Punct::Product)),
+            sp!('⨿') => st!('⨿', TokenType::Punct(Punct::Coproduct)),
             sp!('≔') => st!('≔', TokenType::Punct(Punct::Assign)),
             sp!('∨') => st!('∨', TokenType::Punct(Punct::Or)),
             sp!('∧') => st!('∧', TokenType::Punct(Punct::And)),
@@ -365,6 +372,7 @@ impl<'a> Iterator for SplitTokens<'a> {
             sp!('@') => st!('@', TokenType::Punct(Punct::At)),
             sp!('>', '>') => st!('>', '>', TokenType::Punct(Punct::Shr)),
             sp!('>', '=') => st!('>', '=', TokenType::Punct(Punct::Ge)),
+            sp!('>', '<') => st!('>', '<', TokenType::Punct(Punct::Product)),
             sp!('>') => st!('>', TokenType::Punct(Punct::Gt)),
             sp!('=', '>') => st!('=', '>', TokenType::Punct(Punct::FatArrow)),
             sp!('=', '=') => st!('=', '=', TokenType::Punct(Punct::EqEq)),
@@ -372,6 +380,7 @@ impl<'a> Iterator for SplitTokens<'a> {
             sp!('<', '=') => st!('<', '=', TokenType::Punct(Punct::Le)),
             sp!('<', '<', '|') => st!('<', '<', '|', TokenType::Punct(Punct::ShlPipe)),
             sp!('<', '<') => st!('<', '<', TokenType::Punct(Punct::Shl)),
+            sp!('<', '+', '>') => st!('<', '+', '>', TokenType::Punct(Punct::Coproduct)),
             sp!('<') => st!('<', TokenType::Punct(Punct::Lt)),
             sp!(';') => st!(';', TokenType::Punct(Punct::Semi)),
             sp!(':', '=') => st!(':', '=', TokenType::Punct(Punct::Assign)),
@@ -395,6 +404,7 @@ impl<'a> Iterator for SplitTokens<'a> {
             sp!('*') => st!('*', TokenType::Punct(Punct::Star)),
             sp!('&') => st!('&', TokenType::Punct(Punct::And)),
             sp!('%') => st!('%', TokenType::Punct(Punct::Percent)),
+            sp!('!', '=') => st!('!', '=', TokenType::Punct(Punct::NotEq)),
             sp!('!') => st!('!', TokenType::Punct(Punct::Not)),
             // Delimiters
             sp!('{') => st!('{', TokenType::Delimiter(Delimiter::CurlyLeft)),
@@ -438,6 +448,28 @@ impl<'a> Iterator for SplitTokens<'a> {
                 };
                 (TokenType::Literal(literal), end)
             }
+            // Universes and the names in them
+            sp!('$') => {
+                let name = self
+                    .remainder
+                    .find(|c| c != '$')
+                    .unwrap_or(self.remainder.len());
+                let end = name
+                    + self.remainder[name..]
+                        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                        .unwrap_or(self.remainder.len() - name);
+                let kind = if end == name {
+                    TokenType::Universe
+                } else {
+                    TokenType::UniverseIdent {
+                        lowercase: self.remainder[name..]
+                            .starts_with(|c: char| !(c.is_ascii_uppercase() || c == '_'))
+                            .then_some(name),
+                        underscore: self.remainder[name..end].find('_').map(|i| name + i),
+                    }
+                };
+                (kind, end)
+            }
             // Proper identifiers
             (c, _) if c.is_ascii_uppercase() => {
                 let end = self
@@ -475,6 +507,8 @@ impl<'a> Iterator for SplitTokens<'a> {
                         "bytes" => TokenType::Keyword(Keyword::Bytes),
                         "bits" => TokenType::Keyword(Keyword::Bits),
                         "const" => TokenType::Keyword(Keyword::Const),
+                        "instance" => TokenType::Keyword(Keyword::Instance),
+                        "forall" => TokenType::Punct(Punct::ForAll),
                         // Underscore Punct
                         "_" => TokenType::Punct(Punct::Underscore),
                         _ => TokenType::Ident {

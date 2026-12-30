@@ -42,6 +42,7 @@ fn infix(kind: TokenType) -> Option<Infix> {
         Punct::Gt => Infix::Compare(ComparisonOp::Gt, 11),
         Punct::Ge => Infix::Compare(ComparisonOp::Ge, 11),
         Punct::EqEq => Infix::Compare(ComparisonOp::Eq, 9),
+        Punct::NotEq => Infix::Compare(ComparisonOp::Ne, 9),
         Punct::And => Infix::Binary(BinaryOp::And, 7, false),
         Punct::Caret => Infix::Binary(BinaryOp::Caret, 5, false),
         Punct::Or => Infix::Binary(BinaryOp::Or, 3, false),
@@ -139,6 +140,13 @@ fn lexical(token: Token<'_>) -> Option<Diagnostic> {
     match token.token_type {
         TokenType::Ident { uppercase } => add(DetailKind::UppercaseInName, uppercase, false),
         TokenType::ProperIdent { underscore } => {
+            add(DetailKind::UnderscoreInProperName, underscore, false);
+        }
+        TokenType::UniverseIdent {
+            lowercase,
+            underscore,
+        } => {
+            add(DetailKind::LowercaseUniverseName, lowercase, false);
             add(DetailKind::UnderscoreInProperName, underscore, false);
         }
         TokenType::Literal(Literal::Int { issues, .. } | Literal::Float { issues, .. }) => {

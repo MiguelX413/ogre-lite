@@ -106,8 +106,19 @@ impl<'a> Token<'a> {
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub enum TokenType {
     Keyword(Keyword),
-    Ident { uppercase: Option<usize> },
-    ProperIdent { underscore: Option<usize> },
+    Ident {
+        uppercase: Option<usize>,
+    },
+    ProperIdent {
+        underscore: Option<usize>,
+    },
+    /// `$`, or more of them for higher universes.
+    Universe,
+    /// A name in a universe above types, such as `$Wrapper`.
+    UniverseIdent {
+        lowercase: Option<usize>,
+        underscore: Option<usize>,
+    },
     Literal(Literal),
     Punct(Punct),
     Delimiter(Delimiter),
@@ -133,6 +144,7 @@ pub enum Keyword {
     Bytes,
     Bits,
     Const,
+    Instance,
 }
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
@@ -207,6 +219,7 @@ pub enum Punct {
     Shr,
     Eq,
     EqEq,
+    NotEq,
     Gt,
     Lt,
     Ge,
@@ -230,6 +243,8 @@ pub enum Punct {
     StarPercent,
     StarPipe,
     ShlPipe,
+    Product,
+    Coproduct,
 }
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]

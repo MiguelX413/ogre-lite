@@ -45,8 +45,20 @@ These exact lowercase spellings are keywords:
 
 ```text
 if then else match loop let const type class ret where
-claim cardinality bytes bits
+claim cardinality bytes bits instance
 ```
+
+`forall` is another spelling of the `∀` punctuation token, so it can't be a name.
+
+## Universes
+
+One or more `$` form a `Universe` token: `$` is the type of ordinary types, `$$`
+the type of `$`, and so on. The number of `$` is the lexeme's length.
+
+`$` followed directly by a letter, digit, or underscore forms a `UniverseIdent`,
+such as `$Wrapper`. The name after the last `$` should start with an uppercase
+letter and contain no underscores. `lowercase` records the first character if it
+is a lowercase letter or digit, and `underscore` records the first underscore.
 
 ## Numbers
 
@@ -169,11 +181,13 @@ The longest recognized punctuation spelling wins, with comment openings taking
 precedence over `/`. Existing punctuation spellings are:
 
 ```text
-:= ++ -- + - * / ** % ^ ! & | << >> = == > < >= <=
-@ _ . , ; : :: -> => ~ +% +| -% -| *% *| <<| ∀ ∃
+:= ++ -- + - * / ** % ^ ! & | << >> = == != > < >= <=
+@ _ . , ; : :: -> => ~ +% +| -% -| *% *| <<| ∀ ∃ × ⨿
 ```
 
-Unicode aliases are `≔` for `:=`, `≥` for `>=`, `≤` for `<=`, `∨` for `|`,
+`×` can also be written `><`, and `⨿` can be written `<+>`.
+
+Unicode aliases are `≔` for `:=`, `≠` for `!=`, `≥` for `>=`, `≤` for `<=`, `∨` for `|`,
 `∧` for `&`, and `¬` or `不` for `!`. `不` always separates tokens, so `a不b`
 is identifier `a`, Not, identifier `b`.
 

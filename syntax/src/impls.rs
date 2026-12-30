@@ -22,6 +22,7 @@ impl Display for Punct {
             Self::Shr => write!(f, ">>"),
             Self::Eq => write!(f, "="),
             Self::EqEq => write!(f, "=="),
+            Self::NotEq => write!(f, "!="),
             Self::Gt => write!(f, ">"),
             Self::Lt => write!(f, "<"),
             Self::Ge => write!(f, ">="),
@@ -45,6 +46,8 @@ impl Display for Punct {
             Self::StarPercent => write!(f, "*%"),
             Self::StarPipe => write!(f, "*|"),
             Self::ShlPipe => write!(f, "<<|"),
+            Self::Product => write!(f, "×"),
+            Self::Coproduct => write!(f, "⨿"),
         }
     }
 }
@@ -80,6 +83,7 @@ impl Display for Keyword {
             Self::Bytes => write!(f, "bytes"),
             Self::Bits => write!(f, "bits"),
             Self::Const => write!(f, "const"),
+            Self::Instance => write!(f, "instance"),
         }
     }
 }

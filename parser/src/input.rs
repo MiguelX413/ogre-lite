@@ -50,6 +50,10 @@ fn offsets(kind: TokenType) -> [Option<usize>; 4] {
     match kind {
         TokenType::Ident { uppercase } => [uppercase, None, None, None],
         TokenType::ProperIdent { underscore } => [underscore, None, None, None],
+        TokenType::UniverseIdent {
+            lowercase,
+            underscore,
+        } => [lowercase, underscore, None, None],
         TokenType::Literal(Literal::Int { issues, .. } | Literal::Float { issues, .. }) => [
             issues.empty_digits,
             issues.empty_exponent,

@@ -110,6 +110,7 @@ fn precedence_and_associativity() {
 fn comparison_chains_keep_their_tiers() {
     clean("a < b <= c > d >= e", "chain(a, Lt b, Le c, Gt d, Ge e)");
     clean("a == b == c", "chain(a, Eq b, Eq c)");
+    clean("a == b != c < d", "chain(a, Eq b, Ne chain(c, Lt d))");
     clean("a < b == c < d", "chain(chain(a, Lt b), Eq chain(c, Lt d))");
     clean("a < (b < c)", "chain(a, Lt group(chain(b, Lt c)))");
 }
@@ -326,6 +327,25 @@ fn unknown_text_reports_lexical_and_syntax_issues() {
             ExprKind::Error
         ));
     }
+}
+
+#[test]
+fn misspelled_universe_names_report_each_problem() {
+    let parsed = parse_expression("a + $bad_name");
+    let lexical = &parsed.diagnostics()[0];
+    assert_eq!(lexical.kind, DiagnosticKind::Lexical);
+    let details = lexical
+        .details
+        .iter()
+        .map(|detail| (detail.kind, detail.span.byte_start))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        details,
+        [
+            (DetailKind::LowercaseUniverseName, 5),
+            (DetailKind::UnderscoreInProperName, 8),
+        ]
+    );
 }
 
 #[test]

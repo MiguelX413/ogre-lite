@@ -128,7 +128,7 @@ Precedence is listed from tightest to loosest:
 | `+ -` | Left |
 | `<< >>` | Left |
 | `< <= > >=` | Relational chain |
-| `==` | Equality chain |
+| `==` `!=` | Equality chain |
 | `&` | Left |
 | `^` | Left |
 | `|` | Left |

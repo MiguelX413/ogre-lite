@@ -70,12 +70,13 @@ pub enum ComparisonOp {
     Gt,
     Ge,
     Eq,
+    Ne,
 }
 
 impl ComparisonOp {
     #[must_use]
     pub fn is_equality(self) -> bool {
-        self == Self::Eq
+        matches!(self, Self::Eq | Self::Ne)
     }
 }
 

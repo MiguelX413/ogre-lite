@@ -46,6 +46,8 @@ pub enum DetailKind {
     InvalidUnderscore,
     UppercaseInName,
     UnderscoreInProperName,
+    /// A name such as `$wrapper`, which needs an uppercase letter after `$`.
+    LowercaseUniverseName,
     UnterminatedLiteral,
     CharacterLineBreak,
     UnterminatedComment,
