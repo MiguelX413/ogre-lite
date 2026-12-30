@@ -249,6 +249,10 @@ const power: Unit -> I24 := () => -2 ** 2;
 const ordered: U24 -> U24 -> U24 -> Bool := a => b => c => a < b <= c;
 const equal: U24 -> U24 -> U24 -> Bool := a => b => c => a == b == c;
 
+# The right side of `&&` and `||` can rely on what the left side showed.
+const fits: U24 -> U24 -> Bool := n => size => n != 0 && size / n > 1;
+const outside: U24 -> Bool := n => n < 10 || n > 20;
+
 # Neither spelling is a keyword.
 const fn: U24 -> U24 := x => x;
 const fun: U24 -> U24 := x => x;

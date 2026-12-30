@@ -134,7 +134,9 @@ Precedence is listed from tightest to loosest:
 | `==` `!=` | Equality chain |
 | `&` | Left |
 | `^` | Left |
-| `|` | Left |
+| `\|` | Left |
+| `&&` | Left |
+| `\|\|` | Left |
 | `×` | Flat list |
 | `⨿` | Flat list |
 | `where` | Left |
@@ -161,6 +163,8 @@ All comparisons use CompareChain, even a single comparison. The node stores a
 first operand followed by ordered operator/next-operand links. Later lowering
 must evaluate each operand once and stop at the first false link: `a < b < c`
 compares `a` with `b`, then `b` with `c`. Equality chains follow the same rule.
+`&` and `|` combine bits. `a && b` means `if a then b else false`, and `a || b` means
+`if a then true else b`, so the right side can rely on what the left side showed.
 Relational and equality precedence tiers remain separate: `a < b == c` compares
 the result of `(a < b)` with `c`, rather than forming a mixed chain.
 

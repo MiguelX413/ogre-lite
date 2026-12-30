@@ -62,8 +62,14 @@ pub enum BinaryOp {
     Slash,
     Percent,
     Power,
+    /// `&`, which combines bits.
     And,
+    /// `|`, which combines bits.
     Or,
+    /// `&&`, short for `if a then b else false`.
+    AndAnd,
+    /// `||`, short for `if a then true else b`.
+    OrOr,
     Caret,
     Shl,
     Shr,

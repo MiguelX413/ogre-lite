@@ -10,7 +10,8 @@ comments, source positions, validity metadata, and recovery behavior. The
 [expression specification](docs/expression-spec.md) covers the AST, precedence,
 expression APIs, diagnostics, and recovery. The
 [Lite syntax specification](docs/lite-syntax-design.md) covers declarations,
-closures, types, classes, blocks, returns, and file parsing. The main program in the
+closures, types, classes, blocks, returns, and file parsing. The
+[semantics](docs/semantics.md) describe what each form means. The main program in the
 [example catalog](docs/lite-syntax-examples.md) is parsed by the tests. The demo
 prints tokens, declarations, and syntax arenas; it does not execute Ogre Lite
 programs.

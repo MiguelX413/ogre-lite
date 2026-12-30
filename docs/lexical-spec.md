@@ -181,14 +181,14 @@ The longest recognized punctuation spelling wins, with comment openings taking
 precedence over `/`. Existing punctuation spellings are:
 
 ```text
-:= ++ -- + - * / ** % ^ ! & | << >> = == != > < >= <=
+:= ++ -- + - * / ** % ^ ! & | && || << >> = == != > < >= <=
 @ _ . , ; : :: -> => ~ +% +| -% -| *% *| <<| ∀ ∃ × ⨿
 ```
 
 `×` can also be written `><`, and `⨿` can be written `<+>`.
 
-Unicode aliases are `≔` for `:=`, `≠` for `!=`, `≥` for `>=`, `≤` for `<=`, `∨` for `|`,
-`∧` for `&`, and `¬` or `不` for `!`. `不` always separates tokens, so `a不b`
+Unicode aliases are `≔` for `:=`, `≠` for `!=`, `≥` for `>=`, `≤` for `<=`, `∨` for `||`,
+`∧` for `&&`, and `¬` or `不` for `!`. `不` always separates tokens, so `a不b`
 is identifier `a`, Not, identifier `b`.
 
 Braces, brackets, and parentheses are separate delimiter tokens. `**` is the

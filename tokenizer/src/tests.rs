@@ -140,6 +140,8 @@ fn punctuation_preserves_longest_matches() {
         Punct::Not,
         Punct::And,
         Punct::Or,
+        Punct::AndAnd,
+        Punct::OrOr,
         Punct::Shl,
         Punct::Shr,
         Punct::Eq,
@@ -192,8 +194,8 @@ fn unicode_operator_aliases_remain_recognized() {
         ("≤", Punct::Le),
         ("≔", Punct::Assign),
         ("≠", Punct::NotEq),
-        ("∨", Punct::Or),
-        ("∧", Punct::And),
+        ("∨", Punct::OrOr),
+        ("∧", Punct::AndAnd),
     ] {
         let result = tokens(source);
         assert_eq!(result.len(), 1);

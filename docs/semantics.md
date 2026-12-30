@@ -1,0 +1,109 @@
+# Ogre Lite semantics
+
+What each form means, what type it has, and when two are equal. This covers pure code;
+`match` and actions are not designed yet. The compiler only parses for now, and some
+forms here don't parse yet (see the end).
+
+## Names
+
+- `const` and `let` name a value, a type or a function. The name and what it stands for
+  are interchangeable.
+- `type` makes a new type, different from every other.
+- `(x: A)` names a value of type `A`. Whatever follows can use the name.
+- Values are `snake_case`, types are `TitleCase`, and kinds start with `$`. A function
+  is spelled like what it finally returns.
+
+## Functions
+
+- `A -> B` is the type of a function from `A` to `B`, and `x => body` makes one. A
+  function takes one argument.
+- `f(a)` calls `f`. If `f` has type `(a: A) -> B`, then `B` can mention `a`.
+- `∀T. B` and `∀(n: A). B` also take an argument, but the compiler works it out instead
+  of the caller passing it.
+- An operator in parentheses is a function: `(+)(2)(3)` is `2 + 3`.
+- `a && b` is short for `if a then b else false`, and `a || b` for
+  `if a then true else b`. The right side can rely on what the left side showed.
+  `&` and `|` combine bits.
+- `a < b < c` is short for `a < b && b < c`, with `b` evaluated once.
+- A function may never finish. If the compiler has to run one, for a type or a condition,
+  and it takes too many steps, that is an error.
+
+## Arithmetic
+
+- `+`, `-` and `*` wrap around when the result doesn't fit: adding 1 to the largest `U24`
+  gives 0. This also happens inside conditions, so `a + b <= 100` can be true for large
+  numbers.
+- `/` and `%` have no answer for a divisor of zero, so it must be proven not to be zero.
+
+## Products
+
+- `A × B` has a value of each type, written `(a, b)`.
+- Every part has a position: `pair.0`. A part can also have a name, and then both work:
+  `start.x` is `start.0`.
+- Later parts can use the names of earlier ones.
+- Two products are equal when their parts have the same types and names in the same
+  order. `(x: U24) × (y: U24)` is not `U24 × U24`.
+- `Unit` is the product of no parts. Its value is `()`.
+
+## Sums
+
+- `A ⨿ B` has a value of one of the types.
+- Each case is a function from its contents. A case is chosen by name,
+  `Option::some(5)`, or by position if the sum has no names, `Either::0(5)`.
+- Equality works as for products.
+
+`×`, `⨿` and `,` each build one flat list of parts, and parentheses make one part.
+`A × B × C` has three parts; `(A × B) × C` has two.
+
+## New types
+
+- `Type::new(value)` wraps a value, and as a pattern it unwraps one. Every `type` has
+  `new`, so a case can't have that name.
+- Parts and cases can be reached through the wrapper: `start.x`, `Option::some(5)`.
+
+## Constraints
+
+- `A where condition` is the type of the values of `A` for which the condition is true.
+- The condition is a `Bool` and can use the names before it:
+  `(n: U24) where n != 0`, `(low: U24) × (high: U24) where low <= high`.
+- The compiler must prove the condition. If it can't, that is an error; nothing is
+  checked at run time. Testing the condition with `if` is one way to prove it.
+- A constrained type is accepted wherever its condition implies the one that is needed.
+  Two are equal when each implies the other.
+- A constrained type uses the operations of its underlying type, and gets a result of the
+  underlying type. It can't have instances of its own.
+
+## Classes
+
+- A class is a function from a type to a named product of operations. An instance is a
+  value of that product.
+- A type has at most one instance of a class.
+- `T is Num` is a `Bool`, true when `T` has an instance of `Num`. It is known at compile
+  time. Where it is known to be true, the class's operations work on `T`.
+- `T::zero` reaches a member. If several classes of `T` have one, name the class:
+  `Num(T)::zero`.
+
+```ogre
+class Num: $ -> $ := T => ((+): T -> T -> T) × (zero: T);
+
+instance Num(U24 × U24) := (
+    (+) := (a, b) => (c, d) => (a + c, b + d),
+    zero := (0, 0),
+);
+
+const add_zero: ∀T where T is Num. T -> T := x => T::zero + x;
+```
+
+## Deliberate differences
+
+- A named product can still be read by position, but a named sum's cases are chosen only
+  by name.
+- Names are part of a product's or sum's type. Everywhere else, renaming changes nothing.
+
+## Not parsed yet
+
+- `.0` and `::0`
+- `(n: A) where …`; only a product of named parts can come before `where` this way
+- `∀T where …` and `is`
+- `:=` for classes and instances, and operators as part names; the parser still takes
+  `class Num(T) { … }`

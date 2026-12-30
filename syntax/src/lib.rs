@@ -215,6 +215,8 @@ pub enum Punct {
     Not,
     And,
     Or,
+    AndAnd,
+    OrOr,
     Shl,
     Shr,
     Eq,

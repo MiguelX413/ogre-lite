@@ -18,8 +18,8 @@ use conditionals::Conditionals;
 use std::collections::BTreeMap;
 use syntax::{Comment, Delimiter, Keyword, Literal, Punct, Span, Token, TokenType};
 
-const POSTFIX: u8 = 31;
-const PREFIX: u8 = 29;
+const POSTFIX: u8 = 35;
+const PREFIX: u8 = 33;
 const PRODUCT: u8 = 9;
 const COPRODUCT: u8 = 7;
 const WHERE: u8 = 5;
@@ -43,23 +43,25 @@ fn infix(kind: TokenType) -> Option<Infix> {
         Punct::RArrow => Infix::Arrow,
         Punct::Coproduct => Infix::Compound(CompoundOp::Coproduct, COPRODUCT),
         Punct::Product => Infix::Compound(CompoundOp::Product, PRODUCT),
-        Punct::StarStar => Infix::Binary(BinaryOp::Power, 27, true),
-        Punct::Star => Infix::Binary(BinaryOp::Star, 25, false),
-        Punct::Slash => Infix::Binary(BinaryOp::Slash, 25, false),
-        Punct::Percent => Infix::Binary(BinaryOp::Percent, 25, false),
-        Punct::Plus => Infix::Binary(BinaryOp::Plus, 23, false),
-        Punct::Minus => Infix::Binary(BinaryOp::Minus, 23, false),
-        Punct::Shl => Infix::Binary(BinaryOp::Shl, 21, false),
-        Punct::Shr => Infix::Binary(BinaryOp::Shr, 21, false),
-        Punct::Lt => Infix::Compare(ComparisonOp::Lt, 19),
-        Punct::Le => Infix::Compare(ComparisonOp::Le, 19),
-        Punct::Gt => Infix::Compare(ComparisonOp::Gt, 19),
-        Punct::Ge => Infix::Compare(ComparisonOp::Ge, 19),
-        Punct::EqEq => Infix::Compare(ComparisonOp::Eq, 17),
-        Punct::NotEq => Infix::Compare(ComparisonOp::Ne, 17),
-        Punct::And => Infix::Binary(BinaryOp::And, 15, false),
-        Punct::Caret => Infix::Binary(BinaryOp::Caret, 13, false),
-        Punct::Or => Infix::Binary(BinaryOp::Or, 11, false),
+        Punct::StarStar => Infix::Binary(BinaryOp::Power, 31, true),
+        Punct::Star => Infix::Binary(BinaryOp::Star, 29, false),
+        Punct::Slash => Infix::Binary(BinaryOp::Slash, 29, false),
+        Punct::Percent => Infix::Binary(BinaryOp::Percent, 29, false),
+        Punct::Plus => Infix::Binary(BinaryOp::Plus, 27, false),
+        Punct::Minus => Infix::Binary(BinaryOp::Minus, 27, false),
+        Punct::Shl => Infix::Binary(BinaryOp::Shl, 25, false),
+        Punct::Shr => Infix::Binary(BinaryOp::Shr, 25, false),
+        Punct::Lt => Infix::Compare(ComparisonOp::Lt, 23),
+        Punct::Le => Infix::Compare(ComparisonOp::Le, 23),
+        Punct::Gt => Infix::Compare(ComparisonOp::Gt, 23),
+        Punct::Ge => Infix::Compare(ComparisonOp::Ge, 23),
+        Punct::EqEq => Infix::Compare(ComparisonOp::Eq, 21),
+        Punct::NotEq => Infix::Compare(ComparisonOp::Ne, 21),
+        Punct::And => Infix::Binary(BinaryOp::And, 19, false),
+        Punct::Caret => Infix::Binary(BinaryOp::Caret, 17, false),
+        Punct::Or => Infix::Binary(BinaryOp::Or, 15, false),
+        Punct::AndAnd => Infix::Binary(BinaryOp::AndAnd, 13, false),
+        Punct::OrOr => Infix::Binary(BinaryOp::OrOr, 11, false),
         _ => return None,
     })
 }

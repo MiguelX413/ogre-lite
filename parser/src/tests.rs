@@ -155,6 +155,10 @@ fn precedence_and_associativity() {
             "a | b ^ c & d == e < f << g + h * i ** j",
             "Or(a, Caret(b, And(c, chain(d, Eq chain(e, Lt Shl(f, Plus(g, Star(h, Power(i, j)))))))))",
         ),
+        ("a || b && c || d", "OrOr(OrOr(a, AndAnd(b, c)), d)"),
+        ("a | b && c == d", "AndAnd(Or(a, b), chain(c, Eq d))"),
+        ("a ∧ b ∨ c", "OrOr(AndAnd(a, b), c)"),
+        ("A × B || c", "Product(A, OrOr(B, c))"),
         (
             "!~+a.field[0](x)",
             "Not(Tilde(Plus(call(index(member(a, field), 0), x))))",
@@ -1962,6 +1966,7 @@ fn operators_in_parentheses_are_functions() {
         ("fold((*), 1)", "call(fold, tuple(op(Star), 1))"),
         ("(<=)(a)", "call(op(Le), a)"),
         ("(!=)", "op(Ne)"),
+        ("(&&)", "op(AndAnd)"),
         ("(-a)", "group(Minus(a))"),
     ] {
         clean(source, expected);
