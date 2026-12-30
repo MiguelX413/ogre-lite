@@ -911,7 +911,7 @@ fn let_takes_patterns_and_const_takes_names() {
     ] {
         let parsed = parse_file(source);
         assert!(
-            kinds_file(&parsed).contains(&DiagnosticKind::ExpectedValueName),
+            kinds_file(&parsed).contains(&DiagnosticKind::ExpectedName),
             "{source}"
         );
         assert_eq!(parsed.declarations().len(), 1);
@@ -986,16 +986,15 @@ fn returns_belong_directly_in_action_blocks() {
 }
 
 #[test]
-fn binding_annotations_aliases_and_name_roles_recover_explicitly() {
-    let source = "const Bad: U3 := 1; type bad := U3; const _ := 1; const x := v => v; const y := (v: U3) => v;";
+fn malformed_bindings_and_names_are_retained() {
+    let source = "const _bad: U3 := 1; type bad := U3; const _ := 1; const x := v => v; const y := (v: U3) => v;";
     let parsed = parse_file(source);
     assert_eq!(parsed.declarations().len(), 5);
     assert_eq!(
         kinds_file(&parsed),
         [
-            DiagnosticKind::ExpectedValueName,
             DiagnosticKind::ExpectedTypeName,
-            DiagnosticKind::ExpectedValueName,
+            DiagnosticKind::ExpectedName,
         ]
     );
     let parsed = parse_expression("{ let x := ; let y: := 2; let z = 3; y }");
@@ -1006,6 +1005,47 @@ fn binding_annotations_aliases_and_name_roles_recover_explicitly() {
         panic!()
     };
     assert_eq!(shape(&parsed, binding.annotation.unwrap().ty), "error");
+}
+
+#[test]
+fn const_and_let_name_values_types_and_kinds() {
+    let source = "const x := 1; const T := U3; const $K := $ -> $; const F: $K := T => T; type D := U3; type E: $ -> $ := T => T;";
+    let parsed = parse_file(source);
+    assert_eq!(parsed.diagnostics(), []);
+    let declared = parsed
+        .declarations()
+        .iter()
+        .map(|declaration| match declaration {
+            ast::Declaration::Const(b) => ("const", shape_in(parsed.ast(), b.pattern)),
+            ast::Declaration::Type(b) => ("type", shape_in(parsed.ast(), b.pattern)),
+        })
+        .collect::<Vec<_>>();
+    let declared: Vec<_> = declared.iter().map(|(k, n)| (*k, n.as_str())).collect();
+    assert_eq!(
+        declared,
+        [
+            ("const", "x"),
+            ("const", "T"),
+            ("const", "$K"),
+            ("const", "F"),
+            ("type", "D"),
+            ("type", "E"),
+        ]
+    );
+    let parsed = parse_expression("{ let T := U3; let $K := $; type E: $ := T; let y: T := 1; y }");
+    assert_eq!(parsed.diagnostics(), []);
+    // Only types can be declared distinct.
+    for source in [
+        "type $K := $;",
+        "type x := 1;",
+        "type _ := U3;",
+        "type := U3;",
+    ] {
+        let kinds = kinds_file(&parse_file(source));
+        assert_eq!(kinds, [DiagnosticKind::ExpectedTypeName], "{source}");
+    }
+    let parsed = parse_file("type A <- U3;");
+    assert_eq!(kinds_file(&parsed), [DiagnosticKind::MissingAssignment]);
 }
 fn kinds_file(parsed: &ParsedFile<'_>) -> Vec<DiagnosticKind> {
     parsed.diagnostics().iter().map(|d| d.kind).collect()
@@ -1113,7 +1153,7 @@ fn missing_member_names_preserve_statement_and_declaration_starters() {
 }
 
 #[test]
-fn file_recovery_keeps_aliases_after_unclosed_blocks_and_respects_junk_nesting() {
+fn file_recovery_keeps_types_after_unclosed_blocks_and_respects_junk_nesting() {
     let parsed = parse_file("const f: () -> U3 := () => { let x := 1; type Next := U3;");
     assert_eq!(parsed.declarations().len(), 2);
     assert!(matches!(
@@ -1444,14 +1484,17 @@ fn conditional_token_soup_terminates_with_consistent_results() {
     }
 }
 
-fn alias_shape(ty: &str) -> (String, Vec<DiagnosticKind>) {
+fn declared_shape(ty: &str) -> (String, Vec<DiagnosticKind>) {
     let source = format!("type T := {ty}; const next: U3 := 1;");
     let parsed = parse_file(&source);
     assert_eq!(parsed.declarations().len(), 2, "{source}");
-    let ast::Declaration::Type(alias) = &parsed.declarations()[0] else {
+    let ast::Declaration::Type(declared) = &parsed.declarations()[0] else {
         panic!("{source}")
     };
-    (shape_in(parsed.ast(), alias.target), kinds_file(&parsed))
+    (
+        shape_in(parsed.ast(), declared.initializer),
+        kinds_file(&parsed),
+    )
 }
 
 #[test]
@@ -1473,7 +1516,11 @@ fn types_are_ordinary_expressions() {
         ("A -> B if c else D", "trailing(c, arrow(A, B), D)"),
         ("A -> T => T", "arrow(A, closure(T, T))"),
     ] {
-        assert_eq!(alias_shape(source), (expected.into(), vec![]), "{source}");
+        assert_eq!(
+            declared_shape(source),
+            (expected.into(), vec![]),
+            "{source}"
+        );
         clean(source, expected);
     }
     clean("a < b | c -> d", "arrow(Or(chain(a, Lt b), c), d)");
@@ -1506,7 +1553,7 @@ fn malformed_types_keep_their_remaining_parts() {
     };
     let unclosed = MissingClosing(Delimiter::ParRight);
     for (source, expected, diagnostics) in [
-        ("", "error", vec![ExpectedType]),
+        ("", "error", vec![ExpectedExpression]),
         ("IO (A)", "call(IO, A)", vec![SpaceBeforeArgument]),
         ("Pair(A B)", "call(Pair, tuple(A, B))", vec![MissingComma]),
         ("IO(IO(A)", "call(IO, call(IO, A))", vec![unclosed]),
@@ -1514,7 +1561,7 @@ fn malformed_types_keep_their_remaining_parts() {
         ("-> A", "error", vec![UnsupportedOperator(Punct::RArrow)]),
     ] {
         assert_eq!(
-            alias_shape(source),
+            declared_shape(source),
             (expected.into(), diagnostics),
             "{source}"
         );
@@ -1529,7 +1576,7 @@ fn malformed_types_keep_their_remaining_parts() {
 #[test]
 fn types_count_toward_limits() {
     let nested = |depth| format!("type T := {}U3{};", "IO(".repeat(depth), ")".repeat(depth));
-    // The alias uses the first level, and the innermost name uses the last.
+    // The declaration uses the first level, and the innermost name uses the last.
     let source = nested(254);
     assert!(!parse_file(&source).has_errors());
     for (source, options, limit) in [

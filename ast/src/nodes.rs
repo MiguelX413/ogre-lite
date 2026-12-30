@@ -22,7 +22,7 @@ pub struct Annotation {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Binding {
     pub keyword: Span,
-    /// A name for `const`, or any pattern for `let`.
+    /// A name for `const` and `type`, or any pattern for `let`.
     pub pattern: ExprId,
     pub annotation: Option<Annotation>,
     pub assignment: Option<Span>,
@@ -32,27 +32,17 @@ pub struct Binding {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TypeAlias {
-    pub keyword: Span,
-    pub name: ExprId,
-    pub assignment: Option<Span>,
-    pub target: ExprId,
-    pub semicolon: Option<Span>,
-    pub span: Span,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Declaration {
     Const(Binding),
-    Type(TypeAlias),
+    /// `type Name := ...;`, which declares a type distinct from every other.
+    Type(Binding),
 }
 
 impl Declaration {
     #[must_use]
     pub fn span(&self) -> Span {
         match self {
-            Self::Const(b) => b.span,
-            Self::Type(a) => a.span,
+            Self::Const(binding) | Self::Type(binding) => binding.span,
         }
     }
 }
@@ -68,7 +58,7 @@ pub enum StmtKind {
     Let(Binding),
     /// `let name <- action;`, whose `assignment` is the `<-` span.
     Bind(Binding),
-    Type(TypeAlias),
+    Type(Binding),
     Return {
         keyword: Span,
         value: Option<ExprId>,

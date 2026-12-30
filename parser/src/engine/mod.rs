@@ -11,7 +11,7 @@ use crate::{
 use ast::{
     Annotation, AstBuilder, AstComment, BinaryOp, Binding, ComparisonLink, ComparisonOp,
     Declaration, ElseBranch, ExprId, ExprKind, IfForm, MemberName, Name, NameKind, StmtId,
-    StmtKind, TypeAlias, UnaryOp,
+    StmtKind, UnaryOp,
 };
 use conditionals::Conditionals;
 use std::collections::BTreeMap;

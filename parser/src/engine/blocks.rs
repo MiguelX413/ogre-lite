@@ -1,7 +1,7 @@
 use super::{
     Annotation, Binding, Declaration, Delimiter, DiagnosticKind, ExprId, ExprKind, Frame, Keyword,
-    PREFIX, ParsedFile, Parser, Punct, Span, StmtId, StmtKind, TokenType, TypeAlias, boundary,
-    closing, cover, functions::Target, opening, opens_block, point,
+    PREFIX, ParsedFile, Parser, Punct, Span, StmtId, StmtKind, TokenType, boundary, closing, cover,
+    functions::Target, opening, opens_block, point,
 };
 
 /// What directly contains a binding or return.
@@ -79,21 +79,15 @@ impl<'src> Parser<'src> {
         self.bind_arrow_ends = outer;
         Ok(annotation)
     }
-    /// Parses a binding and reports whether it uses `<-`.
-    fn binding(&mut self, depth: usize, scope: Scope) -> Option<(Binding, bool)> {
+    /// Parses a binding or declaration and reports whether it uses `<-`.
+    fn binding(&mut self, depth: usize, target: Target, scope: Scope) -> Option<(Binding, bool)> {
         let keyword = self.take().span;
-        let constant = scope == Scope::File;
-        let target = if constant {
-            Target::Constant
-        } else {
-            Target::Local
-        };
         let pattern = self.target(target, depth + 1)?;
         let annotation = self.binding_type(depth).ok()?;
-        let arrow = if constant {
-            None
-        } else {
+        let arrow = if target == Target::Let {
             self.eat_bind_arrow()
+        } else {
+            None
         };
         if let Some(arrow) = arrow
             && scope != Scope::Action
@@ -114,22 +108,6 @@ impl<'src> Parser<'src> {
             span,
         };
         Some((binding, arrow.is_some()))
-    }
-    pub(super) fn alias(&mut self, depth: usize) -> Option<TypeAlias> {
-        let keyword = self.take().span;
-        let name = self.target(Target::Type, depth + 1)?;
-        let assignment = self.assignment();
-        let target = self.type_expression(depth + 1)?;
-        let semicolon = self.semicolon();
-        let span = cover(keyword, semicolon.unwrap_or(self.span(target)));
-        Some(TypeAlias {
-            keyword,
-            name,
-            assignment,
-            target,
-            semicolon,
-            span,
-        })
     }
     fn return_statement(&mut self, depth: usize, scope: Scope) -> Option<StmtId> {
         let keyword = self.take().span;
@@ -233,7 +211,7 @@ impl<'src> Parser<'src> {
     ) -> Option<BlockItem> {
         let statement = match token.token_type {
             TokenType::Keyword(Keyword::Let) => self.let_statement(depth, scope)?,
-            TokenType::Keyword(Keyword::Type) => self.alias_statement(depth)?,
+            TokenType::Keyword(Keyword::Type) => self.type_statement(depth, scope)?,
             TokenType::Keyword(Keyword::Ret) => self.return_statement(depth + 1, scope)?,
             TokenType::Punct(Punct::Semi) => self.empty_statement()?,
             _ => return self.block_expression(depth),
@@ -241,7 +219,7 @@ impl<'src> Parser<'src> {
         Some(BlockItem::Statement(statement))
     }
     fn let_statement(&mut self, depth: usize, scope: Scope) -> Option<StmtId> {
-        let (binding, runs_action) = self.binding(depth + 1, scope)?;
+        let (binding, runs_action) = self.binding(depth + 1, Target::Let, scope)?;
         let span = binding.span;
         let kind = if runs_action {
             StmtKind::Bind(binding)
@@ -250,10 +228,10 @@ impl<'src> Parser<'src> {
         };
         self.alloc_statement(kind, span)
     }
-    fn alias_statement(&mut self, depth: usize) -> Option<StmtId> {
-        let alias = self.alias(depth + 1)?;
-        let span = alias.span;
-        self.alloc_statement(StmtKind::Type(alias), span)
+    fn type_statement(&mut self, depth: usize, scope: Scope) -> Option<StmtId> {
+        let (binding, _) = self.binding(depth + 1, Target::Type, scope)?;
+        let span = binding.span;
+        self.alloc_statement(StmtKind::Type(binding), span)
     }
     fn empty_statement(&mut self) -> Option<StmtId> {
         let semicolon = self.take().span;
@@ -295,14 +273,15 @@ impl<'src> Parser<'src> {
                     if self.reserve(token.span).is_none() {
                         break;
                     }
-                    self.binding(1, Scope::File)
+                    self.binding(1, Target::Const, Scope::File)
                         .map(|(binding, _)| Declaration::Const(binding))
                 }
                 TokenType::Keyword(Keyword::Type) => {
                     if self.reserve(token.span).is_none() {
                         break;
                     }
-                    self.alias(1).map(Declaration::Type)
+                    self.binding(1, Target::Type, Scope::File)
+                        .map(|(binding, _)| Declaration::Type(binding))
                 }
                 _ => {
                     self.diagnose(DiagnosticKind::ExpectedDeclaration, token.span);

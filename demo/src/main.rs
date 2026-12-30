@@ -43,7 +43,7 @@ sus";"#,
         println!("  Diagnostics: {:?}", parsed.diagnostics());
     }
 
-    let source = r#"type Bool := U1;
+    let source = r#"const Bool := U1;
 const true: Bool := 1;
 const add: U24 -> U24 -> U24 := x => y => x + y;
 const add_two: U24 -> U24 := add(2);

@@ -6,8 +6,8 @@ use super::{
 /// What a binding or declaration introduces.
 #[derive(Copy, Clone, Eq, PartialEq)]
 pub(super) enum Target {
-    Constant,
-    Local,
+    Const,
+    Let,
     Type,
 }
 
@@ -29,10 +29,10 @@ impl Parser<'_> {
     /// Parses the name after `const` or `type`, or the pattern after `let`.
     pub(super) fn target(&mut self, target: Target, depth: usize) -> Option<ExprId> {
         let token = self.current();
-        let expected = if target == Target::Type {
-            DiagnosticKind::ExpectedTypeName
-        } else {
-            DiagnosticKind::ExpectedValueName
+        let expected = match target {
+            Target::Const => DiagnosticKind::ExpectedName,
+            Target::Let => DiagnosticKind::ExpectedPattern,
+            Target::Type => DiagnosticKind::ExpectedTypeName,
         };
         if name(token).is_none()
             && !matches!(
@@ -45,19 +45,19 @@ impl Parser<'_> {
             return self.alloc(ExprKind::Error, point(token.span));
         }
         let id = self.expression(POSTFIX, depth)?;
+        if target == Target::Let {
+            self.check_pattern(id);
+            return Some(id);
+        }
         let span = self.span(id);
         let accepted = match self.kind(id) {
             ExprKind::Name(name) => {
-                matches!(name.kind, NameKind::Proper { .. }) == (target == Target::Type)
+                target == Target::Const || matches!(name.kind, NameKind::Proper { .. })
             }
-            _ => target == Target::Local,
+            _ => false,
         };
         if !accepted {
             self.diagnose(expected, span);
-        }
-        if target == Target::Local {
-            self.check_pattern(id);
-        } else {
             self.misplaced.remove(&span.byte_start);
         }
         Some(id)

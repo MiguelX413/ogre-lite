@@ -13,7 +13,7 @@ pub enum DiagnosticKind {
     ExpectedExpression,
     ExpectedMember,
     ExpectedPattern,
-    ExpectedValueName,
+    ExpectedName,
     ExpectedTypeName,
     ExpectedType,
     ExpectedDeclaration,

@@ -1,6 +1,5 @@
 use crate::{
     Ast, AstBuilder, Binding, BuildError, Declaration, ExprKind, IfForm, Stmt, StmtId, StmtKind,
-    TypeAlias,
 };
 use syntax::Span;
 
@@ -24,13 +23,9 @@ impl<'src> AstBuilder<'src> {
     pub fn alloc_statement(&mut self, kind: StmtKind, span: Span) -> Result<StmtId, BuildError> {
         self.check_span(span, span)?;
         match &kind {
-            StmtKind::Let(binding) | StmtKind::Bind(binding) => {
+            StmtKind::Let(binding) | StmtKind::Bind(binding) | StmtKind::Type(binding) => {
                 self.check_span(span, binding.span)?;
                 self.validate_binding(binding)?;
-            }
-            StmtKind::Type(alias) => {
-                self.check_span(span, alias.span)?;
-                self.validate_alias(alias)?;
             }
             StmtKind::Return {
                 keyword,
@@ -62,10 +57,8 @@ impl<'src> AstBuilder<'src> {
     /// # Errors
     /// Rejects invalid source data and unallocated initializer references.
     pub fn validate_declaration(&self, declaration: &Declaration) -> Result<(), BuildError> {
-        match declaration {
-            Declaration::Const(b) => self.validate_binding(b),
-            Declaration::Type(a) => self.validate_alias(a),
-        }
+        let (Declaration::Const(binding) | Declaration::Type(binding)) = declaration;
+        self.validate_binding(binding)
     }
 
     fn check_span(&self, parent: Span, span: Span) -> Result<(), BuildError> {
@@ -97,14 +90,6 @@ impl<'src> AstBuilder<'src> {
             self.check_expression(binding.span, a.ty)?;
         }
         Ok(())
-    }
-    fn validate_alias(&self, alias: &TypeAlias) -> Result<(), BuildError> {
-        self.check_span(alias.span, alias.span)?;
-        self.check_expression(alias.span, alias.name)?;
-        self.check_span(alias.span, alias.keyword)?;
-        self.check_optional(alias.span, alias.assignment)?;
-        self.check_optional(alias.span, alias.semicolon)?;
-        self.check_expression(alias.span, alias.target)
     }
     pub(crate) fn validate_extended(
         &self,

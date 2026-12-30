@@ -18,7 +18,7 @@ soundness, simplicity, and natural, accurate documentation/comments/examples.
 Run the actual CI checks locally, commit, push to Lite, then start the next
 increment. Preserve existing lint preferences. The runtime syntax foundation was approved before implementation.
 
-## Integers, aliases, and names
+## Integers, type declarations, and names
 
 Primitive integer names are U or I followed by a positive arbitrary bit width,
 not restricted to powers of two: U1, U3, U24, U257, I13. Unsigned N-bit values
@@ -26,28 +26,33 @@ range from 0 to 2^N-1; signed N-bit values use the two's-complement range.
 Maximum supported width, canonical width spelling, overflow, conversions, and
 literal defaults remain later semantic decisions.
 
-Aliases use `type Name := Type;`, at file scope or inside blocks. They are
-transparent and may name function types. File aliases are visible throughout
-the file. Local aliases have declaration-order visibility, may shadow outer
-aliases, and reject duplicate aliases in the same scope. Alias cycles are later
-errors. Primitive integer type names cannot be redefined.
+`const` and `let` name types the same way they name values: after
+`const Word := U24;`, `Word` and `U24` are the same type. `type UserId := U24;`
+instead declares a type distinct from U24 and every other type. It can appear at file
+scope or inside a block, and can state a kind: `type Boxed: $ -> $ := T => T;`.
+Primitive integer type names cannot be redefined.
 
-Types and values share one namespace. Type aliases use uppercase-starting
-ProperIdent names. Const and let bindings use ordinary Ident
-names, starting with lowercase letters or underscores, preserving existing
-lexical casing rules and validity metadata. `_count` is valid; standalone _ is
-only a pattern that discards a value, never a const or alias name.
-This supersedes allowing either identifier category for declarations/parameters.
+Everything shares one namespace. A name's spelling follows what it stands for, and a
+function's follows what it finally returns: `add` returns a value, `Endo` a type.
+
+- Values use Ident names, starting with a lowercase letter or an underscore.
+- Types use ProperIdent names, starting with an uppercase letter.
+- Anything above types uses `$` followed by a ProperIdent name.
+
+The parser requires a ProperIdent name after `type`. For `const` and `let` it accepts
+all three; checking the spelling needs types. Validity metadata from lexical analysis
+is kept. `_count` is a valid name, while standalone _ is a pattern that discards a
+value and can't name a declaration.
 
 Bool is not a special language type or keyword. Core source defines
-`type Bool := U1; const true: Bool := 1; const false: Bool := 0;` through ordinary
+`const Bool := U1; const true: Bool := 1; const false: Bool := 0;` through ordinary
 language facilities. Comparison results are U1. Module/import/prelude loading
 rules remain deferred. Both fun and fn are ordinary identifiers. Const, type, let, ret,
 if, then, and else are keywords.
 
 ## Constants and local bindings
 
-Files contain source-ordered const declarations and type aliases, not executable
+Files contain source-ordered const and type declarations, not executable
 statements or named-function declarations. Empty files are valid; main has no
 parser-specific status. There are no prototypes or bodyless declarations.
 
@@ -109,8 +114,7 @@ expression in a type's position names a type is a later check.
 - `$` is the type of ordinary types, `$$` is the type of `$`, and so on. `$ -> $` is the
   type of a function from types to types. Names for these start with `$`: `$Wrapper`.
 
-Types exist only at compile time. The spelling shows what a name stands for: values
-start lowercase, types uppercase, and anything above types with `$`.
+Types exist only at compile time.
 
 Expected types supply the types of closure parameters and results. Local inference is monomorphic
 within the enclosing function body, including later-use constraints. Missing or
@@ -222,8 +226,8 @@ Retain misplaced `<-` bindings and returns with diagnostics. A marker without a 
 is reported, and the expression after it is retained.
 
 An expression that isn't a pattern is retained where one is required, with a diagnostic. Const is a recovery boundary for unclosed blocks so later file
-declarations survive. In file mode, a type alias also ends an unclosed block
-when no matching block closer is ahead; aliases in balanced blocks remain local.
+declarations survive. In file mode, a type declaration also ends an unclosed
+block when no matching block closer is ahead; those in balanced blocks remain local.
 
 A missing `then` keeps the following branch. Unexpected text before a matching
 `then` is skipped. Missing conditions and branches become Error nodes. A stray
@@ -239,7 +243,7 @@ Recursive expression parsing uses checked stack growth. Large custom depths
 can grow beyond the initial thread stack while retaining the configured budgets.
 The extra stack storage uses memory; growth does not bypass resource limits.
 
-Tests cover keywords, closures, patterns, types, aliases, blocks, statements,
+Tests cover keywords, closures, patterns, types, declarations, blocks, statements,
 raw metadata/spans, recovery, API equivalence, supplied buffers, and shared budgets.
 The first Ogre code block in the example catalog is parsed by the test suite.
 Comments are preserved as source-ordered AST trivia. Token validation, limits,

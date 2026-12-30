@@ -10,9 +10,9 @@ entry points are not specified yet, and names such as `IO`, `Text`, `Pair`, `Nes
 `print`, and `read_number` stand for a future library.
 
 ```ogre
-# Aliases and Boolean constants use ordinary library facilities.
+# `const` names values and types alike. Bool is an ordinary library definition.
 # These definitions illustrate a core source file; loading it is future work.
-type Bool := U1;
+const Bool := U1;
 const true: Bool := 1;
 const false: Bool := 0;
 
@@ -69,8 +69,20 @@ const sum_nested: Nested -> U24 := numbers => {
 };
 
 # Types are ordinary expressions, so type arguments are calls.
-type Word := U(24);
-type Wide := U(24 * 2 + 1);
+const Word := U(24);
+const Wide := U(24 * 2 + 1);
+
+# A function can take and return types. `$` is the type of ordinary types.
+const Endo: $ -> $ := T => T -> T;
+const decrement: Endo(U24) := x => x - 1;
+
+# Names above types start with `$`.
+const $Wrapper := $ -> $;
+const ApplyTo: $Wrapper -> $ -> $ := F => T => F(T);
+
+# `type` declares a type distinct from every other, where `const` only names one.
+type UserId := U24;
+type Boxed: $ -> $ := T => T;
 const pass_action: IO(U24) -> (IO(U24) -> IO(Unit)) -> IO(Unit) := action => next => next(action);
 
 # `()` is an ordinary argument, passed by `answer()`.
@@ -90,12 +102,12 @@ const locals: U24 -> U24 := x => {
     typed(captured(x))
 };
 
-# Local aliases, shadowing, discarded bindings, and nested block values.
+# Local names for types, shadowing, discarded bindings, and nested block values.
 const blocks: U24 -> U24 := x => {
-    type Word := U24;
+    let Word := U24;
     let x: Word := x + 1;
     let nested := {
-        type Word := U3;
+        let Word := U3;
         let small: Word := 1;
         let _ := small;
         x + 1
@@ -202,9 +214,9 @@ const two_parameters: U24 -> U24 -> U24 := |x, y| x + y;
 const not_a_pattern: U24 -> U24 := x + 1 => x;
 const no_value: U24 := _;
 
-# Wrong declaration-name categories are syntax diagnostics.
-const Answer: U24 := 42;
+# `type` only declares types, whose names start uppercase.
 type word := U24;
+type $Kind := $;
 
 # Bindings require initializers. Assignment and named-function syntax
 # are unsupported.

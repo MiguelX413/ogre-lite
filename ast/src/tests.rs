@@ -252,16 +252,17 @@ fn inline_declarations_reject_invalid_initializers_and_types() {
     );
     builder.alloc(ExprKind::Error, span(0, 1)).unwrap();
     assert_eq!(builder.validate_declaration(&declaration), Ok(()));
-    let alias = TypeAlias {
+    let missing = Binding {
         keyword: span(0, 0),
-        name: ExprId(0),
+        pattern: ExprId(0),
+        annotation: None,
         assignment: None,
-        target: ExprId(1),
+        initializer: ExprId(1),
         semicolon: None,
         span: span(0, 1),
     };
     assert_eq!(
-        builder.validate_declaration(&Declaration::Type(alias)),
+        builder.validate_declaration(&Declaration::Type(missing)),
         Err(BuildError::InvalidChild)
     );
 }
