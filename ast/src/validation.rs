@@ -28,7 +28,7 @@ impl<'src> AstBuilder<'src> {
     ) -> Result<StmtId, BuildError> {
         self.check_span(span, span)?;
         match &kind {
-            StmtKind::Let(binding) => {
+            StmtKind::Let(binding) | StmtKind::Bind(binding) => {
                 self.check_span(span, binding.span)?;
                 self.validate_binding(binding)?;
             }
@@ -211,11 +211,13 @@ impl<'src> AstBuilder<'src> {
                 self.check_optional(span, *close)?;
             }
             ExprKind::Block {
+                marker,
                 statements,
                 tail,
                 open,
                 close,
             } => {
+                self.check_optional(span, *marker)?;
                 self.check_span(span, *open)?;
                 self.check_optional(span, *close)?;
                 for id in statements {

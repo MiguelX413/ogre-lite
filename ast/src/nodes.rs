@@ -167,6 +167,8 @@ pub struct Stmt<'src> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StmtKind<'src> {
     Let(Binding<'src>),
+    /// `let name <- action;`, whose `assignment` is the `<-` span.
+    Bind(Binding<'src>),
     Type(TypeAlias<'src>),
     Return {
         keyword: Span,

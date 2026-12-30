@@ -156,6 +156,7 @@ fn statements_and_blocks_require_existing_cross_arena_children() {
     assert_eq!(
         builder.alloc(
             ExprKind::Block {
+                marker: None,
                 statements: vec![StmtId(0)],
                 tail: None,
                 open: span(0, 1),
@@ -178,6 +179,7 @@ fn statements_and_blocks_require_existing_cross_arena_children() {
     let root = builder
         .alloc(
             ExprKind::Block {
+                marker: None,
                 statements: vec![statement],
                 tail: Some(leaf),
                 open: span(0, 1),
@@ -372,4 +374,55 @@ fn type_arguments_check_names_punctuation_and_children() {
     ] {
         assert_eq!(result, Err(error));
     }
+}
+
+#[test]
+fn action_blocks_check_markers_and_bindings() {
+    let source = "@{ let a <- b; }";
+    let mut builder = AstBuilder::new(source);
+    let bind = |name, arrow| {
+        StmtKind::Bind(Binding {
+            keyword: span(3, 6),
+            name: BindingName::Named {
+                name: Name {
+                    text: name,
+                    kind: NameKind::Ordinary { uppercase: None },
+                },
+                span: span(7, 8),
+            },
+            annotation: None,
+            assignment: Some(arrow),
+            initializer: ExprId(0),
+            semicolon: Some(span(13, 14)),
+            span: span(3, 14),
+        })
+    };
+    let whole = span(3, 14);
+    let arrow = span(9, 11);
+    assert_eq!(
+        builder.alloc_statement(bind("a", arrow), whole),
+        Err(BuildError::InvalidChild)
+    );
+    builder.alloc(ExprKind::Error, span(12, 13)).unwrap();
+    assert_eq!(
+        builder.alloc_statement(bind("x", arrow), whole),
+        Err(BuildError::InvalidText)
+    );
+    assert_eq!(
+        builder.alloc_statement(bind("a", span(9, 15)), whole),
+        Err(BuildError::InvalidSpan)
+    );
+    let statement = builder.alloc_statement(bind("a", arrow), whole).unwrap();
+    let block = |marker| ExprKind::Block {
+        marker: Some(marker),
+        statements: vec![statement],
+        tail: None,
+        open: span(1, 2),
+        close: Some(span(15, 16)),
+    };
+    assert_eq!(
+        builder.alloc(block(span(0, 1)), span(1, 16)),
+        Err(BuildError::InvalidSpan)
+    );
+    assert!(builder.alloc(block(span(0, 1)), span(0, 16)).is_ok());
 }

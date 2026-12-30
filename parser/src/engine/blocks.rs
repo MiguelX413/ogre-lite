@@ -150,6 +150,7 @@ impl<'src> Parser<'src> {
         self.frames.pop();
         self.alloc(
             ExprKind::Block {
+                marker: None,
                 statements,
                 tail,
                 open,

@@ -107,7 +107,9 @@ pub enum ExprKind<'src> {
         open: Span,
         close: Option<Span>,
     },
+    /// `{ ... }`, or `@{ ... }` when it has an `@` marker.
     Block {
+        marker: Option<Span>,
         statements: Vec<StmtId>,
         tail: Option<ExprId>,
         open: Span,
