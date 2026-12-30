@@ -1,141 +1,101 @@
 use super::{
-    BindingName, Delimiter, DiagnosticKind, ExprId, ExprKind, NameKind, Parameter, Parser, Punct,
-    Span, TokenType, boundary, cover, name, point,
+    DiagnosticKind, ExprId, ExprKind, NameKind, POSTFIX, Parser, Punct, Span, TokenType, cover,
+    name, point,
 };
 
-impl<'src> Parser<'src> {
-    pub(super) fn binding_name(&mut self, proper: bool, discard: bool) -> BindingName<'src> {
-        let token = self.current();
-        if let Some(name) = name(token) {
-            self.take();
-            if matches!(name.kind, NameKind::Proper { .. }) != proper {
-                self.diagnose(
-                    if proper {
-                        DiagnosticKind::ExpectedTypeName
-                    } else {
-                        DiagnosticKind::ExpectedValueName
-                    },
-                    token.span,
-                );
-            }
-            BindingName::Named {
-                name,
-                span: token.span,
-            }
-        } else if token.token_type == TokenType::Punct(Punct::Underscore) {
-            self.take();
-            if !discard {
-                self.diagnose(
-                    if proper {
-                        DiagnosticKind::ExpectedTypeName
-                    } else {
-                        DiagnosticKind::ExpectedValueName
-                    },
-                    token.span,
-                );
-            }
-            BindingName::Discard(token.span)
-        } else {
-            self.diagnose(
-                if proper {
-                    DiagnosticKind::ExpectedTypeName
-                } else {
-                    DiagnosticKind::ExpectedValueName
-                },
-                point(token.span),
-            );
-            BindingName::Missing(point(token.span))
-        }
-    }
-
-    pub(super) fn lambda(&mut self, depth: usize) -> Option<ExprId> {
-        let open = self.take().span;
-        let (parameters, commas) = self.lambda_parameters(depth)?;
-        let close = self.eat_punct(Punct::Or);
-        if close.is_none() {
-            let location = point(self.current_span());
-            self.delimiter_diagnostic(DiagnosticKind::MissingBar, location, open);
-        }
-        let result = self
-            .annotation(Punct::FatArrow, depth + 1)
-            .ok()?
-            .map(Box::new);
-        let body = self.expression(0, depth + 1)?;
-        self.alloc(
-            ExprKind::Lambda {
-                parameters,
-                commas,
-                open,
-                close,
-                result,
-                body,
-            },
-            cover(open, self.span(body)),
-        )
-    }
-    fn lambda_parameters(&mut self, depth: usize) -> Option<(Vec<Parameter<'src>>, Vec<Span>)> {
-        let mut parameters = Vec::new();
-        let mut commas = Vec::new();
-        loop {
-            let token = self.current();
-            if token.token_type == TokenType::Punct(Punct::Or)
-                || boundary(token.token_type) && token.token_type != TokenType::Punct(Punct::Comma)
-            {
-                break;
-            }
-            if matches!(
-                token.token_type,
-                TokenType::Punct(Punct::FatArrow) | TokenType::Delimiter(Delimiter::CurlyLeft)
-            ) {
-                break;
-            }
-            if !matches!(
-                token.token_type,
-                TokenType::Ident { .. }
-                    | TokenType::ProperIdent { .. }
-                    | TokenType::Punct(Punct::Underscore | Punct::Comma | Punct::Colon)
-            ) {
-                break;
-            }
-            let start = token.span;
-            let before = self.cursor;
-            let name = self.binding_name(false, true);
-            let annotation = self.annotation(Punct::Colon, depth + 1).ok()?;
-            let end = annotation
-                .as_ref()
-                .map_or_else(|| binding_name_span(name), |a| a.ty.span);
-            parameters.push(Parameter {
-                name,
-                annotation,
-                span: cover(start, end),
-            });
-            if let Some(comma) = self.eat_punct(Punct::Comma) {
-                commas.push(comma);
-                continue;
-            }
-            if matches!(
-                self.current().token_type,
-                TokenType::Ident { .. }
-                    | TokenType::ProperIdent { .. }
-                    | TokenType::Punct(Punct::Underscore)
-            ) {
-                let location = point(self.current_span());
-                self.diagnose(DiagnosticKind::MissingComma, location);
-                continue;
-            }
-            if self.cursor == before {
-                break;
-            }
-            break;
-        }
-        Some((parameters, commas))
-    }
+/// What a binding or declaration introduces.
+#[derive(Copy, Clone, Eq, PartialEq)]
+pub(super) enum Target {
+    Constant,
+    Local,
+    Type,
 }
 
-pub(super) fn binding_name_span(name: BindingName<'_>) -> Span {
-    match name {
-        BindingName::Named { span, .. }
-        | BindingName::Discard(span)
-        | BindingName::Missing(span) => span,
+impl Parser<'_> {
+    /// Parses the rest of `parameter => body`.
+    pub(super) fn closure(&mut self, parameter: ExprId, depth: usize) -> Option<ExprId> {
+        let arrow = self.take().span;
+        self.check_pattern(parameter);
+        let body = self.expression(0, depth + 1)?;
+        self.alloc(
+            ExprKind::Closure {
+                parameter,
+                arrow,
+                body,
+            },
+            cover(self.span(parameter), self.span(body)),
+        )
+    }
+    /// Parses the name after `const` or `type`, or the pattern after `let`.
+    pub(super) fn target(&mut self, target: Target, depth: usize) -> Option<ExprId> {
+        let token = self.current();
+        let expected = if target == Target::Type {
+            DiagnosticKind::ExpectedTypeName
+        } else {
+            DiagnosticKind::ExpectedValueName
+        };
+        if name(token).is_none()
+            && !matches!(
+                token.token_type,
+                TokenType::Punct(Punct::Underscore)
+                    | TokenType::Delimiter(super::Delimiter::ParLeft)
+            )
+        {
+            self.diagnose(expected, point(token.span));
+            return self.alloc(ExprKind::Error, point(token.span));
+        }
+        let id = self.expression(POSTFIX, depth)?;
+        let span = self.span(id);
+        let accepted = match self.kind(id) {
+            ExprKind::Name(name) => {
+                matches!(name.kind, NameKind::Proper { .. }) == (target == Target::Type)
+            }
+            _ => target == Target::Local,
+        };
+        if !accepted {
+            self.diagnose(expected, span);
+        }
+        if target == Target::Local {
+            self.check_pattern(id);
+        } else {
+            self.misplaced.remove(&span.byte_start);
+        }
+        Some(id)
+    }
+    /// Reports parts that can't be matched against, and accepts `_` and `: Type`.
+    fn check_pattern(&mut self, pattern: ExprId) {
+        let mut pending = vec![pattern];
+        while let Some(id) = pending.pop() {
+            let span = self.span(id);
+            match self.kind(id) {
+                ExprKind::Name(_) | ExprKind::Unit { .. } | ExprKind::Error => {}
+                ExprKind::Discard => {
+                    self.misplaced.remove(&span.byte_start);
+                }
+                ExprKind::Group { expression, .. } => pending.push(*expression),
+                ExprKind::Tuple { elements, .. } => pending.extend(elements),
+                ExprKind::Typed {
+                    expression,
+                    annotation,
+                } => {
+                    let colon = annotation.separator;
+                    pending.push(*expression);
+                    if let Some(colon) = colon {
+                        self.misplaced.remove(&colon.byte_start);
+                    }
+                }
+                _ => self.diagnose(DiagnosticKind::ExpectedPattern, span),
+            }
+        }
+    }
+    /// Records syntax that is valid only if a pattern around it is found later.
+    pub(super) fn only_in_pattern(&mut self, kind: DiagnosticKind, span: Span) {
+        self.misplaced.insert(span.byte_start, (kind, span));
+    }
+    /// Reports the recorded syntax that no pattern has accepted.
+    pub(super) fn report_misplaced(&mut self) {
+        for (kind, span) in std::mem::take(&mut self.misplaced).into_values() {
+            self.diagnose(kind, span);
+        }
     }
 }

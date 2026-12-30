@@ -100,31 +100,18 @@ pub enum TypeKind<'src> {
     },
 }
 
-/// An annotation's separator is `:` or `=>`, depending on its syntax position.
+/// A type after `:`, which is `None` when missing.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Annotation<'src> {
     pub separator: Option<Span>,
     pub ty: TypeExpr<'src>,
 }
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum BindingName<'src> {
-    Named { name: Name<'src>, span: Span },
-    Discard(Span),
-    Missing(Span),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Parameter<'src> {
-    pub name: BindingName<'src>,
-    pub annotation: Option<Annotation<'src>>,
-    pub span: Span,
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Binding<'src> {
     pub keyword: Span,
-    pub name: BindingName<'src>,
+    /// A name for `const`, or any pattern for `let`.
+    pub pattern: ExprId,
     pub annotation: Option<Annotation<'src>>,
     pub assignment: Option<Span>,
     pub initializer: ExprId,
@@ -135,7 +122,7 @@ pub struct Binding<'src> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TypeAlias<'src> {
     pub keyword: Span,
-    pub name: BindingName<'src>,
+    pub name: ExprId,
     pub assignment: Option<Span>,
     pub target: TypeExpr<'src>,
     pub semicolon: Option<Span>,

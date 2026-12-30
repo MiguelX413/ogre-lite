@@ -46,10 +46,10 @@ sus";"#,
     let source = r#"type Bool := U1;
 type Unit := ();
 const true: Bool := 1;
-const add := |x: U24, y: U24| => U24 x + y;
+const add: (U24, U24) -> U24 := x => y => x + y;
 const add_two: (U24) -> U24 := add(2);
-const example: () -> IO(U24) := || @{
-    let local := |value: U24| add_two(value);
+const example: () -> IO(U24) := () => @{
+    let local := (value: U24) => add_two(value);
     let start <- read_number;
     ret local(start);
 };"#;

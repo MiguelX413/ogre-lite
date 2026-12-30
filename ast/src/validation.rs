@@ -1,6 +1,6 @@
 use crate::{
-    Annotation, Ast, AstBuilder, Binding, BindingName, BuildError, Declaration, ExprKind, IfForm,
-    Stmt, StmtId, StmtKind, TypeAlias, TypeExpr, TypeKind,
+    Annotation, Ast, AstBuilder, Binding, BuildError, Declaration, ExprKind, IfForm, Stmt, StmtId,
+    StmtKind, TypeAlias, TypeExpr, TypeKind,
 };
 use syntax::Span;
 
@@ -89,20 +89,6 @@ impl<'src> AstBuilder<'src> {
         let node = self.get(id).ok_or(BuildError::InvalidChild)?;
         self.check_span(parent, node.span)
     }
-    fn check_name(&self, parent: Span, name: BindingName<'src>) -> Result<(), BuildError> {
-        let span = match name {
-            BindingName::Named { span, .. }
-            | BindingName::Discard(span)
-            | BindingName::Missing(span) => span,
-        };
-        self.check_span(parent, span)?;
-        if let BindingName::Named { name, .. } = name
-            && self.ast.source[span.byte_start..span.byte_end] != *name.text
-        {
-            return Err(BuildError::InvalidText);
-        }
-        Ok(())
-    }
     fn check_annotation(
         &self,
         parent: Span,
@@ -177,7 +163,7 @@ impl<'src> AstBuilder<'src> {
     }
     fn validate_binding(&self, binding: &Binding<'src>) -> Result<(), BuildError> {
         self.check_span(binding.span, binding.span)?;
-        self.check_name(binding.span, binding.name)?;
+        self.check_expression(binding.span, binding.pattern)?;
         self.check_span(binding.span, binding.keyword)?;
         self.check_optional(binding.span, binding.assignment)?;
         self.check_optional(binding.span, binding.semicolon)?;
@@ -189,7 +175,7 @@ impl<'src> AstBuilder<'src> {
     }
     fn validate_alias(&self, alias: &TypeAlias<'src>) -> Result<(), BuildError> {
         self.check_span(alias.span, alias.span)?;
-        self.check_name(alias.span, alias.name)?;
+        self.check_expression(alias.span, alias.name)?;
         self.check_span(alias.span, alias.keyword)?;
         self.check_optional(alias.span, alias.assignment)?;
         self.check_optional(alias.span, alias.semicolon)?;
@@ -247,30 +233,21 @@ impl<'src> AstBuilder<'src> {
                     self.check_expression(span, *id)?;
                 }
             }
-            ExprKind::Lambda {
-                parameters,
-                commas,
-                open,
-                close,
-                result,
+            ExprKind::Closure {
+                parameter,
+                arrow,
                 body,
             } => {
-                self.check_span(span, *open)?;
-                self.check_optional(span, *close)?;
+                self.check_expression(span, *parameter)?;
+                self.check_span(span, *arrow)?;
                 self.check_expression(span, *body)?;
-                for comma in commas {
-                    self.check_span(span, *comma)?;
-                }
-                for parameter in parameters {
-                    self.check_span(span, parameter.span)?;
-                    self.check_name(parameter.span, parameter.name)?;
-                    if let Some(a) = &parameter.annotation {
-                        self.check_annotation(parameter.span, a)?;
-                    }
-                }
-                if let Some(a) = result {
-                    self.check_annotation(span, a)?;
-                }
+            }
+            ExprKind::Typed {
+                expression,
+                annotation,
+            } => {
+                self.check_expression(span, *expression)?;
+                self.check_annotation(span, annotation)?;
             }
             ExprKind::If {
                 form,

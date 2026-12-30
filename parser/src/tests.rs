@@ -3,15 +3,33 @@ use ast::{ExprId, ExprKind, IfForm};
 use syntax::{Base, Delimiter, LineColumn, Literal, NumericIssues, Punct, TokenType};
 
 fn shape(parsed: &ParsedExpression<'_>, id: ExprId) -> String {
-    let child = |id| shape(parsed, id);
-    match &parsed.ast().get(id).unwrap().kind {
+    shape_in(parsed.ast(), id)
+}
+fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
+    let child = |id| shape_in(ast, id);
+    match &ast.get(id).unwrap().kind {
         ExprKind::Error => "error".into(),
         ExprKind::Unit { .. } => "unit".into(),
         ExprKind::Block {
             marker: Some(_), ..
         } => "action".into(),
         ExprKind::Block { .. } => "block".into(),
-        ExprKind::Lambda { .. } => "lambda".into(),
+        ExprKind::Closure {
+            parameter, body, ..
+        } => {
+            format!("closure({}, {})", child(*parameter), child(*body))
+        }
+        ExprKind::Discard => "_".into(),
+        ExprKind::Typed {
+            expression,
+            annotation,
+        } => {
+            format!(
+                "typed({}, {})",
+                child(*expression),
+                type_shape(&annotation.ty)
+            )
+        }
         ExprKind::If {
             form,
             condition,
@@ -52,7 +70,7 @@ fn shape(parsed: &ParsedExpression<'_>, id: ExprId) -> String {
         }
         // The parentheses of a single argument are left out.
         ExprKind::Call { callee, argument } => {
-            let argument = match parsed.ast().get(*argument).unwrap().kind {
+            let argument = match ast.get(*argument).unwrap().kind {
                 ExprKind::Group { expression, .. } => expression,
                 _ => *argument,
             };
@@ -310,7 +328,7 @@ fn commas_make_tuples_wherever_parentheses_appear() {
             DiagnosticKind::ExpectedExpression,
         ),
         ("(a b)", "tuple(a, b)", DiagnosticKind::MissingComma),
-        ("(a : b)", "group(a)", DiagnosticKind::UnexpectedToken),
+        ("(a = b)", "group(a)", DiagnosticKind::UnexpectedToken),
     ] {
         let parsed = parse_expression(source);
         assert_eq!(root_shape(&parsed), expected, "{source}");
@@ -767,13 +785,6 @@ fn consuming_builder_matches_expression_convenience_apis() {
     );
 }
 
-fn declaration_initializer(parsed: &ParsedFile<'_>, index: usize) -> ExprId {
-    let ast::Declaration::Const(binding) = &parsed.declarations()[index] else {
-        panic!("const declaration")
-    };
-    binding.initializer
-}
-
 #[test]
 fn approved_runtime_examples_parse_through_all_entry_points() {
     let document = include_str!("../../docs/lite-syntax-examples.md");
@@ -801,34 +812,7 @@ fn approved_runtime_examples_parse_through_all_entry_points() {
 }
 
 #[test]
-fn lambda_parameters_result_annotations_and_type_structure_are_retained() {
-    let source = "const add := |x: U24, y: U24,| => U24 x + y;";
-    let parsed = parse_file(source);
-    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics());
-    let ExprKind::Lambda {
-        parameters,
-        commas,
-        result,
-        body,
-        close,
-        ..
-    } = &parsed
-        .ast()
-        .get(declaration_initializer(&parsed, 0))
-        .unwrap()
-        .kind
-    else {
-        panic!()
-    };
-    assert_eq!(parameters.len(), 2);
-    assert_eq!(commas.len(), 2);
-    assert!(close.is_some());
-    let separator = result.as_ref().unwrap().separator.unwrap();
-    assert_eq!(&source[separator.byte_start..separator.byte_end], "=>");
-    assert!(matches!(
-        parsed.ast().get(*body).unwrap().kind,
-        ExprKind::Binary { .. }
-    ));
+fn function_types_keep_their_structure() {
     let parsed = parse_file(
         "type Op := ((U24) -> U1, U24,) -> (U24) -> (); type Unit := (); type Grouped := ((U24) -> U24);",
     );
@@ -851,41 +835,111 @@ fn lambda_parameters_result_annotations_and_type_structure_are_retained() {
 }
 
 #[test]
-fn unit_empty_calls_and_zero_parameter_lambdas_remain_distinct() {
-    clean("()", "unit");
-    for source in ["|| 42", "| | 42", "|| => U24 42", "|| ()"] {
-        let parsed = parse_expression(source);
-        assert!(!parsed.has_errors(), "{source}: {:?}", parsed.diagnostics());
-        let ExprKind::Lambda { parameters, .. } = &parsed.ast().get(parsed.root()).unwrap().kind
-        else {
-            panic!()
-        };
-        assert_eq!(parameters.as_slice(), []);
+fn closures_take_one_pattern_and_the_rest_of_the_expression() {
+    for (source, expected) in [
+        ("x => x + 1 | 2", "closure(x, Or(Plus(x, 1), 2))"),
+        ("x => y => x + y", "closure(x, closure(y, Plus(x, y)))"),
+        ("x => { y => x }", "closure(x, block)"),
+        ("T => T", "closure(T, T)"),
+        ("() => 42", "closure(unit, 42)"),
+        ("_ => 42", "closure(_, 42)"),
+        ("(x) => x", "closure(group(x), x)"),
+        ("(a, _) => a", "closure(tuple(a, _), a)"),
+        ("((a, b), c) => a", "closure(tuple(tuple(a, b), c), a)"),
+        ("(x: U3) => x", "closure(group(typed(x, U3)), x)"),
+        (
+            "(a: U3, (b, _: U1)) => a",
+            "closure(tuple(typed(a, U3), tuple(b, typed(_, U1))), a)",
+        ),
+        ("x => a if x else b", "closure(x, trailing(x, a, b))"),
+        ("if a then x => x else b", "if(a, closure(x, x), b)"),
+        // A closure can be an operand, since only its body is open-ended.
+        ("1 + x => x + 2", "Plus(1, closure(x, Plus(x, 2)))"),
+        (
+            "f(x => x + 1, 2)",
+            "call(f, tuple(closure(x, Plus(x, 1)), 2))",
+        ),
+        ("(x => x)(1)", "call(group(closure(x, x)), 1)"),
+        ("a | b", "Or(a, b)"),
+    ] {
+        clean(source, expected);
     }
-    let parsed = parse_expression("(|| 42)()");
-    assert!(!parsed.has_errors());
-    assert!(matches!(argument(&parsed), ExprKind::Unit { .. }));
+    let source = "x => y";
+    let parsed = parse_expression(source);
+    let root = parsed.ast().get(parsed.root()).unwrap();
+    let ExprKind::Closure { arrow, .. } = root.kind else {
+        panic!()
+    };
+    assert_eq!((arrow.byte_start, arrow.byte_end), (2, 4));
+    assert_eq!((root.span.byte_start, root.span.byte_end), (0, 6));
 }
 
 #[test]
-fn lambdas_bind_the_full_body_and_infix_bars_still_work() {
-    let parsed = parse_expression("|x| x + 1 | 2");
-    assert!(!parsed.has_errors());
-    let ExprKind::Lambda { body, .. } = parsed.ast().get(parsed.root()).unwrap().kind else {
-        panic!()
+fn malformed_closures_keep_their_parts() {
+    use DiagnosticKind::{
+        ExpectedExpression, ExpectedPattern, UnexpectedToken, UnsupportedOperator,
     };
-    assert_eq!(shape(&parsed, body), "Or(Plus(x, 1), 2)");
-    let parsed = parse_expression("f(|x| x + 1, |y| y)");
-    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics());
-    let ExprKind::Tuple {
-        elements, commas, ..
-    } = argument(&parsed)
-    else {
-        panic!()
-    };
-    assert_eq!(elements.len(), 2);
-    assert_eq!(commas.len(), 1);
-    clean("a | b", "Or(a, b)");
+    for (source, expected, diagnostics) in [
+        ("1 => a", "closure(1, a)", vec![ExpectedPattern]),
+        ("f(x) => a", "closure(call(f, x), a)", vec![ExpectedPattern]),
+        (
+            "(a, b + 1) => a",
+            "closure(tuple(a, Plus(b, 1)), a)",
+            vec![ExpectedPattern],
+        ),
+        ("x =>", "closure(x, error)", vec![ExpectedExpression]),
+        ("=> a", "error", vec![UnsupportedOperator(Punct::FatArrow)]),
+        (
+            "|x| x",
+            "Or(error, x)",
+            vec![UnsupportedOperator(Punct::Or)],
+        ),
+        // These belong in patterns.
+        ("_ + 1", "Plus(_, 1)", vec![ExpectedExpression]),
+        ("x => _", "closure(x, _)", vec![ExpectedExpression]),
+        ("f(x: U3)", "call(f, typed(x, U3))", vec![UnexpectedToken]),
+        (
+            "(x => (y: U3)) + _",
+            "Plus(group(closure(x, group(typed(y, U3)))), _)",
+            vec![UnexpectedToken, ExpectedExpression],
+        ),
+    ] {
+        recovers(source, expected, &diagnostics);
+    }
+}
+
+#[test]
+fn let_takes_patterns_and_const_takes_names() {
+    for (source, pattern) in [
+        ("{ let (a, b) := c; }", "tuple(a, b)"),
+        ("{ let (a: U3, _) := c; }", "tuple(typed(a, U3), _)"),
+        ("{ let (a, b): Pair(U3, U3) := c; }", "tuple(a, b)"),
+        ("{ let _ := c; }", "_"),
+        ("@{ let (a, b) <- c; }", "tuple(a, b)"),
+    ] {
+        let parsed = parse_expression(source);
+        assert_eq!(parsed.diagnostics(), [], "{source}");
+        let (_, statement) = parsed.ast().statements().next().unwrap();
+        let (ast::StmtKind::Let(binding) | ast::StmtKind::Bind(binding)) = &statement.kind else {
+            panic!()
+        };
+        assert_eq!(shape(&parsed, binding.pattern), pattern, "{source}");
+    }
+    let parsed = parse_expression("{ let f(x) := c; }");
+    assert_eq!(kinds(&parsed), [DiagnosticKind::ExpectedPattern]);
+    for source in [
+        "const (a, b) := c;",
+        "const _ := c;",
+        "const f(x: U3) := c;",
+        "const := c;",
+    ] {
+        let parsed = parse_file(source);
+        assert!(
+            kinds_file(&parsed).contains(&DiagnosticKind::ExpectedValueName),
+            "{source}"
+        );
+        assert_eq!(parsed.declarations().len(), 1);
+    }
 }
 
 #[test]
@@ -930,15 +984,15 @@ fn returns_belong_directly_in_action_blocks() {
     use DiagnosticKind::{MissingSemicolon, ReturnOutsideAction};
     for (source, returns, diagnostics) in [
         ("@{ ret 1; }", 1, vec![]),
-        ("|| @{ ret; }", 1, vec![]),
+        ("() => @{ ret; }", 1, vec![]),
         ("@{ if a then @{ ret 1; } else @{ ret 2; } }", 2, vec![]),
         ("{ let f := @{ ret 1; }; f }", 1, vec![]),
         ("@{ ret 1 }", 1, vec![MissingSemicolon]),
         ("{ ret 1; 2 }", 1, vec![ReturnOutsideAction]),
-        ("|| { ret 1; }", 1, vec![ReturnOutsideAction]),
+        ("() => { ret 1; }", 1, vec![ReturnOutsideAction]),
         ("@{ { ret 1; } }", 1, vec![ReturnOutsideAction]),
         (
-            "@{ let f := || { ret 1; }; ret 2; }",
+            "@{ let f := () => { ret 1; }; ret 2; }",
             2,
             vec![ReturnOutsideAction],
         ),
@@ -957,18 +1011,17 @@ fn returns_belong_directly_in_action_blocks() {
 
 #[test]
 fn binding_annotations_aliases_and_name_roles_recover_explicitly() {
-    let source = "const Bad: U3 := 1; type bad := U3; const _ := 1; const x := |v: U3| v; const y := |v: U3| => U3 v;";
+    let source = "const Bad: U3 := 1; type bad := U3; const _ := 1; const x := v => v; const y := (v: U3) => v;";
     let parsed = parse_file(source);
     assert_eq!(parsed.declarations().len(), 5);
     assert_eq!(
-        kinds_file(&parsed)
-            .iter()
-            .filter(|k| **k == DiagnosticKind::MissingConstType)
-            .count(),
-        2
+        kinds_file(&parsed),
+        [
+            DiagnosticKind::ExpectedValueName,
+            DiagnosticKind::ExpectedTypeName,
+            DiagnosticKind::ExpectedValueName,
+        ]
     );
-    assert!(kinds_file(&parsed).contains(&DiagnosticKind::ExpectedValueName));
-    assert!(kinds_file(&parsed).contains(&DiagnosticKind::ExpectedTypeName));
     let parsed = parse_expression("{ let x := ; let y: := 2; let z = 3; y }");
     assert!(parsed.has_errors());
     assert_eq!(parsed.ast().statements().len(), 3);
@@ -986,30 +1039,9 @@ fn kinds_file(parsed: &ParsedFile<'_>) -> Vec<DiagnosticKind> {
 }
 
 #[test]
-fn malformed_lambdas_retain_parameters_and_recognizable_bodies() {
-    let parsed = parse_expression("|x: U3 y: U3| x + y");
-    assert_eq!(kinds(&parsed), [DiagnosticKind::MissingComma]);
-    let ExprKind::Lambda { parameters, .. } = &parsed.ast().get(parsed.root()).unwrap().kind else {
-        panic!()
-    };
-    assert_eq!(parameters.len(), 2);
-    let parsed = parse_expression("|x: U3 { x }");
-    assert_eq!(kinds(&parsed), [DiagnosticKind::MissingBar]);
-    let ExprKind::Lambda { body, close, .. } = &parsed.ast().get(parsed.root()).unwrap().kind
-    else {
-        panic!()
-    };
-    assert!(close.is_none());
-    assert!(matches!(
-        parsed.ast().get(*body).unwrap().kind,
-        ExprKind::Block { .. }
-    ));
-}
-
-#[test]
 fn file_recovery_preserves_following_declarations_and_all_comments() {
     for source in [
-        "const f: () -> U3 := || { let x := 1; const next: U3 := 2;",
+        "const f: () -> U3 := () => { let x := 1; const next: U3 := 2;",
         "let wrong := 1; const next: U3 := 2;",
         "fun wrong() {} const next: U3 := 2;",
         "const bad: U3 := ; const next: U3 := 2; # tail",
@@ -1020,7 +1052,7 @@ fn file_recovery_preserves_following_declarations_and_all_comments() {
             panic!()
         };
         assert!(
-            matches!(last.name,ast::BindingName::Named { name, .. } if name.text == "next"),
+            shape_in(parsed.ast(), last.pattern) == "next",
             "{source}: {:?}",
             parsed.declarations()
         );
@@ -1064,10 +1096,10 @@ fn file_limits_preserve_completed_declarations_and_comments() {
 }
 
 #[test]
-fn deeply_nested_blocks_and_lambdas_stop_at_the_default_limit() {
+fn deeply_nested_blocks_and_closures_stop_at_the_default_limit() {
     for source in [
         "{".repeat(1000),
-        "|| ".repeat(1000),
+        "() => ".repeat(1000),
         "{ let x := ".repeat(1000),
         "{ ret ".repeat(1000),
         "@{ ret ".repeat(1000),
@@ -1109,13 +1141,13 @@ fn missing_member_names_preserve_statement_and_declaration_starters() {
 
 #[test]
 fn file_recovery_keeps_aliases_after_unclosed_blocks_and_respects_junk_nesting() {
-    let parsed = parse_file("const f: () -> U3 := || { let x := 1; type Next := U3;");
+    let parsed = parse_file("const f: () -> U3 := () => { let x := 1; type Next := U3;");
     assert_eq!(parsed.declarations().len(), 2);
     assert!(matches!(
         parsed.declarations()[1],
         ast::Declaration::Type(_)
     ));
-    let parsed = parse_file("const f: () -> U3 := || { type Local := U3; 1 }; type Next := U3;");
+    let parsed = parse_file("const f: () -> U3 := () => { type Local := U3; 1 }; type Next := U3;");
     assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics());
     assert_eq!(parsed.declarations().len(), 2);
     assert!(
@@ -1129,7 +1161,7 @@ fn file_recovery_keeps_aliases_after_unclosed_blocks_and_respects_junk_nesting()
     let ast::Declaration::Const(binding) = &parsed.declarations()[0] else {
         panic!()
     };
-    assert!(matches!(binding.name,ast::BindingName::Named {name,..} if name.text=="next"));
+    assert_eq!(shape_in(parsed.ast(), binding.pattern), "next");
 }
 
 fn recovers(source: &str, expected: &str, diagnostics: &[DiagnosticKind]) {
@@ -1317,11 +1349,6 @@ fn trailing_conditionals_bind_more_loosely_than_operators() {
     let parsed = parse_expression(source);
     let span = parsed.ast().get(parsed.root()).unwrap().span;
     assert_eq!(&source[span.byte_start..span.byte_end], "a if b else c");
-    let parsed = parse_expression("|x| x if a else b");
-    let ExprKind::Lambda { body, .. } = parsed.ast().get(parsed.root()).unwrap().kind else {
-        panic!()
-    };
-    assert_eq!(shape(&parsed, body), "trailing(a, x, b)");
 }
 
 #[test]
@@ -1366,8 +1393,8 @@ fn then_decides_whether_if_continues_a_braced_statement() {
             vec!["block", "if(trailing(b, a), c)"],
         ),
         (
-            "{ {} if f(|x, y| x) then d }",
-            vec!["block", "if(call(f, lambda), d)"],
+            "{ {} if f(x => x) then d }",
+            vec!["block", "if(call(f, closure(x, x)), d)"],
         ),
     ] {
         let expected: Vec<_> = expected.iter().map(ToString::to_string).collect();
@@ -1423,12 +1450,12 @@ fn malformed_trailing_conditionals_keep_their_remaining_parts() {
 #[test]
 fn conditional_token_soup_terminates_with_consistent_results() {
     let pieces = [
-        "if", "then", "else", "a", "{", "}", "(", ")", ";", ",", "|", "+", ".", "@", "let a", "<-",
-        "ret",
+        "if", "then", "else", "a", "{", "}", "(", ")", ";", ",", "|", "+", ".", "@", "=>", "_",
+        ": U3", "let a", "<-", "ret",
     ];
     let mut state = 1_usize;
     for _ in 0..20_000_u32 {
-        let mut source = String::from("|| { ");
+        let mut source = String::from("() => { ");
         for _ in 0..12_u32 {
             state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345) % (1 << 31_u32);
             source.push_str(pieces[(state >> 16_u32) % pieces.len()]);
@@ -1510,38 +1537,7 @@ fn type_arguments_nest_and_keep_their_punctuation() {
 }
 
 #[test]
-fn only_a_touching_parenthesis_starts_type_arguments() {
-    for (source, result, expected_body) in [
-        ("|x| => IO(U24) x", "IO[U24]", "x"),
-        ("|x| => IO(U24) (x)", "IO[U24]", "group(x)"),
-        ("|x| => IO(U24)(x)", "IO[U24]", "group(x)"),
-        (
-            "|x| => U24 (x + 1) * 2",
-            "U24",
-            "Star(group(Plus(x, 1)), 2)",
-        ),
-        ("|x| => U24\n(x)", "U24", "group(x)"),
-        ("|x| => U24/* note */(x)", "U24", "group(x)"),
-        (
-            "|x| => () -> IO(U24) (x)",
-            "Function(; IO[U24])",
-            "group(x)",
-        ),
-        ("|x| => () -> U24 (x)", "Function(; U24)", "group(x)"),
-    ] {
-        let parsed = parse_expression(source);
-        assert_eq!(kinds(&parsed), [], "{source}");
-        let ExprKind::Lambda {
-            result: Some(annotation),
-            body,
-            ..
-        } = &parsed.ast().get(parsed.root()).unwrap().kind
-        else {
-            panic!("{source}")
-        };
-        assert_eq!(type_shape(&annotation.ty), result, "{source}");
-        assert_eq!(shape(&parsed, *body), expected_body, "{source}");
-    }
+fn type_arguments_touch_the_type_name() {
     let parsed = parse_file("const a: IO (U24) := b;");
     assert_eq!(
         parsed.diagnostics()[0].kind,
@@ -1700,7 +1696,7 @@ fn arrows_bind_results_directly_in_action_blocks() {
         ("{ let a <- b; }", "bind <- b", vec![BindOutsideAction]),
         ("@{ { let a <- b; } }", "bind <- b", vec![BindOutsideAction]),
         (
-            "@{ || { let a <- b; } }",
+            "@{ () => { let a <- b; } }",
             "bind <- b",
             vec![BindOutsideAction],
         ),

@@ -195,48 +195,50 @@ fn statements_and_blocks_require_existing_cross_arena_children() {
 }
 
 #[test]
-fn lambda_annotations_and_parameter_names_are_source_checked() {
-    let mut builder = AstBuilder::new("|x|x");
-    let body = builder.alloc(ExprKind::Error, span(3, 4)).unwrap();
-    let mut parameters = vec![Parameter {
-        name: BindingName::Named {
-            name: Name {
-                text: "wrong",
-                kind: NameKind::Ordinary { uppercase: None },
+fn closures_and_typed_patterns_check_their_parts() {
+    let mut builder = AstBuilder::new("(x: U3) => x");
+    let name = builder.alloc(ExprKind::Error, span(1, 2)).unwrap();
+    let body = builder.alloc(ExprKind::Error, span(11, 12)).unwrap();
+    let typed = |text, separator| ExprKind::Typed {
+        expression: name,
+        annotation: Box::new(Annotation {
+            separator: Some(separator),
+            ty: TypeExpr {
+                kind: TypeKind::Name(Name {
+                    text,
+                    kind: NameKind::Proper { underscore: None },
+                }),
+                span: span(4, 6),
             },
-            span: span(1, 2),
-        },
-        annotation: None,
-        span: span(1, 2),
-    }];
-    let lambda = |parameters| ExprKind::Lambda {
-        parameters,
-        commas: vec![],
-        open: span(0, 1),
-        close: Some(span(2, 3)),
-        result: None,
-        body,
+        }),
     };
     assert_eq!(
-        builder.alloc(lambda(parameters.clone()), span(0, 4)),
+        builder.alloc(typed("U4", span(2, 3)), span(1, 6)),
         Err(BuildError::InvalidText)
     );
-    parameters[0].name = BindingName::Discard(span(1, 2));
-    parameters[0].annotation = Some(Annotation {
-        separator: None,
-        ty: TypeExpr {
-            kind: TypeKind::Name(Name {
-                text: "bad",
-                kind: NameKind::Proper { underscore: None },
-            }),
-            span: span(1, 2),
-        },
-    });
     assert_eq!(
-        builder.alloc(lambda(parameters), span(0, 4)),
-        Err(BuildError::InvalidText)
+        builder.alloc(typed("U3", span(6, 7)), span(1, 6)),
+        Err(BuildError::InvalidSpan)
     );
-    assert_eq!(builder.len(), 1);
+    let parameter = builder.alloc(typed("U3", span(2, 3)), span(1, 6)).unwrap();
+    let closure = |parameter, arrow| ExprKind::Closure {
+        parameter,
+        arrow,
+        body,
+    };
+    let arrow = span(8, 10);
+    for (kind, error) in [
+        (closure(ExprId(3), arrow), BuildError::InvalidChild),
+        (closure(parameter, span(8, 13)), BuildError::InvalidSpan),
+    ] {
+        assert_eq!(builder.alloc(kind, span(0, 12)), Err(error));
+    }
+    assert_eq!(builder.len(), 3);
+    assert!(
+        builder
+            .alloc(closure(parameter, arrow), span(0, 12))
+            .is_ok()
+    );
 }
 
 #[test]
@@ -244,7 +246,7 @@ fn inline_declarations_reject_invalid_initializers_and_types() {
     let mut builder = AstBuilder::new("a");
     let declaration = Declaration::Const(Binding {
         keyword: span(0, 0),
-        name: BindingName::Missing(span(0, 0)),
+        pattern: ExprId(0),
         annotation: None,
         assignment: None,
         initializer: ExprId(0),
@@ -259,7 +261,7 @@ fn inline_declarations_reject_invalid_initializers_and_types() {
     assert_eq!(builder.validate_declaration(&declaration), Ok(()));
     let alias = TypeAlias {
         keyword: span(0, 0),
-        name: BindingName::Missing(span(0, 0)),
+        name: ExprId(0),
         assignment: None,
         target: TypeExpr {
             kind: TypeKind::Unit {
@@ -315,7 +317,8 @@ fn conditionals_check_children_and_keyword_spans() {
 
 #[test]
 fn type_arguments_check_names_punctuation_and_children() {
-    let builder = AstBuilder::new("IO(U3,)");
+    let mut builder = AstBuilder::new("IO(U3,)");
+    builder.alloc(ExprKind::Error, span(0, 0)).unwrap();
     let name = |text| Name {
         text,
         kind: NameKind::Proper { underscore: None },
@@ -323,7 +326,7 @@ fn type_arguments_check_names_punctuation_and_children() {
     let check = |text, name_span, comma, close, argument| {
         builder.validate_declaration(&Declaration::Type(TypeAlias {
             keyword: span(0, 0),
-            name: BindingName::Missing(span(0, 0)),
+            name: ExprId(0),
             assignment: None,
             target: TypeExpr {
                 kind: TypeKind::Apply {
@@ -380,39 +383,36 @@ fn type_arguments_check_names_punctuation_and_children() {
 fn action_blocks_check_markers_and_bindings() {
     let source = "@{ let a <- b; }";
     let mut builder = AstBuilder::new(source);
-    let bind = |name, arrow| {
+    let bind = |pattern, arrow| {
         StmtKind::Bind(Binding {
             keyword: span(3, 6),
-            name: BindingName::Named {
-                name: Name {
-                    text: name,
-                    kind: NameKind::Ordinary { uppercase: None },
-                },
-                span: span(7, 8),
-            },
+            pattern,
             annotation: None,
             assignment: Some(arrow),
-            initializer: ExprId(0),
+            initializer: ExprId(1),
             semicolon: Some(span(13, 14)),
             span: span(3, 14),
         })
     };
+    let pattern = builder.alloc(ExprKind::Error, span(7, 8)).unwrap();
     let whole = span(3, 14);
     let arrow = span(9, 11);
     assert_eq!(
-        builder.alloc_statement(bind("a", arrow), whole),
+        builder.alloc_statement(bind(pattern, arrow), whole),
         Err(BuildError::InvalidChild)
     );
     builder.alloc(ExprKind::Error, span(12, 13)).unwrap();
     assert_eq!(
-        builder.alloc_statement(bind("x", arrow), whole),
-        Err(BuildError::InvalidText)
+        builder.alloc_statement(bind(ExprId(2), arrow), whole),
+        Err(BuildError::InvalidChild)
     );
     assert_eq!(
-        builder.alloc_statement(bind("a", span(9, 15)), whole),
+        builder.alloc_statement(bind(pattern, span(9, 15)), whole),
         Err(BuildError::InvalidSpan)
     );
-    let statement = builder.alloc_statement(bind("a", arrow), whole).unwrap();
+    let statement = builder
+        .alloc_statement(bind(pattern, arrow), whole)
+        .unwrap();
     let block = |marker| ExprKind::Block {
         marker: Some(marker),
         statements: vec![statement],

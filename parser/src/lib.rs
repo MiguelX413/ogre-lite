@@ -20,7 +20,7 @@
 //! ```
 //! use parser::{parse_file, Parser};
 //!
-//! let source = "type Word := U24; const add := |x: Word, y: Word| => Word x + y;";
+//! let source = "type Word := U24; const add := (x: Word) => (y: Word) => x + y;";
 //! let parsed = parse_file(source);
 //! assert!(!parsed.has_errors());
 //! assert_eq!(parsed.declarations().len(), 2);

@@ -4,8 +4,7 @@ mod nodes;
 mod validation;
 
 pub use nodes::{
-    Annotation, Binding, BindingName, Declaration, Parameter, Stmt, StmtId, StmtKind, TypeAlias,
-    TypeExpr, TypeKind,
+    Annotation, Binding, Declaration, Stmt, StmtId, StmtKind, TypeAlias, TypeExpr, TypeKind,
 };
 
 use std::fmt::{Display, Formatter};
@@ -116,14 +115,18 @@ pub enum ExprKind<'src> {
         open: Span,
         close: Option<Span>,
     },
-    /// Parameters preserve source sugar; lowering performs currying.
-    Lambda {
-        parameters: Vec<Parameter<'src>>,
-        commas: Vec<Span>,
-        open: Span,
-        close: Option<Span>,
-        result: Option<Box<Annotation<'src>>>,
+    /// `parameter => body`. The parameter is a pattern written as an expression.
+    Closure {
+        parameter: ExprId,
+        arrow: Span,
         body: ExprId,
+    },
+    /// `_`, which is only meaningful in a pattern.
+    Discard,
+    /// `(name: Type)`, as an element inside the parentheses.
+    Typed {
+        expression: ExprId,
+        annotation: Box<Annotation<'src>>,
     },
     If {
         form: IfForm,

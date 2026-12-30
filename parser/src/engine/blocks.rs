@@ -1,7 +1,7 @@
 use super::{
     Annotation, Binding, Declaration, Delimiter, DiagnosticKind, ExprId, ExprKind, Frame, Keyword,
     PREFIX, ParsedFile, Parser, Punct, Span, StmtId, StmtKind, TokenType, TypeAlias, boundary,
-    closing, cover, functions, opening, opens_block, point,
+    closing, cover, functions::Target, opening, opens_block, point,
 };
 
 /// What directly contains a binding or return.
@@ -57,7 +57,12 @@ impl<'src> Parser<'src> {
     fn binding(&mut self, depth: usize, scope: Scope) -> Option<(Binding<'src>, bool)> {
         let keyword = self.take().span;
         let constant = scope == Scope::File;
-        let name = self.binding_name(false, !constant);
+        let target = if constant {
+            Target::Constant
+        } else {
+            Target::Local
+        };
+        let pattern = self.target(target, depth + 1)?;
         let mut annotation = self.annotation(Punct::Colon, depth + 1).ok()?;
         if annotation.is_none()
             && matches!(self.current().token_type, TokenType::ProperIdent { .. })
@@ -81,17 +86,11 @@ impl<'src> Parser<'src> {
         }
         let assignment = arrow.or_else(|| self.assignment());
         let initializer = self.expression(0, depth + 1)?;
-        if constant && annotation.is_none() && !self.complete_lambda(initializer) {
-            self.diagnose(
-                DiagnosticKind::MissingConstType,
-                functions::binding_name_span(name),
-            );
-        }
         let semicolon = self.semicolon();
         let span = cover(keyword, semicolon.unwrap_or(self.span(initializer)));
         let binding = Binding {
             keyword,
-            name,
+            pattern,
             annotation,
             assignment,
             initializer,
@@ -100,20 +99,9 @@ impl<'src> Parser<'src> {
         };
         Some((binding, arrow.is_some()))
     }
-    fn complete_lambda(&self, mut id: ExprId) -> bool {
-        loop {
-            match &self.builder.get(id).expect("allocated initializer").kind {
-                ExprKind::Group { expression, .. } => id = *expression,
-                ExprKind::Lambda {
-                    parameters, result, ..
-                } => return result.is_some() && parameters.iter().all(|p| p.annotation.is_some()),
-                _ => return false,
-            }
-        }
-    }
     pub(super) fn alias(&mut self, depth: usize) -> Option<TypeAlias<'src>> {
         let keyword = self.take().span;
-        let name = self.binding_name(true, false);
+        let name = self.target(Target::Type, depth + 1)?;
         let assignment = self.assignment();
         let target = self.parse_type(depth + 1)?;
         let semicolon = self.semicolon();
@@ -309,6 +297,7 @@ impl<'src> Parser<'src> {
             let Some(declaration) = result else {
                 break;
             };
+            self.report_misplaced();
             self.builder
                 .validate_declaration(&declaration)
                 .expect("source-bounded file declaration");

@@ -87,7 +87,6 @@ impl Conditionals {
     pub(super) fn new(tokens: &[Token<'_>]) -> Self {
         let mut result = Self::default();
         let mut outer = Vec::new();
-        let mut close = None;
         let mut pending = PendingIfs::default();
         let mut previous = None;
         for (index, token) in tokens.iter().enumerate() {
@@ -103,9 +102,9 @@ impl Conditionals {
                 if expected == Delimiter::CurlyRight && previous.is_some_and(ends_operand) {
                     pending.missing_then();
                 }
-                outer.push((close.replace(expected), std::mem::take(&mut pending)));
+                outer.push(std::mem::take(&mut pending));
             } else if closing(kind).is_some() {
-                (close, pending) = outer.pop().unwrap_or_default();
+                pending = outer.pop().unwrap_or_default();
             } else {
                 match kind {
                     TokenType::Keyword(Keyword::If) => pending.push(index, previous),
@@ -122,11 +121,8 @@ impl Conditionals {
                     }
                     TokenType::Keyword(Keyword::Const) => {
                         outer.clear();
-                        close = None;
                         pending.0.clear();
                     }
-                    // Outside calls, commas only separate lambda parameters.
-                    TokenType::Punct(Punct::Comma) if close != Some(Delimiter::ParRight) => {}
                     _ if boundary(kind) => pending.0.clear(),
                     _ => {}
                 }

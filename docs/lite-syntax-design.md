@@ -34,10 +34,10 @@ aliases, and reject duplicate aliases in the same scope. Alias cycles are later
 errors. Primitive integer type names cannot be redefined.
 
 Types and values share one namespace. Type aliases use uppercase-starting
-ProperIdent names. Const/let bindings and lambda parameters use ordinary Ident
+ProperIdent names. Const and let bindings use ordinary Ident
 names, starting with lowercase letters or underscores, preserving existing
 lexical casing rules and validity metadata. `_count` is valid; standalone _ is
-only a discarded local binding or unnamed parameter, never a const or alias name.
+only a pattern that discards a value, never a const or alias name.
 This supersedes allowing either identifier category for declarations/parameters.
 
 Bool is not a special language type or keyword. Core source defines
@@ -52,60 +52,62 @@ Files contain source-ordered const declarations and type aliases, not executable
 statements or named-function declarations. Empty files are valid; main has no
 parser-specific status. There are no prototypes or bodyless declarations.
 
-Constants use `const name: Type := expression;`, with the binding annotation
-optional when the initializer is a lambda with every parameter type and the final
-body result explicitly annotated. Initializers are mandatory. Constants are
-compile-time values; lambda expressions count without executing their bodies.
+Constants use `const name: Type := expression;`, with a type that
+can be omitted when it can be inferred. Type checking will report where it can't,
+as in `const f := x => x;`. Initializers are mandatory. Constants are compile-time
+values; closures count without executing their bodies.
 No runtime global initialization is introduced. The evaluator's operations are
 not selected yet.
 
 Locals use `let name := expression;` or `let name: Type := expression;`. They are
 immutable, require initializers, and enter scope after their initializer. Local
 bindings may shadow preceding bindings, parameters, or outer locals. `let _`
-discards its initializer; const _ is invalid. Const is file-only and let block-only.
+discards its initializer, and `let (a, b) := pair;` takes a tuple apart. A const needs
+a single name. Const is file-only and let block-only.
 
-## Lambdas, calls, and currying
+## Closures, calls, and currying
 
-Lambda syntax is `|parameters| expression`, with optional individual parameter
-annotations, unnamed _ slots, and trailing commas. Both `|| body` and `| | body`
-are zero-parameter forms. An optional `=> Type` annotates the final body's result,
-with either a block or unbraced expression after it. Function types use ->.
+A closure is written `pattern => body` and takes exactly one argument. A function of
+several arguments returns another function: `x => y => x + y` means
+`x => (y => x + y)`. The body is any expression and extends as far as it can, through
+an enclosing comma, semicolon, closer, or EOF. Braces are only needed for several
+steps. A closure can be an operand, so `1 + x => x` means `1 + (x => x)`; calling one
+immediately requires grouping. Function types use `->`.
 
-Lambdas are first-class values with immutable by-value captures retained for as
+The pattern is a name, `_`, `()`, or a tuple of patterns, any of them in parentheses.
+In parentheses a pattern can also state its type: `(n: U24) => n + 1` or
+`(a: U24, _) => a`. Result types belong in the type of the name being defined. `_` and
+`: Type` are errors outside patterns, although an expression can be parsed around them.
+Whether a pattern can fail to match, and duplicate names in one, are later checks.
+
+Closures are first-class values with immutable by-value captures retained for as
 long as needed, including when returned. No capture annotations or user-facing
 lifetime parameters are required. Mutable captures and storage implementation
 are deferred.
 
-Currying is fundamental: `|x, y| body` means `|x| |y| body` and `(A, B) -> C` means
-`(A) -> (B) -> C`. A call passes one argument, so `f(a)(b)` passes two in turn. Partial application returns
-the remaining function. Evaluation is incremental: evaluate f, evaluate a, apply,
-then evaluate b and apply again. `f(a, b)` passes one tuple instead, and `f()` passes
-unit. The parenthesis must touch the function; `f (a)` is an error.
+A call passes one argument, so `f(a)(b)` passes two in turn, and partial application
+returns the remaining function. Evaluation is incremental: evaluate f, evaluate a,
+apply, then evaluate b and apply again. `f(a, b)` passes one tuple instead, and `f()`
+passes unit. The parenthesis must touch the function; `f (a)` is an error.
 
-Unbraced lambda bodies include the full expression through an enclosing comma,
-semicolon, closer, or EOF. Immediate lambda invocation requires grouping.
-Bars introduce lambdas in operand position, preserving infix | otherwise; no new
-|| token is introduced. File names are visible throughout the file, permitting
-forward references and recursion through function bodies. Later analysis rejects
-constant-value dependency cycles.
+File names are visible throughout the file, permitting forward references and
+recursion through function bodies. Later analysis rejects constant-value dependency
+cycles.
 
-Function types nest, associate right, support grouping and trailing parameter
-commas, and have zero-argument forms `() -> Type`. `(a, b)` is a tuple value of any
+Function types nest, associate right, and support grouping. `(A, B) -> C` means
+`(A) -> (B) -> C`, with an optional trailing comma, and `() -> C` takes unit. `(a, b)` is a tuple value of any
 length; tuple types remain deferred. Standalone () is the primitive unit type and value, distinct from a
 zero-argument parameter list by context. Core may
 define `type Unit := ();` through the ordinary alias mechanism.
 
 A type name can take arguments, as in `IO(U24)`, `IO(())`, or `Pair(U3, U24,)`.
 At least one argument is required, and a trailing comma is allowed. The opening
-parenthesis must touch the name. After a space it isn't part of the type:
-`|x| => U24 (x + 1)` returns `U24` and has the body `(x + 1)`, while
-`|m| => IO(U24) m` returns `IO(U24)`.
+parenthesis must touch the name.
 `IO` is an ordinary name; which names accept arguments is a later type-checking rule.
 
-Expected types supply lambda parameter/results. Local inference is monomorphic
+Expected types supply the types of closure parameters and results. Local inference is monomorphic
 within the enclosing function body, including later-use constraints. Missing or
-incompatible inferred types are later errors. A missing lambda result annotation
-means inference/contextual checking, not an implicit unit result.
+incompatible inferred types are later errors.
 
 ## Blocks
 
@@ -142,7 +144,7 @@ blocks or conditional branches. Write
 `if ready then @{ start; } else @{ wait; }`, and likewise
 `@{ start; } if ready else @{ wait; }`. An unmarked block is pure even inside an
 action block, so `<-` and `ret` are errors directly inside it. `ret` ends only the
-action block that directly contains it, never an enclosing block or lambda.
+action block that directly contains it, never an enclosing block or closure.
 
 The syntax isn't tied to IO. Which types it accepts is a later type-checking rule,
 as is checking that steps are actions. Parsing retains unreachable syntax.
@@ -175,7 +177,8 @@ semicolons before a new `if`.
 
 The AST stores expressions and statements in separate arenas with ExprId and
 StmtId indices. Children must exist before parents, including across arenas.
-Lambda, Block, and If are expression nodes. If records its leading or trailing
+Closure, Block, and If are expression nodes. A pattern is an ordinary expression
+node, checked when the binding or `=>` that uses it is parsed. If records its leading or trailing
 form, its keyword spans, and an optional else branch. Blocks retain an optional `@`
 span, ordered statements, and an optional final ExprId. `let name <- action;` is a
 Bind statement, separate from Let.
@@ -184,8 +187,8 @@ arena is needed. Alias statements/file declarations retain inline type syntax.
 
 Types are inline spanned Name, Apply, Unit, Function, Group, or Error nodes with boxed
 children where necessary. Omitted annotations differ from malformed Error types. Preserve
-missing parameter/type slots and distinguish ignored names from missing names.
-Retain keyword, colon, :=, =>, ->, comma, bar, semicolon, and delimiter spans,
+missing type slots; a missing name is an Error expression, while `_` is a Discard.
+Retain keyword, colon, :=, =>, ->, comma, semicolon, and delimiter spans,
 including explicit missing-punctuation data. Preserve borrowed raw leaves,
 lexical metadata, all tokens, comments, and source-ordered structured diagnostics.
 
@@ -206,8 +209,7 @@ Source convenience APIs return results directly; token APIs return Result.
 
 Missing required semicolons preserve following starters/closers. Retain malformed
 bindings, missing syntax, and Error initializers. Consume wrong = with a diagnostic
-without accepting it as :=. Diagnose missing const type information unless a
-complete explicit lambda signature supplies it.
+without accepting it as :=.
 
 Diagnose empty type argument lists. Unexpected text in a closed argument list is
 skipped, retaining the arguments around it.
@@ -215,9 +217,7 @@ skipped, retaining the arguments around it.
 Retain misplaced `<-` bindings and returns with diagnostics. A marker without a block
 is reported, and the expression after it is retained.
 
-Recover missing lambda commas while retaining later parameters. Missing bars
-before recognizable bodies preserve those bodies. Ambiguous cases may recover
-conservatively. Const is a recovery boundary for unclosed blocks so later file
+An expression that isn't a pattern is retained where one is required, with a diagnostic. Const is a recovery boundary for unclosed blocks so later file
 declarations survive. In file mode, a type alias also ends an unclosed block
 when no matching block closer is ahead; aliases in balanced blocks remain local.
 
@@ -226,7 +226,7 @@ A missing `then` keeps the following branch. Unexpected text before a matching
 `then` or `else` is reported, and the expression after it is retained.
 
 Combined max_nodes counts expressions, statements, inline types, and file
-declarations. Max_depth covers types, lambdas, blocks,
+declarations. Max_depth covers types, closures, blocks,
 and conditionals, including each link of an `else if` chain. Defaults remain depth
 256, nodes 100,000, diagnostics 100. Hard limits stop structural parsing, preserve
 completed file declarations and all tokens/comments, and maintain the expression
@@ -236,7 +236,7 @@ including cloning, comparison, formatting, and destruction. Large custom depths
 can grow beyond the initial thread stack while retaining the configured budgets.
 The extra stack storage uses memory; growth does not bypass resource limits.
 
-Tests cover keywords, lambdas/types/currying syntax, aliases, blocks, statements,
+Tests cover keywords, closures, patterns, types, aliases, blocks, statements,
 raw metadata/spans, recovery, API equivalence, supplied buffers, and shared budgets.
 The first Ogre code block in the example catalog is parsed by the test suite.
 Comments are preserved as source-ordered AST trivia. Token validation, limits,

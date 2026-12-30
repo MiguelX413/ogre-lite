@@ -1,6 +1,6 @@
 # Ogre Lite expression parser
 
-The expression entry point parses one complete expression, including lambdas,
+The expression entry point parses one complete expression, including closures,
 blocks, and unit values. File parsing and the extended grammar are covered by the
 [Lite syntax specification](lite-syntax-design.md). Type checking and code
 generation remain future work. Source text follows the
@@ -76,11 +76,11 @@ references; its caller supplies accurate line/column positions.
 Each expression has a full `Span`, using the byte and line/scalar-column ranges
 from the lexical specification. Unary, binary, and comparison operators have
 separate symbol spans. Member names and their dots retain separate spans too.
-Group, Tuple, Unit, Block, Lambda, and Index nodes store opening spans and optional
+Group, Tuple, Unit, Block, and Index nodes store opening spans and optional
 closing spans; `None` records a missing closer rather than an invented source
 delimiter. A Block also has a marker span when written `@{ … }`.
 
-Node forms are `Error`, `Name`, `Literal`, `Unit`, `Group`, `Tuple`, `Lambda`, `Block`,
+Node forms are `Error`, `Name`, `Literal`, `Unit`, `Group`, `Tuple`, `Closure`, `Discard`, `Typed`, `Block`,
 `Unary`, `Binary`, `CompareChain`, `Call`, `Member`, and `Index`. Tuples also
 retain comma spans. A Call refers to its callee and to the Unit, Group, or Tuple
 node it passes. Statement nodes occupy a separate typed arena; types remain
@@ -100,7 +100,7 @@ malformed comments as well.
 
 ## Grammar and precedence
 
-Primary expressions include names, literals, lambdas, blocks, `@{ … }` action
+Primary expressions include names, literals, blocks, `@{ … }` action
 blocks, `if … then` conditionals, and parenthesized expressions. Empty parentheses produce Unit;
 one expression in parentheses is a Group, and two or more separated by commas are
 a Tuple. Tuples may have any length and a trailing comma, and they don't flatten:
@@ -143,11 +143,13 @@ Precedence is listed from tightest to loosest:
 Thus `-2 ** 2` is `(-2) ** 2`, `2 ** 3 ** 2` is `2 ** (3 ** 2)`,
 `2 ** -3` is allowed, and `a + b << c` is `(a + b) << c`. Tokenizer aliases,
 such as `不` for `!`, retain their operator meaning. No operator is evaluated by
-the parser. An operand-position `|` begins a lambda whose body includes the full
-following expression. Infix `|` remains a binary operator. Lambda and function-type
-lists retain source sugar for later curried lowering.
+the parser.
 
-An `if … then` conditional may appear wherever an operand can. Like a lambda
+An operand followed by `=>` begins a closure, whose body includes the full following
+expression. The operand must be a pattern. See
+[Closures](lite-syntax-design.md#closures-calls-and-currying).
+
+An `if … then` conditional may appear wherever an operand can. Like a closure's
 body, its last branch includes the full following expression. See
 [Conditionals](lite-syntax-design.md#conditionals) for both forms.
 
@@ -160,7 +162,7 @@ the result of `(a < b)` with `c`, rather than forming a mixed chain.
 
 Assignment expressions, quantifiers, `++`/`--`, and the special `%`/`|`
 arithmetic variants are unsupported. `:=`, `->`, and `=>` have defined roles in
-bindings, types, and lambda annotations; they are not binary expression operators.
+bindings, types, and closures; they are not binary expression operators.
 `<-` is not a token. A `let` binding recognizes an adjacent `<` and `-` in place of `:=`.
 Unsupported operator tokens remain whole during recovery; `++x` is not
 reinterpreted as two unary pluses.
@@ -190,6 +192,7 @@ Recovery preserves useful structure:
 | `f(a @ [b(c], d)` | A tuple of `a` and `d`; recovery diagnoses the skipped mismatch |
 | `items[i j]` | The first expression is retained; extra text is diagnosed |
 | `@f(x)` | The call `f(x)`; the marker is diagnosed because no block follows |
+| `f(x) => a` | A closure whose parameter isn't a pattern |
 | `value.` | Member with its base and dot, but no name |
 | `a b` | Root `a`, with one trailing-input diagnostic covering `b` |
 

@@ -9,11 +9,12 @@ use crate::{
     ParsedExpression, ParsedFile,
 };
 use ast::{
-    Annotation, AstBuilder, AstComment, BinaryOp, Binding, BindingName, ComparisonLink,
-    ComparisonOp, Declaration, ElseBranch, ExprId, ExprKind, IfForm, MemberName, Name, NameKind,
-    Parameter, StmtId, StmtKind, TypeAlias, TypeExpr, TypeKind, UnaryOp,
+    Annotation, AstBuilder, AstComment, BinaryOp, Binding, ComparisonLink, ComparisonOp,
+    Declaration, ElseBranch, ExprId, ExprKind, IfForm, MemberName, Name, NameKind, StmtId,
+    StmtKind, TypeAlias, TypeExpr, TypeKind, UnaryOp,
 };
 use conditionals::Conditionals;
+use std::collections::BTreeMap;
 use syntax::{Comment, Delimiter, Keyword, Literal, Punct, Span, Token, TokenType};
 
 const POSTFIX: u8 = 23;
@@ -97,7 +98,9 @@ fn starts_expression(kind: TokenType) -> bool {
             | TokenType::Literal(_)
             | TokenType::Keyword(Keyword::If)
             | TokenType::Delimiter(Delimiter::ParLeft | Delimiter::CurlyLeft)
-            | TokenType::Punct(Punct::Plus | Punct::Minus | Punct::Not | Punct::Tilde | Punct::Or)
+            | TokenType::Punct(
+                Punct::Plus | Punct::Minus | Punct::Not | Punct::Tilde | Punct::Underscore
+            )
     )
 }
 /// Whether the first token other than a comment opens a block.
@@ -218,6 +221,8 @@ struct Parser<'src> {
     nodes: usize,
     file_mode: bool,
     conditionals: Conditionals,
+    /// Diagnostics for `_` and `: Type`, by position, unless a pattern accepts them.
+    misplaced: BTreeMap<usize, (DiagnosticKind, Span)>,
 }
 
 impl<'src> Parser<'src> {
@@ -244,6 +249,9 @@ impl<'src> Parser<'src> {
     }
     fn span(&self, id: ExprId) -> Span {
         self.builder.get(id).expect("allocated expression").span
+    }
+    fn kind(&self, id: ExprId) -> &ExprKind<'src> {
+        &self.builder.get(id).expect("allocated expression").kind
     }
     fn diagnose(&mut self, kind: DiagnosticKind, span: Span) {
         self.diagnostics.push(Diagnostic::syntax(kind, span));
@@ -450,6 +458,11 @@ impl<'src> Parser<'src> {
                 )
             }
             TokenType::Delimiter(Delimiter::ParLeft) => self.parenthesized(depth),
+            TokenType::Punct(Punct::Underscore) => {
+                self.take();
+                self.only_in_pattern(DiagnosticKind::ExpectedExpression, token.span);
+                self.alloc(ExprKind::Discard, token.span)
+            }
             TokenType::Punct(p @ (Punct::Plus | Punct::Minus | Punct::Not | Punct::Tilde)) => {
                 self.take();
                 let op = match p {
@@ -500,7 +513,7 @@ impl<'src> Parser<'src> {
             if boundary(token.token_type) && token.token_type != TokenType::Punct(Punct::Comma) {
                 break;
             }
-            elements.push(self.expression(0, depth + 1)?);
+            elements.push(self.element(depth)?);
             let next = self.current();
             if next.token_type == TokenType::Punct(Punct::Comma) {
                 commas.push(self.take().span);
@@ -523,7 +536,7 @@ impl<'src> Parser<'src> {
         }
         if let [element] = elements[..]
             && !commas.is_empty()
-            && !self.is_error(element)
+            && !matches!(self.kind(element), ExprKind::Error)
         {
             // `(a,)` is neither a group nor a tuple.
             let location = point(self.current().span);
@@ -547,9 +560,22 @@ impl<'src> Parser<'src> {
         };
         self.alloc(kind, cover(open, end))
     }
-    fn is_error(&self, id: ExprId) -> bool {
-        let node = self.builder.get(id).expect("allocated expression");
-        matches!(node.kind, ExprKind::Error)
+    /// Parses an expression in parentheses, with its type if it has one.
+    fn element(&mut self, depth: usize) -> Option<ExprId> {
+        let expression = self.expression(0, depth + 1)?;
+        let Some(annotation) = self.annotation(Punct::Colon, depth + 1).ok()? else {
+            return Some(expression);
+        };
+        let colon = annotation.separator.expect("parsed separator");
+        self.only_in_pattern(DiagnosticKind::UnexpectedToken, colon);
+        let span = cover(self.span(expression), annotation.ty.span);
+        self.alloc(
+            ExprKind::Typed {
+                expression,
+                annotation: Box::new(annotation),
+            },
+            span,
+        )
     }
     /// Whether the current `(` or `[` applies to the expression before it.
     fn applies(&mut self, base: ExprId) -> bool {
@@ -567,7 +593,7 @@ impl<'src> Parser<'src> {
         if self.previous() == Some(TokenType::Delimiter(Delimiter::CurlyRight)) {
             return false;
         }
-        if !self.is_error(base) {
+        if !matches!(self.kind(base), ExprKind::Error) {
             self.diagnose(DiagnosticKind::SpaceBeforeArgument, token.span);
         }
         true
@@ -644,7 +670,6 @@ impl<'src> Parser<'src> {
         let mut left = match self.current().token_type {
             TokenType::Delimiter(Delimiter::CurlyLeft) => self.block(None, depth)?,
             TokenType::Punct(Punct::At) => self.action_block(depth)?,
-            TokenType::Punct(Punct::Or) => self.lambda(depth)?,
             TokenType::Keyword(Keyword::If) => self.conditional(depth)?,
             _ => self.primary(depth)?,
         };
@@ -663,6 +688,11 @@ impl<'src> Parser<'src> {
                     };
                     continue;
                 }
+            }
+            // The body extends as far as it can, whatever precedes the parameter.
+            if token.token_type == TokenType::Punct(Punct::FatArrow) {
+                left = self.closure(left, depth)?;
+                continue;
             }
             if TRAILING_IF >= min_bp && self.at_trailing_if() {
                 left = self.trailing_conditional(left, depth)?;
@@ -720,6 +750,7 @@ impl<'src> Parser<'src> {
     }
     fn finish(mut self) -> ParsedExpression<'src> {
         let root = if let Some(root) = self.expression(0, 1) {
+            self.report_misplaced();
             let next = self.current();
             if next.token_type != TokenType::Eof {
                 let last = self.tokens[self.cursor..]
@@ -774,6 +805,7 @@ fn parser<'src>(
         aborted: None,
         nodes: 0,
         file_mode: false,
+        misplaced: BTreeMap::new(),
     }
 }
 
