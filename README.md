@@ -20,8 +20,8 @@ For example, this source parses as a file:
 ```ogre
 type Bool := U1;
 const true: Bool := 1;
-const add: (U24) -> (U24) -> U24 := x => y => x + y;
-const add_two: (U24) -> U24 := add(2);
+const add: U24 -> U24 -> U24 := x => y => x + y;
+const add_two: U24 -> U24 := add(2);
 ```
 
 Integer names such as U24 remain type-name syntax until type resolution.

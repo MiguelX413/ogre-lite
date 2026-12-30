@@ -3,7 +3,6 @@
 The parser implements this syntax contract. Semantic rules described here guide
 future stages; they are not executed by parsing. This document supersedes
 conflicting earlier interview proposals. See the [review examples](lite-syntax-examples.md).
-Type functions and kinds are [deferred separately](lite-type-functions-exploration.md).
 
 ## Scope and delivery
 
@@ -94,16 +93,24 @@ File names are visible throughout the file, permitting forward references and
 recursion through function bodies. Later analysis rejects constant-value dependency
 cycles.
 
-Function types nest, associate right, and support grouping. `(A, B) -> C` means
-`(A) -> (B) -> C`, with an optional trailing comma, and `() -> C` takes unit. `(a, b)` is a tuple value of any
-length; tuple types remain deferred. Standalone () is the primitive unit type and value, distinct from a
-zero-argument parameter list by context. Core may
-define `type Unit := ();` through the ordinary alias mechanism.
+`(a, b)` is a tuple value of any length. `()` is the only value of the type `Unit`.
 
-A type name can take arguments, as in `IO(U24)`, `IO(())`, or `Pair(U3, U24,)`.
-At least one argument is required, and a trailing comma is allowed. The opening
-parenthesis must touch the name.
-`IO` is an ordinary name; which names accept arguments is a later type-checking rule.
+## Types
+
+Types are ordinary expressions, parsed by the same rules as values. Whether an
+expression in a type's position names a type is a later check.
+
+- `A -> B` is the type of functions from `A` to `B`. It associates to the right, so
+  `A -> B -> C` means `A -> (B -> C)`, and binds more loosely than other operators.
+  It is separate from `=>` because a function can return a type: `T => T -> T` takes a
+  type and returns the type `T -> T`.
+- Type arguments are calls, as in `U(24)`, `IO(U24)`, or `Pair(U3)(U24)`. The names and
+  the arguments they accept are later checks.
+- `$` is the type of ordinary types, `$$` is the type of `$`, and so on. `$ -> $` is the
+  type of a function from types to types. Names for these start with `$`: `$Wrapper`.
+
+Types exist only at compile time. The spelling shows what a name stands for: values
+start lowercase, types uppercase, and anything above types with `$`.
 
 Expected types supply the types of closure parameters and results. Local inference is monomorphic
 within the enclosing function body, including later-use constraints. Missing or
@@ -183,11 +190,11 @@ form, its keyword spans, and an optional else branch. Blocks retain an optional 
 span, ordered statements, and an optional final ExprId. `let name <- action;` is a
 Bind statement, separate from Let.
 Files retain ordered inline declarations referencing expressions. No FunctionId
-arena is needed. Alias statements/file declarations retain inline type syntax.
+arena is needed.
 
-Types are inline spanned Name, Apply, Unit, Function, Group, or Error nodes with boxed
-children where necessary. Omitted annotations differ from malformed Error types. Preserve
-missing type slots; a missing name is an Error expression, while `_` is a Discard.
+Types are expression nodes too. Function types are Arrow nodes, and `$` is a Universe
+node with its level. An omitted annotation differs from a missing type, which is an
+Error expression. So is a missing name, while `_` is a Discard.
 Retain keyword, colon, :=, =>, ->, comma, semicolon, and delimiter spans,
 including explicit missing-punctuation data. Preserve borrowed raw leaves,
 lexical metadata, all tokens, comments, and source-ordered structured diagnostics.
@@ -211,9 +218,6 @@ Missing required semicolons preserve following starters/closers. Retain malforme
 bindings, missing syntax, and Error initializers. Consume wrong = with a diagnostic
 without accepting it as :=.
 
-Diagnose empty type argument lists. Unexpected text in a closed argument list is
-skipped, retaining the arguments around it.
-
 Retain misplaced `<-` bindings and returns with diagnostics. A marker without a block
 is reported, and the expression after it is retained.
 
@@ -225,14 +229,13 @@ A missing `then` keeps the following branch. Unexpected text before a matching
 `then` is skipped. Missing conditions and branches become Error nodes. A stray
 `then` or `else` is reported, and the expression after it is retained.
 
-Combined max_nodes counts expressions, statements, inline types, and file
-declarations. Max_depth covers types, closures, blocks,
+Combined max_nodes counts expressions, statements, and file
+declarations. Max_depth covers closures, blocks,
 and conditionals, including each link of an `else if` chain. Defaults remain depth
 256, nodes 100,000, diagnostics 100. Hard limits stop structural parsing, preserve
 completed file declarations and all tokens/comments, and maintain the expression
 root guarantee. Existing diagnostic ordering/truncation and token validation stay.
-Recursive expression parsing and boxed-type operations use checked stack growth,
-including cloning, comparison, formatting, and destruction. Large custom depths
+Recursive expression parsing uses checked stack growth. Large custom depths
 can grow beyond the initial thread stack while retaining the configured budgets.
 The extra stack storage uses memory; growth does not bypass resource limits.
 

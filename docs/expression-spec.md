@@ -80,18 +80,14 @@ Group, Tuple, Unit, Block, and Index nodes store opening spans and optional
 closing spans; `None` records a missing closer rather than an invented source
 delimiter. A Block also has a marker span when written `@{ … }`.
 
-Node forms are `Error`, `Name`, `Literal`, `Unit`, `Group`, `Tuple`, `Closure`, `Discard`, `Typed`, `Block`,
+Node forms are `Error`, `Name`, `Literal`, `Unit`, `Group`, `Tuple`, `Closure`, `Discard`, `Typed`, `Arrow`, `Universe`, `Block`,
 `Unary`, `Binary`, `CompareChain`, `Call`, `Member`, and `Index`. Tuples also
 retain comma spans. A Call refers to its callee and to the Unit, Group, or Tuple
-node it passes. Statement nodes occupy a separate typed arena; types remain
-inline syntax nodes. Names and literals retain borrowed raw text and their
+node it passes. Statement nodes occupy a separate typed arena; types are
+expressions. Names and literals retain borrowed raw text and their
 lexical kind/validity metadata. Dedicated `UnaryOp`,
 `BinaryOp`, and `ComparisonOp` enums contain only the operators for each form.
 A Member with no recovered name retains its base and dot with `member = None`.
-
-Type nodes have a custom destructor that protects recursive cleanup. Use
-`TypeExpr::into_parts()` to move a node's owned kind and span out; borrowed field
-access remains unchanged.
 
 Comments, including documentation comments, remain in a source-ordered
 collection accessible through `Ast::comments`. They are trivia during expression
@@ -138,6 +134,7 @@ Precedence is listed from tightest to loosest:
 | `&` | Left |
 | `^` | Left |
 | `|` | Left |
+| `->` | Right |
 | Trailing `if … else` | Right |
 
 Thus `-2 ** 2` is `(-2) ** 2`, `2 ** 3 ** 2` is `2 ** (3 ** 2)`,
@@ -161,9 +158,10 @@ Relational and equality precedence tiers remain separate: `a < b == c` compares
 the result of `(a < b)` with `c`, rather than forming a mixed chain.
 
 Assignment expressions, quantifiers, `++`/`--`, and the special `%`/`|`
-arithmetic variants are unsupported. `:=`, `->`, and `=>` have defined roles in
-bindings, types, and closures; they are not binary expression operators.
-`<-` is not a token. A `let` binding recognizes an adjacent `<` and `-` in place of `:=`.
+arithmetic variants are unsupported. `:=` and `=>` have defined roles in
+bindings and closures; they are not binary expression operators.
+`<-` is not a token. A `let` binding recognizes an adjacent `<` and `-` in place of `:=`,
+including directly after the binding's type.
 Unsupported operator tokens remain whole during recovery; `++x` is not
 reinterpreted as two unary pluses.
 
@@ -214,8 +212,8 @@ emission order.
 
 | Field | Default |
 | --- | --- |
-| `max_depth` | 256 nested expression/type levels |
-| `max_nodes` | 100,000 shared expression, statement, type, and file-declaration nodes |
+| `max_depth` | 256 nested expression levels |
+| `max_nodes` | 100,000 shared expression, statement, and file-declaration nodes |
 | `max_diagnostics` | 100 diagnostics |
 
 A depth or node limit stops expression parsing and returns a valid Error root
@@ -223,9 +221,7 @@ with a structured limit diagnostic, subject to the diagnostic cap. File parsing
 keeps previously completed declarations when a hard limit stops the parse.
 The token buffer and comment collection remain complete; lexical validation still runs.
 These limits do not bound tokenization or the retained source/token buffer.
-Recursive expression parsing uses checked stack growth when needed. Boxed type
-nodes protect cloning, comparison, formatting, and destruction the same way.
-These operations can handle large custom depths without relying on the thread's
+Recursive expression parsing uses checked stack growth when needed. It can handle large custom depths without relying on the thread's
 initial stack size; configured depth and node limits still apply. Growing stacks
 uses additional memory.
 

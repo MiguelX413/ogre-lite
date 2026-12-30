@@ -42,7 +42,7 @@ use syntax::Token;
 /// Positive parsing budgets. Defaults: depth 256, nodes 100,000, diagnostics 100.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct ParseOptions {
-    /// Maximum expression/type nesting. Recursive parsing grows the stack on
+    /// Maximum expression nesting. Recursive parsing grows the stack on
     /// demand; reaching this budget still produces a structured limit diagnostic.
     pub max_depth: NonZeroUsize,
     pub max_nodes: NonZeroUsize,
@@ -99,7 +99,7 @@ impl<'src> ParsedExpression<'src> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ParsedFile<'src> {
     ast: Ast<'src>,
-    declarations: Vec<Declaration<'src>>,
+    declarations: Vec<Declaration>,
     tokens: Vec<Token<'src>>,
     diagnostics: Vec<Diagnostic>,
 }
@@ -114,7 +114,7 @@ impl<'src> ParsedFile<'src> {
         &self.ast
     }
     #[must_use]
-    pub fn declarations(&self) -> &[Declaration<'src>] {
+    pub fn declarations(&self) -> &[Declaration] {
         &self.declarations
     }
     #[must_use]

@@ -1,15 +1,15 @@
 use crate::{
-    Annotation, Ast, AstBuilder, Binding, BuildError, Declaration, ExprKind, IfForm, Stmt, StmtId,
-    StmtKind, TypeAlias, TypeExpr, TypeKind,
+    Ast, AstBuilder, Binding, BuildError, Declaration, ExprKind, IfForm, Stmt, StmtId, StmtKind,
+    TypeAlias,
 };
 use syntax::Span;
 
-impl<'src> Ast<'src> {
+impl Ast<'_> {
     #[must_use]
-    pub fn statement(&self, id: StmtId) -> Option<&Stmt<'src>> {
+    pub fn statement(&self, id: StmtId) -> Option<&Stmt> {
         self.statements.get(id.0)
     }
-    pub fn statements(&self) -> impl ExactSizeIterator<Item = (StmtId, &Stmt<'src>)> {
+    pub fn statements(&self) -> impl ExactSizeIterator<Item = (StmtId, &Stmt)> {
         self.statements
             .iter()
             .enumerate()
@@ -21,11 +21,7 @@ impl<'src> AstBuilder<'src> {
     /// Adds a statement whose expression children already exist.
     /// # Errors
     /// Rejects invalid spans, text, and child references.
-    pub fn alloc_statement(
-        &mut self,
-        kind: StmtKind<'src>,
-        span: Span,
-    ) -> Result<StmtId, BuildError> {
+    pub fn alloc_statement(&mut self, kind: StmtKind, span: Span) -> Result<StmtId, BuildError> {
         self.check_span(span, span)?;
         match &kind {
             StmtKind::Let(binding) | StmtKind::Bind(binding) => {
@@ -65,7 +61,7 @@ impl<'src> AstBuilder<'src> {
     /// Validates an inline file declaration without allocating it.
     /// # Errors
     /// Rejects invalid source data and unallocated initializer references.
-    pub fn validate_declaration(&self, declaration: &Declaration<'src>) -> Result<(), BuildError> {
+    pub fn validate_declaration(&self, declaration: &Declaration) -> Result<(), BuildError> {
         match declaration {
             Declaration::Const(b) => self.validate_binding(b),
             Declaration::Type(a) => self.validate_alias(a),
@@ -89,79 +85,7 @@ impl<'src> AstBuilder<'src> {
         let node = self.get(id).ok_or(BuildError::InvalidChild)?;
         self.check_span(parent, node.span)
     }
-    fn check_annotation(
-        &self,
-        parent: Span,
-        annotation: &Annotation<'src>,
-    ) -> Result<(), BuildError> {
-        self.check_optional(parent, annotation.separator)?;
-        self.check_type(parent, &annotation.ty)
-    }
-    fn check_type(&self, parent: Span, ty: &TypeExpr<'src>) -> Result<(), BuildError> {
-        let mut pending = vec![(parent, ty)];
-        while let Some((parent, ty)) = pending.pop() {
-            self.check_span(parent, ty.span)?;
-            match &ty.kind {
-                TypeKind::Error => {}
-                TypeKind::Name(name) => {
-                    if self.ast.source[ty.span.byte_start..ty.span.byte_end] != *name.text {
-                        return Err(BuildError::InvalidText);
-                    }
-                }
-                TypeKind::Apply {
-                    name,
-                    name_span,
-                    arguments,
-                    commas,
-                    open,
-                    close,
-                } => {
-                    self.check_span(ty.span, *name_span)?;
-                    if self.ast.source[name_span.byte_start..name_span.byte_end] != *name.text {
-                        return Err(BuildError::InvalidText);
-                    }
-                    self.check_span(ty.span, *open)?;
-                    self.check_optional(ty.span, *close)?;
-                    for comma in commas {
-                        self.check_span(ty.span, *comma)?;
-                    }
-                    pending.extend(arguments.iter().map(|argument| (ty.span, argument)));
-                }
-                TypeKind::Unit { open, close } => {
-                    self.check_span(ty.span, *open)?;
-                    self.check_optional(ty.span, *close)?;
-                }
-                TypeKind::Group {
-                    ty: inner,
-                    open,
-                    close,
-                } => {
-                    self.check_span(ty.span, *open)?;
-                    self.check_optional(ty.span, *close)?;
-                    pending.push((ty.span, inner));
-                }
-                TypeKind::Function {
-                    parameters,
-                    commas,
-                    open,
-                    close,
-                    arrow,
-                    result,
-                } => {
-                    self.check_span(ty.span, *open)?;
-                    self.check_optional(ty.span, *close)?;
-                    self.check_optional(ty.span, *arrow)?;
-                    for comma in commas {
-                        self.check_span(ty.span, *comma)?;
-                    }
-                    pending.push((ty.span, result));
-                    pending.extend(parameters.iter().map(|p| (ty.span, p)));
-                }
-            }
-        }
-        Ok(())
-    }
-    fn validate_binding(&self, binding: &Binding<'src>) -> Result<(), BuildError> {
+    fn validate_binding(&self, binding: &Binding) -> Result<(), BuildError> {
         self.check_span(binding.span, binding.span)?;
         self.check_expression(binding.span, binding.pattern)?;
         self.check_span(binding.span, binding.keyword)?;
@@ -169,17 +93,18 @@ impl<'src> AstBuilder<'src> {
         self.check_optional(binding.span, binding.semicolon)?;
         self.check_expression(binding.span, binding.initializer)?;
         if let Some(a) = &binding.annotation {
-            self.check_annotation(binding.span, a)?;
+            self.check_optional(binding.span, a.colon)?;
+            self.check_expression(binding.span, a.ty)?;
         }
         Ok(())
     }
-    fn validate_alias(&self, alias: &TypeAlias<'src>) -> Result<(), BuildError> {
+    fn validate_alias(&self, alias: &TypeAlias) -> Result<(), BuildError> {
         self.check_span(alias.span, alias.span)?;
         self.check_expression(alias.span, alias.name)?;
         self.check_span(alias.span, alias.keyword)?;
         self.check_optional(alias.span, alias.assignment)?;
         self.check_optional(alias.span, alias.semicolon)?;
-        self.check_type(alias.span, &alias.target)
+        self.check_expression(alias.span, alias.target)
     }
     pub(crate) fn validate_extended(
         &self,
@@ -244,10 +169,21 @@ impl<'src> AstBuilder<'src> {
             }
             ExprKind::Typed {
                 expression,
-                annotation,
+                colon,
+                ty,
             } => {
                 self.check_expression(span, *expression)?;
-                self.check_annotation(span, annotation)?;
+                self.check_span(span, *colon)?;
+                self.check_expression(span, *ty)?;
+            }
+            ExprKind::Arrow {
+                parameter,
+                arrow,
+                result,
+            } => {
+                self.check_expression(span, *parameter)?;
+                self.check_span(span, *arrow)?;
+                self.check_expression(span, *result)?;
             }
             ExprKind::If {
                 form,

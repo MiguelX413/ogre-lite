@@ -3,9 +3,7 @@
 mod nodes;
 mod validation;
 
-pub use nodes::{
-    Annotation, Binding, Declaration, Stmt, StmtId, StmtKind, TypeAlias, TypeExpr, TypeKind,
-};
+pub use nodes::{Annotation, Binding, Declaration, Stmt, StmtId, StmtKind, TypeAlias};
 
 use std::fmt::{Display, Formatter};
 use syntax::{Comment, Literal, Span};
@@ -23,8 +21,17 @@ impl ExprId {
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub enum NameKind {
-    Ordinary { uppercase: Option<usize> },
-    Proper { underscore: Option<usize> },
+    Ordinary {
+        uppercase: Option<usize>,
+    },
+    Proper {
+        underscore: Option<usize>,
+    },
+    /// `$Name`, in a universe above ordinary types.
+    Universe {
+        lowercase: Option<usize>,
+        underscore: Option<usize>,
+    },
 }
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
@@ -126,7 +133,18 @@ pub enum ExprKind<'src> {
     /// `(name: Type)`, as an element inside the parentheses.
     Typed {
         expression: ExprId,
-        annotation: Box<Annotation<'src>>,
+        colon: Span,
+        ty: ExprId,
+    },
+    /// The function type `parameter -> result`.
+    Arrow {
+        parameter: ExprId,
+        arrow: Span,
+        result: ExprId,
+    },
+    /// `$`, `$$`, and so on. The level counts the `$` characters.
+    Universe {
+        level: usize,
     },
     If {
         form: IfForm,
@@ -202,7 +220,7 @@ pub struct AstComment<'src> {
 pub struct Ast<'src> {
     source: &'src str,
     nodes: Vec<Expr<'src>>,
-    statements: Vec<Stmt<'src>>,
+    statements: Vec<Stmt>,
     comments: Vec<AstComment<'src>>,
 }
 

@@ -41,20 +41,46 @@ impl<'src> Parser<'src> {
     }
     /// `<-` isn't a token, so that `a <-b` stays a comparison elsewhere.
     fn eat_bind_arrow(&mut self) -> Option<Span> {
-        let first = self.current();
-        let second = *self.tokens.get(self.cursor + 1)?;
-        if first.token_type != TokenType::Punct(Punct::Lt)
-            || second.token_type != TokenType::Punct(Punct::Minus)
-            || second.span.byte_start != first.span.byte_end
-        {
+        if !self.at_bind_arrow() {
             return None;
         }
-        self.take();
-        self.take();
-        Some(cover(first.span, second.span))
+        let first = self.take().span;
+        Some(cover(first, self.take().span))
+    }
+    pub(super) fn at_bind_arrow(&mut self) -> bool {
+        let first = self.current();
+        let second = self.tokens.get(self.cursor + 1);
+        first.token_type == TokenType::Punct(Punct::Lt)
+            && second.is_some_and(|second| {
+                second.token_type == TokenType::Punct(Punct::Minus)
+                    && second.span.byte_start == first.span.byte_end
+            })
+    }
+    /// Parses the type of a binding, which ends before `:=` or `<-`.
+    /// `Err` means that a resource limit stopped parsing.
+    fn binding_type(&mut self, depth: usize) -> Result<Option<Annotation>, ()> {
+        let outer = self.bind_arrow_ends.replace(self.frames.len());
+        let mut annotation = self.annotation(depth + 1)?;
+        if annotation.is_none()
+            && matches!(
+                self.current().token_type,
+                TokenType::ProperIdent { .. }
+                    | TokenType::Universe
+                    | TokenType::UniverseIdent { .. }
+            )
+        {
+            let location = point(self.current_span());
+            self.diagnose(DiagnosticKind::MissingColon, location);
+            annotation = Some(Annotation {
+                colon: None,
+                ty: self.type_expression(depth + 1).ok_or(())?,
+            });
+        }
+        self.bind_arrow_ends = outer;
+        Ok(annotation)
     }
     /// Parses a binding and reports whether it uses `<-`.
-    fn binding(&mut self, depth: usize, scope: Scope) -> Option<(Binding<'src>, bool)> {
+    fn binding(&mut self, depth: usize, scope: Scope) -> Option<(Binding, bool)> {
         let keyword = self.take().span;
         let constant = scope == Scope::File;
         let target = if constant {
@@ -63,17 +89,7 @@ impl<'src> Parser<'src> {
             Target::Local
         };
         let pattern = self.target(target, depth + 1)?;
-        let mut annotation = self.annotation(Punct::Colon, depth + 1).ok()?;
-        if annotation.is_none()
-            && matches!(self.current().token_type, TokenType::ProperIdent { .. })
-        {
-            let location = point(self.current_span());
-            self.diagnose(DiagnosticKind::MissingColon, location);
-            annotation = Some(Annotation {
-                separator: None,
-                ty: self.parse_type(depth + 1)?,
-            });
-        }
+        let annotation = self.binding_type(depth).ok()?;
         let arrow = if constant {
             None
         } else {
@@ -99,13 +115,13 @@ impl<'src> Parser<'src> {
         };
         Some((binding, arrow.is_some()))
     }
-    pub(super) fn alias(&mut self, depth: usize) -> Option<TypeAlias<'src>> {
+    pub(super) fn alias(&mut self, depth: usize) -> Option<TypeAlias> {
         let keyword = self.take().span;
         let name = self.target(Target::Type, depth + 1)?;
         let assignment = self.assignment();
-        let target = self.parse_type(depth + 1)?;
+        let target = self.type_expression(depth + 1)?;
         let semicolon = self.semicolon();
-        let span = cover(keyword, semicolon.unwrap_or(target.span));
+        let span = cover(keyword, semicolon.unwrap_or(self.span(target)));
         Some(TypeAlias {
             keyword,
             name,

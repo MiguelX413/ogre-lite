@@ -20,7 +20,6 @@ pub enum DiagnosticKind {
     MissingAssignment,
     MissingSemicolon,
     MissingColon,
-    MissingArrow,
     MissingThen,
     ExpectedBlock,
     ReturnOutsideAction,

@@ -75,14 +75,11 @@ impl Parser<'_> {
                 ExprKind::Group { expression, .. } => pending.push(*expression),
                 ExprKind::Tuple { elements, .. } => pending.extend(elements),
                 ExprKind::Typed {
-                    expression,
-                    annotation,
+                    expression, colon, ..
                 } => {
-                    let colon = annotation.separator;
+                    let colon = colon.byte_start;
                     pending.push(*expression);
-                    if let Some(colon) = colon {
-                        self.misplaced.remove(&colon.byte_start);
-                    }
+                    self.misplaced.remove(&colon);
                 }
                 _ => self.diagnose(DiagnosticKind::ExpectedPattern, span),
             }

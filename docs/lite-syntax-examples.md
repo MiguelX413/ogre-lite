@@ -1,8 +1,7 @@
 # Ogre Lite syntax examples
 
 The parser accepts the main program below. Type checking and execution are not
-implemented yet. Compile-time type functions and kinds are deferred separately
-in [the exploration note](lite-type-functions-exploration.md).
+implemented yet.
 
 These examples avoid undecided string and floating-point types.
 Integer operations illustrate syntax; overflow, conversions, and code generation
@@ -16,7 +15,6 @@ entry points are not specified yet, and names such as `IO`, `Text`, `Pair`, `Nes
 type Bool := U1;
 const true: Bool := 1;
 const false: Bool := 0;
-type Unit := ();
 
 # Type names start uppercase; value names start lowercase or with underscores.
 const _enabled: Bool := true;
@@ -27,16 +25,16 @@ const negative: I13 := -7;
 const wide: U257 := 42;
 
 # A function takes one argument. Returning another function takes a second one.
-const add: (U24) -> (U24) -> U24 := x => y => x + y;
-const add_grouped: (U24) -> (U24) -> U24 := x => (y => x + y);
+const add: U24 -> U24 -> U24 := x => y => x + y;
+const add_grouped: U24 -> U24 -> U24 := x => (y => x + y);
 
 # An argument can state its own type. Braces are only needed for several steps.
 const subtract := (x: I24) => (y: I24) => x - y;
 const multiply := (x: U24) => (y: U24) => { x * y };
 
 # Partial application needs no special syntax.
-const add_one: (U24) -> U24 := add(1);
-const call_examples: () -> U24 := () => {
+const add_one: U24 -> U24 := add(1);
+const call_examples: Unit -> U24 := () => {
     let a := add(2)(3);
     let add_five := add(5);
     let b := add_five(3);
@@ -45,54 +43,55 @@ const call_examples: () -> U24 := () => {
 };
 
 # Returned closures retain captured immutable values.
-const make_adder: (U24) -> (U24) -> U24 := x => y => x + y;
-const captured_local: (U24) -> (U24) -> U24 := x => {
+const make_adder: U24 -> U24 -> U24 := x => y => x + y;
+const captured_local: U24 -> U24 -> U24 := x => {
     let base := x;
     y => base + y
 };
 
 # Higher-order functions use the same concrete function types.
-const apply: ((U24) -> U24) -> (U24) -> U24 := operation => x => operation(x);
-const increment: (U24) -> U24 := x => x + 1;
-const call_apply: () -> U24 := () => apply(increment)(7);
+const apply: (U24 -> U24) -> U24 -> U24 := operation => x => operation(x);
+const increment: U24 -> U24 := x => x + 1;
+const call_apply: Unit -> U24 := () => apply(increment)(7);
 
 # A comma makes a tuple, which is a single argument.
-const pair_up: (U24) -> Pair(U24, U3) := x => (x, 2);
-const nested_tuple: () -> Nested := () => ((1, 2), 3);
-const pass_tuple: () -> Pair(U24, U3) := () => same_pair(1, 2);
-const same_pair := (pair: Pair(U24, U3)) => pair;
+const pair_up: U24 -> Pair(U24)(U3) := x => (x, 2);
+const nested_tuple: Unit -> Nested := () => ((1, 2), 3);
+const pass_tuple: Unit -> Pair(U24)(U3) := () => same_pair(1, 2);
+const same_pair := (pair: Pair(U24)(U3)) => pair;
 
 # An argument in the shape of a tuple takes it apart, and so can `let`.
-const swap: (Pair(U24, U3)) -> Pair(U3, U24) := (a, b) => (b, a);
-const first: (Pair(U24, U3)) -> U24 := (a: U24, _) => a;
-const sum_nested: (Nested) -> U24 := numbers => {
+const swap: Pair(U24)(U3) -> Pair(U3)(U24) := (a, b) => (b, a);
+const first: Pair(U24)(U3) -> U24 := (a: U24, _) => a;
+const sum_nested: Nested -> U24 := numbers => {
     let ((a, b), c) := numbers;
     a + b + c
 };
 
-# Type arguments touch the type name.
-const pass_action: (IO(U24)) -> ((IO(U24)) -> IO(())) -> IO(()) := action => next => next(action);
+# Types are ordinary expressions, so type arguments are calls.
+type Word := U(24);
+type Wide := U(24 * 2 + 1);
+const pass_action: IO(U24) -> (IO(U24) -> IO(Unit)) -> IO(Unit) := action => next => next(action);
 
 # `()` is an ordinary argument, passed by `answer()`.
 const answer := () => 42;
-const grouped_type: ((U24) -> U24) := x => x;
-const ignored_parameter: (U24) -> (U24) -> U24 := _ => y => y;
+const ignored_parameter: U24 -> U24 -> U24 := _ => y => y;
 
 # Names declared later are visible in file-scope bodies.
-const forward: (U24) -> U24 := x => later(x);
+const forward: U24 -> U24 := x => later(x);
 const later := (x: U24) => x + 1;
 
 # Local closures may infer types from their body and later uses.
-const locals: (U24) -> U24 := x => {
+const locals: U24 -> U24 := x => {
     let identity := value => value;
     let inferred := identity(x);
-    let typed: (U24) -> U24 := value => value + 1;
+    let typed: U24 -> U24 := value => value + 1;
     let captured := (value: U24) => value + inferred;
     typed(captured(x))
 };
 
 # Local aliases, shadowing, discarded bindings, and nested block values.
-const blocks: (U24) -> U24 := x => {
+const blocks: U24 -> U24 := x => {
     type Word := U24;
     let x: Word := x + 1;
     let nested := {
@@ -122,7 +121,7 @@ const blocks: (U24) -> U24 := x => {
 const read_again: IO(U24) := read_number;
 
 # An action block combines steps into one action. `<-` names a step's result.
-const read_sum: (Text) -> IO(U24) := prompt => @{
+const read_sum: Text -> IO(U24) := prompt => @{
     print(prompt);
     let a <- read_number;
     let b: U24 <- read_number;
@@ -133,10 +132,10 @@ const read_sum: (Text) -> IO(U24) := prompt => @{
 };
 
 # A final action supplies the block's result.
-const read_after: (Text) -> IO(U24) := prompt => @{ print(prompt); read_number };
+const read_after: Text -> IO(U24) := prompt => @{ print(prompt); read_number };
 
 # Each block that runs steps has its own marker. A return ends only that block.
-const countdown: (U24) -> IO(()) := n => @{
+const countdown: U24 -> IO(Unit) := n => @{
     if n > 0 then @{ show(n); countdown(n - 1); }
     @{ print_blank; } if n > 0 else @{ ret; }
     # Unmarked blocks are pure, including here.
@@ -145,10 +144,10 @@ const countdown: (U24) -> IO(()) := n => @{
 };
 
 # Conditions and branches may be any expression, with or without braces.
-const max: (U24) -> (U24) -> U24 := a => b => if a > b then a else b;
-const compare: (U24) -> (U24) -> U3 := a => b =>
+const max: U24 -> U24 -> U24 := a => b => if a > b then a else b;
+const compare: U24 -> U24 -> U3 := a => b =>
     if a == b then 0 else if a < b then 1 else 2;
-const conditionals: (U24) -> U24 := x => {
+const conditionals: U24 -> U24 := x => {
     # Without else, the result is unit. A final block needs no semicolon.
     if x == 0 then { sink(1); }
     if x == 1 then { sink(2); } else { sink(x); }
@@ -160,7 +159,7 @@ const conditionals: (U24) -> U24 := x => {
 };
 
 # The trailing form binds more loosely than operators; else is optional here too.
-const trailing: (U24) -> U24 := x => {
+const trailing: U24 -> U24 := x => {
     sink(x) if x > 9;
     { sink(x); } if x > 5 else { sink(0); }
     # This if has a then, so it starts a new statement after the brace.
@@ -168,10 +167,10 @@ const trailing: (U24) -> U24 := x => {
     x + 1 if x < 9 else 0
 };
 
-# Unit has primitive spelling (); Unit is an ordinary core alias.
-const sink: (U24) -> Unit := _ => {};
-const explicit_unit: () -> () := () => ();
-const discard: (U24) -> U24 := x => {
+# `()` is the only value of type Unit.
+const sink: U24 -> Unit := _ => {};
+const explicit_unit: Unit -> Unit := () => ();
+const discard: U24 -> U24 := x => {
     let empty := {};
     let ended := { let _ := x; };
     let sink := (_: U24) => {};
@@ -182,14 +181,14 @@ const discard: (U24) -> U24 := x => {
 };
 
 # Existing precedence and comparison chains remain.
-const bitwise: (U24) -> (U24) -> (U24) -> U24 := a => b => c => a | b ^ c & a;
-const power: () -> I24 := () => -2 ** 2;
-const ordered: (U24) -> (U24) -> (U24) -> Bool := a => b => c => a < b <= c;
-const equal: (U24) -> (U24) -> (U24) -> Bool := a => b => c => a == b == c;
+const bitwise: U24 -> U24 -> U24 -> U24 := a => b => c => a | b ^ c & a;
+const power: Unit -> I24 := () => -2 ** 2;
+const ordered: U24 -> U24 -> U24 -> Bool := a => b => c => a < b <= c;
+const equal: U24 -> U24 -> U24 -> Bool := a => b => c => a == b == c;
 
 # Neither spelling is a keyword.
-const fn: (U24) -> U24 := x => x;
-const fun: (U24) -> U24 := x => x;
+const fn: U24 -> U24 := x => x;
+const fun: U24 -> U24 := x => x;
 ```
 
 ## Counterexamples
@@ -199,8 +198,8 @@ const fun: (U24) -> U24 := x => x;
 const unknown := x => x;
 
 # A closure takes one pattern, and only patterns can contain `_` or a type.
-const two_parameters: (U24) -> (U24) -> U24 := |x, y| x + y;
-const not_a_pattern: (U24) -> U24 := x + 1 => x;
+const two_parameters: U24 -> U24 -> U24 := |x, y| x + y;
+const not_a_pattern: U24 -> U24 := x + 1 => x;
 const no_value: U24 := _;
 
 # Wrong declaration-name categories are syntax diagnostics.
@@ -209,30 +208,26 @@ type word := U24;
 
 # Bindings require initializers. Assignment and named-function syntax
 # are unsupported.
-const missing: (U24) -> U24;
+const missing: U24 -> U24;
 fun old_definition(x: U24) -> U24 { x }
 
 # The parenthesis of a call touches the function, and `(x,)` isn't a tuple.
 const separated_call: U24 := increment (7);
 const one_element: U24 := (7,);
 
-# Type arguments can't be empty or separated from the name.
-const no_argument: IO() := action;
+# This holds for types as well.
 const separated: IO (U24) := action;
 
 # These belong directly inside an action block. The inner block here is unmarked.
 const bind_outside: U24 := { let x <- read_number; x };
-const return_outside: (U24) -> U24 := x => { ret x; };
-const inner_block: IO(()) := @{ { let x <- read_number; } };
+const return_outside: U24 -> U24 := x => { ret x; };
+const inner_block: IO(Unit) := @{ { let x <- read_number; } };
 
 # A marker needs a block, and a single action needs no marker.
-const marked_call: IO(()) := @print(text);
-
-# Type functions and dependent signatures are deferred.
-const BinaryOp: (Type, Type) -> Type := T => U => (T, T) -> U;
+const marked_call: IO(Unit) := @print(text);
 
 # These are parsed but rejected later: wrong result and const-value cycle.
-const wrong: () -> U24 := () => (x: U24) => x;
+const wrong: Unit -> U24 := () => (x: U24) => x;
 const cycle_a: U24 := cycle_b;
 const cycle_b: U24 := cycle_a;
 ```

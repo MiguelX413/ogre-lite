@@ -20,16 +20,15 @@ fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
             format!("closure({}, {})", child(*parameter), child(*body))
         }
         ExprKind::Discard => "_".into(),
-        ExprKind::Typed {
-            expression,
-            annotation,
-        } => {
-            format!(
-                "typed({}, {})",
-                child(*expression),
-                type_shape(&annotation.ty)
-            )
+        ExprKind::Typed { expression, ty, .. } => {
+            format!("typed({}, {})", child(*expression), child(*ty))
         }
+        ExprKind::Arrow {
+            parameter, result, ..
+        } => {
+            format!("arrow({}, {})", child(*parameter), child(*result))
+        }
+        ExprKind::Universe { level } => "$".repeat(*level),
         ExprKind::If {
             form,
             condition,
@@ -812,29 +811,6 @@ fn approved_runtime_examples_parse_through_all_entry_points() {
 }
 
 #[test]
-fn function_types_keep_their_structure() {
-    let parsed = parse_file(
-        "type Op := ((U24) -> U1, U24,) -> (U24) -> (); type Unit := (); type Grouped := ((U24) -> U24);",
-    );
-    assert!(!parsed.has_errors(), "{:?}", parsed.diagnostics());
-    let ast::Declaration::Type(alias) = &parsed.declarations()[0] else {
-        panic!()
-    };
-    let ast::TypeKind::Function {
-        parameters,
-        result,
-        commas,
-        ..
-    } = &alias.target.kind
-    else {
-        panic!()
-    };
-    assert_eq!(parameters.len(), 2);
-    assert_eq!(commas.len(), 2);
-    assert!(matches!(result.kind, ast::TypeKind::Function { .. }));
-}
-
-#[test]
 fn closures_take_one_pattern_and_the_rest_of_the_expression() {
     for (source, expected) in [
         ("x => x + 1 | 2", "closure(x, Or(Plus(x, 1), 2))"),
@@ -1029,10 +1005,7 @@ fn binding_annotations_aliases_and_name_roles_recover_explicitly() {
     let ast::StmtKind::Let(binding) = &statement.kind else {
         panic!()
     };
-    assert!(matches!(
-        binding.annotation.as_ref().unwrap().ty.kind,
-        ast::TypeKind::Error
-    ));
+    assert_eq!(shape(&parsed, binding.annotation.unwrap().ty), "error");
 }
 fn kinds_file(parsed: &ParsedFile<'_>) -> Vec<DiagnosticKind> {
     parsed.diagnostics().iter().map(|d| d.kind).collect()
@@ -1451,7 +1424,7 @@ fn malformed_trailing_conditionals_keep_their_remaining_parts() {
 fn conditional_token_soup_terminates_with_consistent_results() {
     let pieces = [
         "if", "then", "else", "a", "{", "}", "(", ")", ";", ",", "|", "+", ".", "@", "=>", "_",
-        ": U3", "let a", "<-", "ret",
+        ": U3", "->", "$", "let a", "<-", "ret",
     ];
     let mut state = 1_usize;
     for _ in 0..20_000_u32 {
@@ -1471,25 +1444,6 @@ fn conditional_token_soup_terminates_with_consistent_results() {
     }
 }
 
-fn type_shape(ty: &ast::TypeExpr<'_>) -> String {
-    let list = |types: &[ast::TypeExpr<'_>]| {
-        let types: Vec<_> = types.iter().map(type_shape).collect();
-        types.join(", ")
-    };
-    match &ty.kind {
-        ast::TypeKind::Error => "error".into(),
-        ast::TypeKind::Name(name) => name.text.into(),
-        ast::TypeKind::Apply {
-            name, arguments, ..
-        } => format!("{}[{}]", name.text, list(arguments)),
-        ast::TypeKind::Unit { .. } => "unit".into(),
-        ast::TypeKind::Group { ty, .. } => format!("Group({})", type_shape(ty)),
-        ast::TypeKind::Function {
-            parameters, result, ..
-        } => format!("Function({}; {})", list(parameters), type_shape(result)),
-    }
-}
-
 fn alias_shape(ty: &str) -> (String, Vec<DiagnosticKind>) {
     let source = format!("type T := {ty}; const next: U3 := 1;");
     let parsed = parse_file(&source);
@@ -1497,74 +1451,67 @@ fn alias_shape(ty: &str) -> (String, Vec<DiagnosticKind>) {
     let ast::Declaration::Type(alias) = &parsed.declarations()[0] else {
         panic!("{source}")
     };
-    (type_shape(&alias.target), kinds_file(&parsed))
+    (shape_in(parsed.ast(), alias.target), kinds_file(&parsed))
 }
 
 #[test]
-fn type_arguments_nest_and_keep_their_punctuation() {
+fn types_are_ordinary_expressions() {
     for (source, expected) in [
-        ("IO(U24)", "IO[U24]"),
-        ("IO(())", "IO[unit]"),
-        ("IO((U24))", "IO[Group(U24)]"),
-        ("IO( U24 )", "IO[U24]"),
-        ("Pair(U3, IO(IO(U24)),)", "Pair[U3, IO[IO[U24]]]"),
-        ("IO((A, B) -> C)", "IO[Function(A, B; C)]"),
-        ("(IO(A)) -> IO(B)", "Function(IO[A]; IO[B])"),
-        ("() -> () -> IO(B)", "Function(; Function(; IO[B]))"),
+        ("U3", "U3"),
+        ("U(3)", "call(U, 3)"),
+        ("U(n + 1)", "call(U, Plus(n, 1))"),
+        ("IO(())", "call(IO, unit)"),
+        ("Pair(U3)(IO(U1))", "call(call(Pair, U3), call(IO, U1))"),
+        ("A -> B -> C", "arrow(A, arrow(B, C))"),
+        ("(A -> B) -> C", "arrow(group(arrow(A, B)), C)"),
+        ("() -> A", "arrow(unit, A)"),
+        ("(A, B)", "tuple(A, B)"),
+        ("IO(A) -> IO(B)", "arrow(call(IO, A), call(IO, B))"),
+        ("$ -> $$", "arrow($, $$)"),
+        ("$Wrapper -> $", "arrow($Wrapper, $)"),
+        ("T => T -> T", "closure(T, arrow(T, T))"),
+        ("A -> B if c else D", "trailing(c, arrow(A, B), D)"),
+        ("A -> T => T", "arrow(A, closure(T, T))"),
     ] {
         assert_eq!(alias_shape(source), (expected.into(), vec![]), "{source}");
+        clean(source, expected);
     }
-    let source = "type T := Pair(U3, IO(U24),);";
-    let parsed = parse_file(source);
-    let ast::Declaration::Type(alias) = &parsed.declarations()[0] else {
-        panic!()
-    };
-    let ast::TypeKind::Apply {
-        name_span,
-        commas,
-        open,
-        close,
-        ..
-    } = &alias.target.kind
+    clean("a < b | c -> d", "arrow(Or(chain(a, Lt b), c), d)");
+    let source = "$Wrapper -> $$";
+    let parsed = parse_expression(source);
+    let ExprKind::Arrow {
+        parameter, arrow, ..
+    } = parsed.ast().get(parsed.root()).unwrap().kind
     else {
         panic!()
     };
-    let text = |span: syntax::Span| &source[span.byte_start..span.byte_end];
-    assert_eq!(text(alias.target.span), "Pair(U3, IO(U24),)");
-    assert_eq!(text(*name_span), "Pair");
-    assert_eq!((text(*open), text(close.unwrap())), ("(", ")"));
-    assert_eq!(commas.len(), 2);
+    assert_eq!((arrow.byte_start, arrow.byte_end), (9, 11));
+    assert!(matches!(
+        parsed.ast().get(parameter).unwrap().kind,
+        ExprKind::Name(ast::Name {
+            kind: ast::NameKind::Universe {
+                lowercase: None,
+                underscore: None
+            },
+            ..
+        })
+    ));
 }
 
 #[test]
-fn type_arguments_touch_the_type_name() {
-    let parsed = parse_file("const a: IO (U24) := b;");
-    assert_eq!(
-        parsed.diagnostics()[0].kind,
-        DiagnosticKind::MissingAssignment
-    );
-}
-
-#[test]
-fn malformed_type_arguments_keep_the_remaining_types() {
+fn malformed_types_keep_their_remaining_parts() {
     use DiagnosticKind::{
-        ExpectedType, ExpectedTypeName, MissingClosing, MissingComma, UnexpectedToken,
+        ExpectedExpression, ExpectedType, MissingClosing, MissingComma, SpaceBeforeArgument,
+        UnsupportedOperator,
     };
     let unclosed = MissingClosing(Delimiter::ParRight);
     for (source, expected, diagnostics) in [
-        ("IO()", "IO[]", vec![ExpectedType]),
-        ("IO(,)", "IO[error]", vec![ExpectedType]),
-        ("io(U24)", "io[U24]", vec![ExpectedTypeName]),
-        ("Pair(A B)", "Pair[A, B]", vec![MissingComma]),
-        ("Pair(A + 1, B)", "Pair[A, B]", vec![UnexpectedToken]),
-        (
-            "U24(x + 1)",
-            "U24[x]",
-            vec![ExpectedTypeName, UnexpectedToken],
-        ),
-        ("IO(U24", "IO[U24]", vec![unclosed]),
-        ("IO(IO(U24)", "IO[IO[U24]]", vec![unclosed]),
-        ("IO(", "IO[]", vec![ExpectedType, unclosed]),
+        ("", "error", vec![ExpectedType]),
+        ("IO (A)", "call(IO, A)", vec![SpaceBeforeArgument]),
+        ("Pair(A B)", "call(Pair, tuple(A, B))", vec![MissingComma]),
+        ("IO(IO(A)", "call(IO, call(IO, A))", vec![unclosed]),
+        ("A ->", "arrow(A, error)", vec![ExpectedExpression]),
+        ("-> A", "error", vec![UnsupportedOperator(Punct::RArrow)]),
     ] {
         assert_eq!(
             alias_shape(source),
@@ -1572,10 +1519,15 @@ fn malformed_type_arguments_keep_the_remaining_types() {
             "{source}"
         );
     }
+    recovers(
+        "(a: ) => a",
+        "closure(group(typed(a, error)), a)",
+        &[ExpectedType],
+    );
 }
 
 #[test]
-fn type_arguments_count_toward_limits() {
+fn types_count_toward_limits() {
     let nested = |depth| format!("type T := {}U3{};", "IO(".repeat(depth), ")".repeat(depth));
     // The alias uses the first level, and the innermost name uses the last.
     let source = nested(254);
@@ -1686,6 +1638,8 @@ fn arrows_bind_results_directly_in_action_blocks() {
         ("@{ let a<-b; }", "bind <- b", vec![]),
         ("@{ let _ <- f(x); }", "bind <- call(f, x)", vec![]),
         ("@{ let a: IO(U3) <- b; }", "bind <- b", vec![]),
+        ("@{ let a: U3 -> $ <- b; }", "bind <- b", vec![]),
+        ("@{ let a: U(b <-c) <- b; }", "bind <- b", vec![]),
         ("@{ let a <- @{ b }; }", "bind <- action", vec![]),
         (
             "@{ let a := b <-c; }",
@@ -1693,6 +1647,12 @@ fn arrows_bind_results_directly_in_action_blocks() {
             vec![],
         ),
         ("@{ let a U3 <- b; }", "bind <- b", vec![MissingColon]),
+        ("@{ let a $ <- b; }", "bind <- b", vec![MissingColon]),
+        (
+            "@{ let a: <- b; }",
+            "bind <- b",
+            vec![DiagnosticKind::ExpectedType],
+        ),
         ("{ let a <- b; }", "bind <- b", vec![BindOutsideAction]),
         ("@{ { let a <- b; } }", "bind <- b", vec![BindOutsideAction]),
         (

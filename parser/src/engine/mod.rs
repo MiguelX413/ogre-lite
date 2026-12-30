@@ -11,17 +11,19 @@ use crate::{
 use ast::{
     Annotation, AstBuilder, AstComment, BinaryOp, Binding, ComparisonLink, ComparisonOp,
     Declaration, ElseBranch, ExprId, ExprKind, IfForm, MemberName, Name, NameKind, StmtId,
-    StmtKind, TypeAlias, TypeExpr, TypeKind, UnaryOp,
+    StmtKind, TypeAlias, UnaryOp,
 };
 use conditionals::Conditionals;
 use std::collections::BTreeMap;
 use syntax::{Comment, Delimiter, Keyword, Literal, Punct, Span, Token, TokenType};
 
-const POSTFIX: u8 = 23;
-const PREFIX: u8 = 21;
+const POSTFIX: u8 = 31;
+const PREFIX: u8 = 29;
+const ARROW: u8 = 3;
 const TRAILING_IF: u8 = 1;
 
 enum Infix {
+    Arrow,
     Binary(BinaryOp, u8, bool),
     Compare(ComparisonOp, u8),
 }
@@ -30,23 +32,24 @@ fn infix(kind: TokenType) -> Option<Infix> {
         return None;
     };
     Some(match p {
-        Punct::StarStar => Infix::Binary(BinaryOp::Power, 19, true),
-        Punct::Star => Infix::Binary(BinaryOp::Star, 17, false),
-        Punct::Slash => Infix::Binary(BinaryOp::Slash, 17, false),
-        Punct::Percent => Infix::Binary(BinaryOp::Percent, 17, false),
-        Punct::Plus => Infix::Binary(BinaryOp::Plus, 15, false),
-        Punct::Minus => Infix::Binary(BinaryOp::Minus, 15, false),
-        Punct::Shl => Infix::Binary(BinaryOp::Shl, 13, false),
-        Punct::Shr => Infix::Binary(BinaryOp::Shr, 13, false),
-        Punct::Lt => Infix::Compare(ComparisonOp::Lt, 11),
-        Punct::Le => Infix::Compare(ComparisonOp::Le, 11),
-        Punct::Gt => Infix::Compare(ComparisonOp::Gt, 11),
-        Punct::Ge => Infix::Compare(ComparisonOp::Ge, 11),
-        Punct::EqEq => Infix::Compare(ComparisonOp::Eq, 9),
-        Punct::NotEq => Infix::Compare(ComparisonOp::Ne, 9),
-        Punct::And => Infix::Binary(BinaryOp::And, 7, false),
-        Punct::Caret => Infix::Binary(BinaryOp::Caret, 5, false),
-        Punct::Or => Infix::Binary(BinaryOp::Or, 3, false),
+        Punct::RArrow => Infix::Arrow,
+        Punct::StarStar => Infix::Binary(BinaryOp::Power, 27, true),
+        Punct::Star => Infix::Binary(BinaryOp::Star, 25, false),
+        Punct::Slash => Infix::Binary(BinaryOp::Slash, 25, false),
+        Punct::Percent => Infix::Binary(BinaryOp::Percent, 25, false),
+        Punct::Plus => Infix::Binary(BinaryOp::Plus, 23, false),
+        Punct::Minus => Infix::Binary(BinaryOp::Minus, 23, false),
+        Punct::Shl => Infix::Binary(BinaryOp::Shl, 21, false),
+        Punct::Shr => Infix::Binary(BinaryOp::Shr, 21, false),
+        Punct::Lt => Infix::Compare(ComparisonOp::Lt, 19),
+        Punct::Le => Infix::Compare(ComparisonOp::Le, 19),
+        Punct::Gt => Infix::Compare(ComparisonOp::Gt, 19),
+        Punct::Ge => Infix::Compare(ComparisonOp::Ge, 19),
+        Punct::EqEq => Infix::Compare(ComparisonOp::Eq, 17),
+        Punct::NotEq => Infix::Compare(ComparisonOp::Ne, 17),
+        Punct::And => Infix::Binary(BinaryOp::And, 15, false),
+        Punct::Caret => Infix::Binary(BinaryOp::Caret, 13, false),
+        Punct::Or => Infix::Binary(BinaryOp::Or, 11, false),
         _ => return None,
     })
 }
@@ -83,6 +86,13 @@ fn name(token: Token<'_>) -> Option<Name<'_>> {
     let kind = match token.token_type {
         TokenType::Ident { uppercase } => NameKind::Ordinary { uppercase },
         TokenType::ProperIdent { underscore } => NameKind::Proper { underscore },
+        TokenType::UniverseIdent {
+            lowercase,
+            underscore,
+        } => NameKind::Universe {
+            lowercase,
+            underscore,
+        },
         _ => return None,
     };
     Some(Name {
@@ -95,6 +105,8 @@ fn starts_expression(kind: TokenType) -> bool {
         kind,
         TokenType::Ident { .. }
             | TokenType::ProperIdent { .. }
+            | TokenType::Universe
+            | TokenType::UniverseIdent { .. }
             | TokenType::Literal(_)
             | TokenType::Keyword(Keyword::If)
             | TokenType::Delimiter(Delimiter::ParLeft | Delimiter::CurlyLeft)
@@ -221,6 +233,8 @@ struct Parser<'src> {
     nodes: usize,
     file_mode: bool,
     conditionals: Conditionals,
+    /// The delimiter depth of a binding's type, where `<-` ends the type.
+    bind_arrow_ends: Option<usize>,
     /// Diagnostics for `_` and `: Type`, by position, unless a pattern accepts them.
     misplaced: BTreeMap<usize, (DiagnosticKind, Span)>,
 }
@@ -293,7 +307,7 @@ impl<'src> Parser<'src> {
                 .expect("parser constructs source-bounded nodes with earlier children"),
         )
     }
-    fn alloc_statement(&mut self, kind: StmtKind<'src>, span: Span) -> Option<StmtId> {
+    fn alloc_statement(&mut self, kind: StmtKind, span: Span) -> Option<StmtId> {
         self.reserve(span)?;
         Some(
             self.builder
@@ -450,12 +464,19 @@ impl<'src> Parser<'src> {
                     token.span,
                 )
             }
-            TokenType::Ident { .. } | TokenType::ProperIdent { .. } => {
+            TokenType::Ident { .. }
+            | TokenType::ProperIdent { .. }
+            | TokenType::UniverseIdent { .. } => {
                 self.take();
                 self.alloc(
                     ExprKind::Name(name(token).expect("identifier token")),
                     token.span,
                 )
+            }
+            TokenType::Universe => {
+                self.take();
+                let level = token.lexeme.len();
+                self.alloc(ExprKind::Universe { level }, token.span)
             }
             TokenType::Delimiter(Delimiter::ParLeft) => self.parenthesized(depth),
             TokenType::Punct(Punct::Underscore) => {
@@ -563,18 +584,18 @@ impl<'src> Parser<'src> {
     /// Parses an expression in parentheses, with its type if it has one.
     fn element(&mut self, depth: usize) -> Option<ExprId> {
         let expression = self.expression(0, depth + 1)?;
-        let Some(annotation) = self.annotation(Punct::Colon, depth + 1).ok()? else {
+        let Some(colon) = self.eat_punct(Punct::Colon) else {
             return Some(expression);
         };
-        let colon = annotation.separator.expect("parsed separator");
         self.only_in_pattern(DiagnosticKind::UnexpectedToken, colon);
-        let span = cover(self.span(expression), annotation.ty.span);
+        let ty = self.type_expression(depth + 1)?;
         self.alloc(
             ExprKind::Typed {
                 expression,
-                annotation: Box::new(annotation),
+                colon,
+                ty,
             },
-            span,
+            cover(self.span(expression), self.span(ty)),
         )
     }
     /// Whether the current `(` or `[` applies to the expression before it.
@@ -698,7 +719,22 @@ impl<'src> Parser<'src> {
                 left = self.trailing_conditional(left, depth)?;
                 continue;
             }
+            if self.bind_arrow_ends == Some(self.frames.len()) && self.at_bind_arrow() {
+                break;
+            }
             match infix(token.token_type) {
+                Some(Infix::Arrow) if ARROW >= min_bp => {
+                    self.take();
+                    let result = self.expression(ARROW, depth + 1)?;
+                    left = self.alloc(
+                        ExprKind::Arrow {
+                            parameter: left,
+                            arrow: token.span,
+                            result,
+                        },
+                        cover(self.span(left), self.span(result)),
+                    )?;
+                }
                 Some(Infix::Binary(op, bp, right)) if bp >= min_bp => {
                     self.take();
                     let rhs = self.expression(if right { bp } else { bp + 1 }, depth + 1)?;
@@ -805,6 +841,7 @@ fn parser<'src>(
         aborted: None,
         nodes: 0,
         file_mode: false,
+        bind_arrow_ends: None,
         misplaced: BTreeMap::new(),
     }
 }

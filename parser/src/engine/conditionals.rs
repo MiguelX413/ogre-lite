@@ -71,7 +71,11 @@ fn ends_operand(kind: TokenType) -> bool {
     closing(kind).is_some()
         || matches!(
             kind,
-            TokenType::Ident { .. } | TokenType::ProperIdent { .. } | TokenType::Literal(_)
+            TokenType::Ident { .. }
+                | TokenType::ProperIdent { .. }
+                | TokenType::Universe
+                | TokenType::UniverseIdent { .. }
+                | TokenType::Literal(_)
         )
 }
 

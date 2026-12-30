@@ -199,28 +199,21 @@ fn closures_and_typed_patterns_check_their_parts() {
     let mut builder = AstBuilder::new("(x: U3) => x");
     let name = builder.alloc(ExprKind::Error, span(1, 2)).unwrap();
     let body = builder.alloc(ExprKind::Error, span(11, 12)).unwrap();
-    let typed = |text, separator| ExprKind::Typed {
+    let ty = builder.alloc(ExprKind::Error, span(4, 6)).unwrap();
+    let typed = |ty, colon| ExprKind::Typed {
         expression: name,
-        annotation: Box::new(Annotation {
-            separator: Some(separator),
-            ty: TypeExpr {
-                kind: TypeKind::Name(Name {
-                    text,
-                    kind: NameKind::Proper { underscore: None },
-                }),
-                span: span(4, 6),
-            },
-        }),
+        colon,
+        ty,
     };
     assert_eq!(
-        builder.alloc(typed("U4", span(2, 3)), span(1, 6)),
-        Err(BuildError::InvalidText)
+        builder.alloc(typed(ExprId(3), span(2, 3)), span(1, 6)),
+        Err(BuildError::InvalidChild)
     );
     assert_eq!(
-        builder.alloc(typed("U3", span(6, 7)), span(1, 6)),
+        builder.alloc(typed(ty, span(6, 7)), span(1, 6)),
         Err(BuildError::InvalidSpan)
     );
-    let parameter = builder.alloc(typed("U3", span(2, 3)), span(1, 6)).unwrap();
+    let parameter = builder.alloc(typed(ty, span(2, 3)), span(1, 6)).unwrap();
     let closure = |parameter, arrow| ExprKind::Closure {
         parameter,
         arrow,
@@ -228,12 +221,12 @@ fn closures_and_typed_patterns_check_their_parts() {
     };
     let arrow = span(8, 10);
     for (kind, error) in [
-        (closure(ExprId(3), arrow), BuildError::InvalidChild),
+        (closure(ExprId(4), arrow), BuildError::InvalidChild),
         (closure(parameter, span(8, 13)), BuildError::InvalidSpan),
     ] {
         assert_eq!(builder.alloc(kind, span(0, 12)), Err(error));
     }
-    assert_eq!(builder.len(), 3);
+    assert_eq!(builder.len(), 4);
     assert!(
         builder
             .alloc(closure(parameter, arrow), span(0, 12))
@@ -263,19 +256,13 @@ fn inline_declarations_reject_invalid_initializers_and_types() {
         keyword: span(0, 0),
         name: ExprId(0),
         assignment: None,
-        target: TypeExpr {
-            kind: TypeKind::Unit {
-                open: span(0, 0),
-                close: Some(span(2, 2)),
-            },
-            span: span(0, 1),
-        },
+        target: ExprId(1),
         semicolon: None,
         span: span(0, 1),
     };
     assert_eq!(
         builder.validate_declaration(&Declaration::Type(alias)),
-        Err(BuildError::InvalidSpan)
+        Err(BuildError::InvalidChild)
     );
 }
 
@@ -316,67 +303,52 @@ fn conditionals_check_children_and_keyword_spans() {
 }
 
 #[test]
-fn type_arguments_check_names_punctuation_and_children() {
-    let mut builder = AstBuilder::new("IO(U3,)");
-    builder.alloc(ExprKind::Error, span(0, 0)).unwrap();
-    let name = |text| Name {
-        text,
-        kind: NameKind::Proper { underscore: None },
+fn function_types_and_declared_types_check_their_parts() {
+    let mut builder = AstBuilder::new("A -> B");
+    let parameter = builder.alloc(ExprKind::Error, span(0, 1)).unwrap();
+    let result = builder.alloc(ExprKind::Error, span(5, 6)).unwrap();
+    let function = |arrow, result| ExprKind::Arrow {
+        parameter,
+        arrow,
+        result,
     };
-    let check = |text, name_span, comma, close, argument| {
-        builder.validate_declaration(&Declaration::Type(TypeAlias {
-            keyword: span(0, 0),
-            name: ExprId(0),
-            assignment: None,
-            target: TypeExpr {
-                kind: TypeKind::Apply {
-                    name: name(text),
-                    name_span,
-                    arguments: vec![TypeExpr {
-                        kind: TypeKind::Name(name("U3")),
-                        span: argument,
-                    }],
-                    commas: vec![comma],
-                    open: span(2, 3),
-                    close: Some(close),
-                },
-                span: span(0, 7),
-            },
-            semicolon: None,
-            span: span(0, 7),
-        }))
-    };
-    let (word, comma, close, argument) = (span(0, 2), span(5, 6), span(6, 7), span(3, 5));
-    let outside = span(6, 9);
-    assert_eq!(check("IO", word, comma, close, argument), Ok(()));
-    for (result, error) in [
+    let arrow = span(2, 4);
+    for (kind, whole, error) in [
         (
-            check("Io", word, comma, close, argument),
-            BuildError::InvalidText,
+            function(arrow, ExprId(2)),
+            span(0, 6),
+            BuildError::InvalidChild,
         ),
         (
-            check("IO", outside, comma, close, argument),
+            function(span(5, 7), result),
+            span(0, 6),
             BuildError::InvalidSpan,
         ),
-        (
-            check("IO", word, outside, close, argument),
-            BuildError::InvalidSpan,
-        ),
-        (
-            check("IO", word, comma, outside, argument),
-            BuildError::InvalidSpan,
-        ),
-        (
-            check("IO", word, comma, close, outside),
-            BuildError::InvalidSpan,
-        ),
-        (
-            check("IO", word, comma, close, span(3, 4)),
-            BuildError::InvalidText,
-        ),
+        (function(arrow, result), span(0, 5), BuildError::InvalidSpan),
     ] {
-        assert_eq!(result, Err(error));
+        assert_eq!(builder.alloc(kind, whole), Err(error));
     }
+    let ty = builder.alloc(function(arrow, result), span(0, 6)).unwrap();
+    let declaration = |colon, ty| {
+        Declaration::Const(Binding {
+            keyword: span(0, 0),
+            pattern: parameter,
+            annotation: Some(Annotation { colon, ty }),
+            assignment: None,
+            initializer: result,
+            semicolon: None,
+            span: span(0, 6),
+        })
+    };
+    assert_eq!(builder.validate_declaration(&declaration(None, ty)), Ok(()));
+    assert_eq!(
+        builder.validate_declaration(&declaration(None, ExprId(3))),
+        Err(BuildError::InvalidChild)
+    );
+    assert_eq!(
+        builder.validate_declaration(&declaration(Some(span(6, 7)), ty)),
+        Err(BuildError::InvalidSpan)
+    );
 }
 
 #[test]
