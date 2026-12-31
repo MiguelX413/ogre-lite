@@ -62,6 +62,8 @@ pub(crate) struct Checker<'a> {
     pub(crate) members: HashMap<Location, Target>,
     /// The types that operators work on, by the expression with the operator.
     pub(crate) operands: HashMap<Location, ValueRef>,
+    /// What the functions after `::` are called with, by the function.
+    pub(crate) arguments: HashMap<Location, ExprId>,
     signatures: [Vec<Progress<ValueRef>>; 2],
     bodies: [Vec<Progress<()>>; 2],
     pub(crate) values: [Vec<Progress<ValueRef>>; 2],
@@ -84,6 +86,7 @@ impl<'a> Checker<'a> {
             locals: HashMap::new(),
             members: HashMap::new(),
             operands: HashMap::new(),
+            arguments: HashMap::new(),
             signatures: counts.map(|count| vec![Progress::New; count]),
             bodies: counts.map(|count| vec![Progress::New; count]),
             values: counts.map(|count| vec![Progress::New; count]),
@@ -216,6 +219,18 @@ impl<'a> Checker<'a> {
         let environment = self.context.environment.clone();
         let value = self.evaluate(self.at(id), &environment);
         self.or_report(value, self.span(id))
+    }
+    /// Computes something that doesn't have to be known. It has its own limit on steps.
+    pub(crate) fn attempt(
+        &mut self,
+        compute: impl FnOnce(&mut Self) -> Result<ValueRef, Stop>,
+    ) -> Option<ValueRef> {
+        let steps = std::mem::take(&mut self.context.steps);
+        let value = compute(self).ok();
+        if self.total_steps < MAX_TOTAL_STEPS {
+            self.context.steps = steps;
+        }
+        value
     }
     /// Reports what stopped a computation.
     pub(crate) fn or_report(&mut self, value: Result<ValueRef, Stop>, span: Span) -> ValueRef {

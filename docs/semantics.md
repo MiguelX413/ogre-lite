@@ -54,6 +54,13 @@ for now.
   gives 0. This also happens inside conditions, so `a + b <= 100` can be true for large
   numbers.
 - `/` and `%` have no answer for a divisor of zero, so it must be proven not to be zero.
+- `/` rounds toward zero, and `%` has the sign of its left side: `-7 / 2` is -3 and `-7 % 2`
+  is -1.
+- `Nat` has no numbers below zero and doesn't wrap. A subtraction must be proven to stay
+  above or at zero.
+- Integers of different types only mix after a conversion. `U8::from(n)` needs a proof that
+  `n` fits, `U8::wrapping_from(n)` keeps the lowest bits, and `U8::checked_from(n)` gives an
+  `Option(U8)`.
 
 ## Products
 

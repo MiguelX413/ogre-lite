@@ -221,7 +221,7 @@ impl Checker<'_> {
                         let case = Shape::Case(index, Rc::new(contents));
                         Some((0..wrappers).fold(case, |shape, _| Shape::New(Rc::new(shape))))
                     }
-                    Target::Part(_) => None,
+                    Target::Part(_) | Target::Convert(_) => None,
                 }
             }
             _ => None,

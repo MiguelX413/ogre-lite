@@ -112,6 +112,7 @@ impl Checker<'_> {
                 Value::Closure { .. }
                 | Value::Match { .. }
                 | Value::Constructor(_)
+                | Value::Conversion(_)
                 | Value::Operator { .. },
                 _,
             )
@@ -120,6 +121,7 @@ impl Checker<'_> {
                 Value::Closure { .. }
                 | Value::Match { .. }
                 | Value::Constructor(_)
+                | Value::Conversion(_)
                 | Value::Operator { .. },
             ) => {
                 self.saw_later = true;

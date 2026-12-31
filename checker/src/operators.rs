@@ -4,6 +4,7 @@ use crate::declarations::Checker;
 use crate::evaluate::Stop;
 use crate::infer::function;
 use crate::numbers::{NumberOperator, ObligationKind, fits, parse};
+use crate::proofs::Claim;
 use crate::value::{Environment, Location, Value, ValueRef};
 use ast::{BinaryOp, ComparisonOp, ExprId, ExprKind, Operator, UnaryOp};
 use num_bigint::{BigInt, Sign};
@@ -81,8 +82,24 @@ impl Checker<'_> {
         }
         let ty = self.infer(left);
         self.check(right, &ty);
-        self.operand(id, &ty, ObligationKind::Computed(number_operator(op)));
+        self.operand(id, &ty, ObligationKind::Computed(NumberOperator::Other));
+        self.claim_safe(id, op, &ty, Some((left, right)));
         ty
+    }
+    /// Requires a proof for the operators that don't always have an answer.
+    fn claim_safe(
+        &mut self,
+        id: ExprId,
+        op: BinaryOp,
+        ty: &ValueRef,
+        sides: Option<(ExprId, ExprId)>,
+    ) {
+        let claim = match op {
+            BinaryOp::Slash | BinaryOp::Percent => Claim::Nonzero(sides.map(|(_, right)| right)),
+            BinaryOp::Minus => Claim::NotBelowZero(sides),
+            _ => return,
+        };
+        self.claim(ty, self.span(id), claim);
     }
     /// The type of `(+)`.
     pub(crate) fn operator_function(&mut self, id: ExprId, op: Operator) -> ValueRef {
@@ -95,7 +112,8 @@ impl Checker<'_> {
             Operator::Binary(BinaryOp::AndAnd | BinaryOp::OrOr) => (boolean_type(), boolean_type()),
             Operator::Binary(op) => {
                 let ty = self.open_type(span);
-                self.operand(id, &ty, ObligationKind::Computed(number_operator(op)));
+                self.operand(id, &ty, ObligationKind::Computed(NumberOperator::Other));
+                self.claim_safe(id, op, &ty, None);
                 (Rc::clone(&ty), ty)
             }
             Operator::Comparison(_) => {
@@ -180,7 +198,13 @@ impl Checker<'_> {
             BinaryOp::Or | BinaryOp::OrOr => left | right,
             BinaryOp::Caret => left ^ right,
             BinaryOp::Shl | BinaryOp::Shr => return self.shift(at, op, left, right),
-            BinaryOp::Slash | BinaryOp::Percent | BinaryOp::Bind => return Ok(Value::Later),
+            BinaryOp::Slash | BinaryOp::Percent if right.sign() == Sign::NoSign => {
+                return Ok(Value::Later);
+            }
+            // These round toward zero, so that a remainder has the sign of the left side.
+            BinaryOp::Slash => left / right,
+            BinaryOp::Percent => left % right,
+            BinaryOp::Bind => return Ok(Value::Later),
         };
         self.wrap(at, result)
     }
@@ -265,7 +289,7 @@ impl Checker<'_> {
         }
     }
     /// Reduces a result to the bits that the type of an operator has.
-    fn wrap(&mut self, at: Location, number: BigInt) -> Result<Value, Stop> {
+    pub(crate) fn wrap(&mut self, at: Location, number: BigInt) -> Result<Value, Stop> {
         let ty = self.operands.get(&at).map(|ty| self.force(ty));
         match ty.as_deref() {
             Some(Value::Integer { signed, width }) => {
@@ -312,12 +336,5 @@ fn compare(op: ComparisonOp, left: &BigInt, right: &BigInt) -> bool {
         ComparisonOp::Ge => left >= right,
         ComparisonOp::Eq => left == right,
         ComparisonOp::Ne => left != right,
-    }
-}
-fn number_operator(op: BinaryOp) -> NumberOperator {
-    match op {
-        BinaryOp::Minus => NumberOperator::Subtract,
-        BinaryOp::Slash | BinaryOp::Percent => NumberOperator::Divide,
-        _ => NumberOperator::Other,
     }
 }

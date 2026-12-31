@@ -61,6 +61,8 @@ pub(crate) enum Value {
     },
     /// `Type::name`, where a case has an index and `new` doesn't.
     Constructor(Option<usize>),
+    /// `U8::from` and the like.
+    Conversion(Location),
     Number(BigInt),
     /// The values of the parts of a product, which is empty for `()`.
     Tuple(Vec<ValueRef>),

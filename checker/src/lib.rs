@@ -16,6 +16,7 @@
 //! ```
 
 mod blocks;
+mod conversions;
 mod coverage;
 mod declarations;
 mod diagnostics;
@@ -27,6 +28,7 @@ mod members;
 mod numbers;
 mod operators;
 mod patterns;
+mod proofs;
 mod unify;
 mod value;
 

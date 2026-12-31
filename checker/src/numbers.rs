@@ -1,6 +1,7 @@
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
-use crate::value::{Value, ValueRef};
+use crate::proofs::Claim;
+use crate::value::{Environment, Value, ValueRef};
 use ast::{Declaration, ExprId};
 use num_bigint::{BigInt, Sign};
 use std::rc::Rc;
@@ -24,6 +25,10 @@ pub(crate) enum ObligationKind {
     Compared,
     /// The patterns must cover every value of the type.
     Covered(Vec<ExprId>),
+    /// The type must be one that integers can be converted from.
+    Converted,
+    /// This must be true wherever the names in scope have these values.
+    Proven(Claim, Environment),
 }
 
 /// Operators that not every integer type has, and the rest.
@@ -33,10 +38,6 @@ pub(crate) enum NumberOperator {
     Negate,
     /// `~n`, which needs a width.
     Invert,
-    /// `a - b`
-    Subtract,
-    /// `a / b` or `a % b`
-    Divide,
     Other,
 }
 
@@ -80,17 +81,29 @@ impl Checker<'_> {
             }
         }
         let mut patterns = Vec::new();
+        let mut claims = Vec::new();
         for Obligation { ty, span, kind } in obligations {
             match kind {
                 ObligationKind::Holds(number) => self.check_number(&ty, span, &number),
                 ObligationKind::Computed(operator) => self.check_operator(&ty, span, operator),
                 ObligationKind::Compared => self.check_comparison(&ty, span),
                 ObligationKind::Covered(ids) => patterns.push((ty, span, ids)),
+                ObligationKind::Converted => self.check_converted(&ty, span),
+                ObligationKind::Proven(claim, environment) => {
+                    claims.push((ty, span, claim, environment));
+                }
             }
         }
         // These only make sense once the numbers in them are known to be right.
         for (ty, span, ids) in patterns {
             self.check_coverage(&ty, &ids, span);
+        }
+        for (ty, span, claim, environment) in claims {
+            // Nothing in a declaration with an error can be relied on.
+            if self.has_failed() {
+                break;
+            }
+            self.prove(&ty, span, claim, &environment);
         }
     }
     fn check_operator(&mut self, ty: &ValueRef, span: Span, operator: NumberOperator) {
@@ -101,9 +114,6 @@ impl Checker<'_> {
             (Value::Nat | Value::Integer { .. }, NumberOperator::Negate) => {
                 let ty = self.show(&ty);
                 self.report(DiagnosticKind::NoNegatives { ty }, span);
-            }
-            (_, NumberOperator::Divide) | (Value::Nat, NumberOperator::Subtract) => {
-                self.note_later(span);
             }
             (Value::Integer { .. }, _) | (Value::Nat, NumberOperator::Other) => {}
             // An instance could supply the operator.
@@ -138,25 +148,18 @@ impl Checker<'_> {
     }
     fn check_number(&mut self, ty: &ValueRef, span: Span, number: &BigInt) {
         let ty = self.look(ty, span);
-        let accepted = match &*ty {
-            Value::Unknown => true,
-            Value::Nat => number.sign() != Sign::Minus,
-            Value::Integer { signed, width } => {
-                if let Value::Number(width) = &*self.look(width, span) {
-                    fits(number, *signed, width)
-                } else {
-                    self.note_later(span);
-                    true
-                }
-            }
-            _ => {
-                let expected = self.show(&ty);
-                let found = "a number".to_owned();
-                self.report(DiagnosticKind::Mismatch { expected, found }, span);
-                return;
-            }
-        };
-        if !accepted {
+        if !matches!(*ty, Value::Unknown | Value::Nat | Value::Integer { .. }) {
+            let expected = self.show(&ty);
+            let found = "a number".to_owned();
+            self.report(DiagnosticKind::Mismatch { expected, found }, span);
+            return;
+        }
+        if let Value::Integer { width, .. } = &*ty
+            && !matches!(*self.look(width, span), Value::Number(_))
+        {
+            self.note_later(span);
+        }
+        if self.holds(&ty, number) == Some(false) {
             let ty = self.show(&ty);
             self.report(DiagnosticKind::NumberOutOfRange { ty }, span);
         }

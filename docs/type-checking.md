@@ -47,6 +47,28 @@ reported once.
 The compiler computes these with the same wrapping as at run time. It doesn't compute numbers
 with more than 100,000 bits.
 
+## Conversions and safety
+
+Integers of different types only mix after a conversion:
+
+```ogre
+const widen := (n: U8) => U24::from(n);
+const low_byte := (n: U24) => U8::wrapping_from(n);
+const try_byte := (n: U24) => U8::checked_from(n);    # an `Option(U8)`
+```
+
+- `from` needs a proof that the number fits. There is nothing to prove if the new type has
+  every number of the old one.
+- `wrapping_from` keeps the lowest bits. `Nat` doesn't have it, since it has no width.
+- `checked_from` gives `none` if the number doesn't fit.
+
+Some operators need proofs as well. The right side of `/` and `%` can't be zero, and
+subtracting `Nat`s can't go below zero. `/` rounds toward zero, so `-7 / 2` is -3, and `%`
+gives what is left, so `-7 % 2` is -1.
+
+For now, the checker only knows what it can compute. `n / 2` is accepted, `n / 0` is an
+error, and `100 / n` is `NotChecked`.
+
 ## Products, sums and new types
 
 - `(x := 1, y := 2)` is a product with those names, in that order. It isn't a `U24 × U24`,
@@ -64,7 +86,7 @@ The patterns of a `match` must cover every value of its parameter, and so must t
 pattern of a closure or a `let`. The error names a value that is missing:
 
 ```ogre
-const f: Option(U8) -> U8 := match {    // error: nothing covers `Option::none()`
+const f: Option(U8) -> U8 := match {    # error: nothing covers `Option::none()`
     Option::some(n) => n,
 };
 ```
@@ -79,6 +101,6 @@ const f: Option(U8) -> U8 := match {    // error: nothing covers `Option::none()
 
 Generics, classes, `@{ }` and `where` aren't supported yet, and neither are types that depend
 on the value of an argument, such as `(n: Nat) -> U(n)`, or numbers with a fraction, strings
-and characters. `/`, `%` and `Nat` subtraction need proofs. A declaration that uses one of
-these gets the warning `NotChecked` at the first such place. The rest of it is still checked,
-unless its stated type is what isn't supported.
+and characters. Proofs only work for numbers that the compiler can compute. A declaration
+that uses one of these gets the warning `NotChecked` at the first such place. The rest of it
+is still checked, unless its stated type is what isn't supported.

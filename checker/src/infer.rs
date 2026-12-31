@@ -193,6 +193,7 @@ impl Checker<'_> {
         self.look(&ty, span)
     }
     fn call(&mut self, callee: ExprId, argument: ExprId) -> ValueRef {
+        self.note_argument(callee, argument);
         let ty = self.infer(callee);
         let ty = self.look(&ty, self.span(callee));
         match &*ty {

@@ -439,11 +439,143 @@ fn blocks_have_the_type_of_their_end() {
 }
 
 #[test]
-fn division_waits_for_proofs() {
-    let message = "the types here aren't checked yet";
+fn divisors_must_not_be_zero() {
+    let later = "the types here aren't checked yet";
+    let zero = "this divides by zero";
+    assert_eq!(
+        last_type("const f := (n: U24) => n / 2 + n % 3;"),
+        "U24 -> U24"
+    );
+    assert_eq!(
+        last_type("const f := (n: U24) => { let d := 1 + 1; n / d };"),
+        "U24 -> U24"
+    );
+    for (function, problem) in [
+        ("n => n / 0", (zero, "n / 0")),
+        ("n => n % (2 - 2)", (zero, "n % (2 - 2)")),
+        // The divisor wraps around to zero.
+        ("n => n / (128 + 128)", (zero, "n / (128 + 128)")),
+        ("n => { let d := 0; n / d }", (zero, "n / d")),
+        ("n => 100 / n", (later, "100 / n")),
+        ("(/)(1)", (later, "(/)")),
+        ("n => n / f(1)", (later, "n / f(1)")),
+        ("n => n / forever(1)", (later, "n / forever(1)")),
+    ] {
+        let source = format!(
+            "const forever: U8 -> U8 := n => forever(n + 1); const f: U8 -> U8 := {function};"
+        );
+        assert_problems(&source, &[problem]);
+    }
+    // The error in the divisor is the only one.
+    assert_problems("const n: U8 := 1 / (1 / 0);", &[(zero, "1 / 0")]);
+}
+
+#[test]
+fn division_rounds_toward_zero() {
+    for (ty, expression, expected) in [
+        ("U8", "200 / 7", "28"),
+        ("U8", "200 % 7", "4"),
+        ("I8", "-7 / 2", "-3"),
+        ("I8", "-7 % 2", "-1"),
+        ("I8", "7 % -2", "1"),
+        ("I8", "-128 / -1", "-128"),
+        ("I8", "-128 % -1", "0"),
+        (
+            "Nat",
+            "1_000_000_000_000_000_000_000 / 3",
+            "333_333_333_333_333_333_333",
+        ),
+    ] {
+        assert_computes(ty, expression, expected);
+    }
+}
+
+#[test]
+fn nat_subtraction_stays_above_zero() {
+    assert_computes("Nat", "5 - 5", "0");
     assert_problems(
-        "const f := (n: U24) => n / 2; const g := (n: Nat) => n - 1;",
-        &[(message, "n / 2"), (message, "n - 1")],
+        "const n: Nat := 2 - 3;",
+        &[("this goes below zero, which a `Nat` can't", "2 - 3")],
+    );
+    assert_problems(
+        "const f := (n: Nat) => n - 1;",
+        &[("the types here aren't checked yet", "n - 1")],
+    );
+    assert_computes("U8", "2 - 3", "255");
+}
+
+#[test]
+fn integers_can_be_converted() {
+    for (declaration, ty) in [
+        ("U24::from(5)", "U24"),
+        ("(n: U8) => U24::from(n)", "U8 -> U24"),
+        ("(n: U8) => I9::from(n)", "U8 -> I9"),
+        ("(n: I8) => I8::from(n)", "I8 -> I8"),
+        ("(n: U8) => Nat::from(n)", "U8 -> Nat"),
+        ("(n: U24) => U8::wrapping_from(n)", "U24 -> U8"),
+        ("(n: I8) => U8::checked_from(n)", "I8 -> Option(U8)"),
+        ("(n: I8) => Bool::wrapping_from(n)", "I8 -> Bool"),
+        ("(n: I8) => Nat::checked_from(n)", "I8 -> Option(Nat)"),
+    ] {
+        assert_eq!(last_type(&format!("const f := {declaration};")), ty);
+    }
+    let widen = "const widen: U8 -> U24 := U24::from;";
+    assert_eq!(last_type(widen), "U8 -> U24");
+    for (ty, expression, expected) in [
+        ("U8", "U8::from(255)", "255"),
+        ("U8", "U8::wrapping_from(300)", "44"),
+        ("U8", "{ let n: I8 := -1; U8::wrapping_from(n) }", "255"),
+        ("I8", "{ let n: U8 := 200; I8::wrapping_from(n) }", "-56"),
+        ("U8", "{ let n: U24 := 200; U8::from(n) + 100 }", "44"),
+        ("U8", "(U8::from)(7)", "7"),
+        (
+            "U8",
+            "match { Option::none() => 0, Option::some(n) => n }(U8::checked_from(255))",
+            "255",
+        ),
+        (
+            "U8",
+            "match { Option::none() => 0, Option::some(n) => n }(U8::checked_from(256))",
+            "0",
+        ),
+    ] {
+        assert_computes(ty, expression, expected);
+    }
+}
+
+#[test]
+fn conversions_must_fit() {
+    let later = "the types here aren't checked yet";
+    let range = "this number doesn't fit in `U8`";
+    for (function, problem) in [
+        ("U8::from(256)", (range, "256")),
+        ("{ let n: I8 := -1; U8::from(n) }", (range, "n")),
+        ("(n: U24) => U8::from(n)", (later, "n")),
+        ("(n: I8) => U8::from(n)", (later, "n")),
+        ("{ let f: U24 -> U8 := U8::from; f }", (later, "U8::from")),
+        (
+            "U8::from(())",
+            ("only integers can be converted, not `Unit`", "U8::from"),
+        ),
+        (
+            "Nat::wrapping_from(1)",
+            ("`Nat` has no `wrapping_from`", "wrapping_from"),
+        ),
+        ("U8::largest", ("`U8` has no `largest`", "largest")),
+        (
+            "x => U8::wrapping_from(x)",
+            (
+                "nothing decides the type of this, so it must be stated",
+                "x",
+            ),
+        ),
+    ] {
+        assert_problems(&format!("const f := {function};"), &[problem]);
+    }
+    // A new type isn't an integer, even if it contains one.
+    assert_problems(
+        "type Meters := U24; const m := Meters::from(5);",
+        &[("`Meters` has no `from`", "from")],
     );
 }
 

@@ -46,6 +46,14 @@ pub enum DiagnosticKind {
     NumberOutOfRange {
         ty: String,
     },
+    /// A conversion of something other than an integer.
+    NotConvertible {
+        ty: String,
+    },
+    /// A divisor is zero.
+    DivisionByZero,
+    /// A subtraction of `Nat`s has a negative result.
+    BelowZero,
     /// Patterns don't cover every value, such as the one in the example.
     NotCovered {
         example: String,
@@ -85,6 +93,9 @@ impl Display for DiagnosticKind {
             Self::NumberOutOfRange { ty } => {
                 return write!(f, "this number doesn't fit in `{ty}`");
             }
+            Self::NotConvertible { ty } => {
+                return write!(f, "only integers can be converted, not `{ty}`");
+            }
             Self::NotCovered { example } => {
                 return write!(f, "nothing covers `{example}`");
             }
@@ -114,6 +125,8 @@ impl Display for DiagnosticKind {
                 "a case can't be called `new`, since every `type` has that already"
             }
             Self::RepeatedPart => "another part already has this name",
+            Self::DivisionByZero => "this divides by zero",
+            Self::BelowZero => "this goes below zero, which a `Nat` can't",
             Self::InvalidWidth => "an integer type needs at least one bit",
             Self::DependsOnItself => "computing this needs its own result",
             Self::TooManySteps => "computing this at compile time takes too many steps",

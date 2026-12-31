@@ -1,5 +1,6 @@
 //! Finds what the names and positions after `.` and `::` refer to.
 
+use crate::conversions::Conversion;
 use crate::declarations::{Checker, PRELUDE};
 use crate::diagnostics::DiagnosticKind;
 use crate::evaluate::Stop;
@@ -21,6 +22,8 @@ pub(crate) enum Target {
     Case(usize),
     /// The function that makes a `type` from what it contains.
     New,
+    /// A conversion to an integer type.
+    Convert(Conversion),
 }
 
 /// Finds a part by name or position. A named part of a sum has no position.
@@ -152,6 +155,9 @@ impl Checker<'_> {
             self.members.insert(self.at(id), Target::New);
             return function(contents, ty);
         }
+        if let Some(conversion) = self.conversion(id, &ty, member.text) {
+            return conversion;
+        }
         match &*self.unwrap(&ty, span) {
             Value::Unknown => return unknown,
             Value::Sum(parts) => {
@@ -168,11 +174,7 @@ impl Checker<'_> {
             Value::New { definition, .. } if definition.name.file == PRELUDE
         );
         let is_open = matches!(*ty, Value::Variable(_) | Value::Apply { .. });
-        if self.has_instances()
-            || from_prelude
-            || is_open
-            || matches!(*ty, Value::Integer { .. } | Value::Nat)
-        {
+        if self.has_instances() || from_prelude || is_open {
             self.note_later(self.span(id));
             return unknown;
         }

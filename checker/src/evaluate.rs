@@ -107,11 +107,7 @@ impl Checker<'_> {
                     _ => Value::Later,
                 }
             }
-            ExprKind::Associated { .. } => match self.members.get(&at) {
-                Some(Target::New) => Value::Constructor(None),
-                Some(Target::Case(index)) => Value::Constructor(Some(*index)),
-                _ => Value::Later,
-            },
+            ExprKind::Associated { .. } => self.evaluate_associated(at),
             ExprKind::Match { .. } => Value::Match {
                 closures: at,
                 environment: environment.clone(),
@@ -145,6 +141,15 @@ impl Checker<'_> {
             } => return self.evaluate_block(at, statements, *tail, environment),
             _ => Value::Later,
         }))
+    }
+    /// Evaluates `Type::member`.
+    fn evaluate_associated(&self, at: Location) -> Value {
+        match self.members.get(&at) {
+            Some(Target::New) => Value::Constructor(None),
+            Some(Target::Case(index)) => Value::Constructor(Some(*index)),
+            Some(Target::Convert(_)) => Value::Conversion(at),
+            Some(Target::Part(_)) | None => Value::Later,
+        }
     }
     fn evaluate_parts(
         &mut self,
@@ -263,7 +268,11 @@ impl Checker<'_> {
         }
     }
     /// The value of a declaration, computed the first time it is needed.
-    fn declaration_value(&mut self, file: usize, index: usize) -> Result<ValueRef, Stop> {
+    pub(crate) fn declaration_value(
+        &mut self,
+        file: usize,
+        index: usize,
+    ) -> Result<ValueRef, Stop> {
         match &self.values[file][index] {
             Progress::Done(value) => return Ok(Rc::clone(value)),
             Progress::Started => return Err(Stop::DependsOnItself),
@@ -351,6 +360,12 @@ impl Checker<'_> {
                 index: *index,
                 contents: Rc::clone(argument),
             },
+            Value::Conversion(at) => {
+                let Some(Target::Convert(conversion)) = self.members.get(at) else {
+                    return Ok(Rc::new(Value::Later));
+                };
+                self.convert(*at, *conversion, argument)?
+            }
             Value::New {
                 definition,
                 arguments,
