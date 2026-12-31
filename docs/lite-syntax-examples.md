@@ -1,16 +1,11 @@
 # Ogre Lite syntax examples
 
-The parser accepts the main program below. Type checking and execution are not
-implemented yet.
-
-These examples avoid undecided string and floating-point types.
-Integer operations illustrate syntax; conversions and code generation
-remain later semantic design. Names such as `IO`, `Text`, `Nat`, `print`, and
-`read_number` stand for a future library.
+The tests parse this program and resolve its names. `Text`, `print`, `print_blank`,
+`read_number` and `show` don't exist yet; they stand for a future library.
 
 ```ogre
-# `const` names values and types alike. Bool is an ordinary library definition.
-# The standard file defines it the same way. These definitions hide the standard ones.
+# `const` names values and types alike. These hide the ones in the standard file, which are
+# defined the same way.
 const Bool := U1;
 const true: Bool := 1;
 const false: Bool := 0;
@@ -18,7 +13,7 @@ const false: Bool := 0;
 # Type names start uppercase; value names start lowercase or with underscores.
 const _enabled: Bool := true;
 
-# Integer widths need not be powers of two.
+# Integers can have any width.
 const small: U3 := 5;
 const negative: I13 := -7;
 const wide: U257 := 42;
@@ -31,7 +26,7 @@ const add_grouped: U24 -> U24 -> U24 := x => (y => x + y);
 const subtract := (x: I24) => (y: I24) => x - y;
 const multiply := (x: U24) => (y: U24) => { x * y };
 
-# Partial application needs no special syntax.
+# Passing only the first argument gives a function that takes the second.
 const add_one: U24 -> U24 := add(1);
 const call_examples: Unit -> U24 := () => {
     let a := add(2)(3);
@@ -41,14 +36,14 @@ const call_examples: Unit -> U24 := () => {
     a + b + c
 };
 
-# Returned closures retain captured immutable values.
+# A closure can use the names around it, even after it is returned.
 const make_adder: U24 -> U24 -> U24 := x => y => x + y;
 const captured_local: U24 -> U24 -> U24 := x => {
     let base := x;
     y => base + y
 };
 
-# Higher-order functions use the same concrete function types.
+# Functions can take functions.
 const apply: (U24 -> U24) -> U24 -> U24 := operation => x => operation(x);
 const increment: U24 -> U24 := x => x + 1;
 const call_apply: Unit -> U24 := () => apply(increment)(7);
@@ -174,11 +169,11 @@ const pass_action: IO(U24) -> (IO(U24) -> IO(Unit)) -> IO(Unit) := action => nex
 const answer: Unit -> U24 := () => 42;
 const ignored_parameter: U24 -> U24 -> U24 := _ => y => y;
 
-# Names declared later are visible in file-scope bodies.
+# Declarations can be in any order.
 const forward: U24 -> U24 := x => later(x);
 const later := (x: U24) => x + 1;
 
-# Local closures may infer types from their body and later uses.
+# Inside a constant, types can come from the body of a closure or from later uses.
 const locals: U24 -> U24 := x => {
     let identity := value => value;
     let inferred := identity(x);
@@ -187,7 +182,7 @@ const locals: U24 -> U24 := x => {
     typed(captured(x))
 };
 
-# Local names for types, shadowing, discarded bindings, and nested block values.
+# Blocks can name types, hide outer names, and contain other blocks.
 const blocks: U24 -> U24 := x => {
     let Word := U24;
     let x: Word := x + 1;
@@ -202,7 +197,7 @@ const blocks: U24 -> U24 := x => {
     let called := { increment }(x);
     let immediate := ((value: U24) => value + 1)(x);
 
-    # A non-final bare block discards its value.
+    # Nothing uses the value of a block in the middle.
     { nested }
     let _ := argument;
     { operated };
@@ -210,7 +205,7 @@ const blocks: U24 -> U24 := x => {
     let _ := called;
     let _ := immediate;
 
-    # A final bare block supplies the enclosing result.
+    # The block at the end gives the outer one its value.
     { nested + argument }
 };
 
@@ -228,14 +223,14 @@ const read_sum: Text -> IO(U24) := prompt => @{
     ret total;
 };
 
-# A final action supplies the block's result.
+# The last action gives the block's result.
 const read_after: Text -> IO(U24) := prompt => @{ print(prompt); read_number };
 
 # Each block that runs steps has its own marker. A return ends only that block.
 const countdown: U24 -> IO(Unit) := n => @{
     if n > 0 then @{ show(n); countdown(n - 1); }
     @{ print_blank; } if n > 0 else @{ ret; }
-    # Unmarked blocks are pure, including here.
+    # A block without `@` is pure, even in here.
     let doubled := { let copy := n; copy + n };
     show(doubled)
 };
@@ -265,12 +260,12 @@ const main: IO(Unit) := @{
     countdown(n)
 };
 
-# Conditions and branches may be any expression, with or without braces.
+# Conditions and branches can be any expression, with or without braces.
 const max: U24 -> U24 -> U24 := a => b => if a > b then a else b;
 const compare: U24 -> U24 -> U3 := a => b =>
     if a == b then 0 else if a < b then 1 else 2;
 const conditionals: U24 -> U24 := x => {
-    # Without else, the result is unit. A final block needs no semicolon.
+    # The parser accepts these without else, but the type checker only does in `@{ }`.
     if x == 0 then { sink(1); }
     if x == 1 then { sink(2); } else { sink(x); }
 
@@ -302,7 +297,7 @@ const discard: U24 -> U24 := x => {
     x
 };
 
-# Existing precedence and comparison chains remain.
+# Precedence, and chains of comparisons.
 const bitwise: U24 -> U24 -> U24 -> U24 := a => b => c => a | b ^ c & a;
 const power: Unit -> I24 := () => -2 ** 2;
 const ordered: U24 -> U24 -> U24 -> Bool := a => b => c => a < b <= c;
@@ -315,15 +310,15 @@ const outside: U24 -> Bool := n => n < 10 || n > 20;
 # `>>=` passes the result of an action to a function that returns the next action.
 const read_then_show: IO(Unit) := read_number >>= show;
 
-# Neither spelling is a keyword.
+# These aren't keywords.
 const fn: U24 -> U24 := x => x;
 const fun: U24 -> U24 := x => x;
 ```
 
-## Counterexamples
+## Mistakes
 
 ```ogre
-# The type of x can't be inferred. Type checking will report this.
+# Nothing decides the type of x, which the type checker reports.
 const unknown := x => x;
 
 # A closure takes one pattern, and only patterns can contain `_` or a type.
@@ -346,8 +341,7 @@ instance Num := (zero := 0);
 type word := U24;
 type $Kind := $;
 
-# Bindings require initializers. Assignment and named-function syntax
-# are unsupported.
+# A constant needs a value, and there is no special syntax for functions.
 const missing: U24 -> U24;
 fun old_definition(x: U24) -> U24 { x }
 
@@ -366,13 +360,12 @@ const inner_block: IO(Unit) := @{ { let x <- read_number; } };
 # A marker needs a block, and a single action needs no marker.
 const marked_call: IO(Unit) := @print(text);
 
-# These are parsed but rejected later: wrong result and const-value cycle.
+# The type checker rejects this result.
 const wrong: Unit -> U24 := () => (x: U24) => x;
+
+# Constants can't depend on their own value, but nothing reports this yet.
 const cycle_a: U24 := cycle_b;
 const cycle_b: U24 := cycle_a;
 ```
 
-Index syntax remains available from the existing expression grammar, but indexable
-types and their semantic protocols are not defined here.
-Mutable captures, modules, and primitive
-conversions remain deferred.
+`items[i]` is parsed, but nothing can be indexed yet.

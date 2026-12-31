@@ -14,9 +14,9 @@ checking](type-checking.md) lists what the compiler checks so far.
 - A name defined at the top of a file is visible in the whole file. A `let` name is visible
   after its definition, and can hide an earlier name.
 - The names in a leading `∀T.` are also visible in the value of the binding.
-- The [standard file](../resolver/src/prelude.ogre) defines `Bool`, `true`, `false`,
-  `Option`, and `Monad` for every program. A file's own definition hides the standard one,
-  but syntax such as `if` and `@{ }` still uses the standard one.
+- The [standard file](../resolver/src/prelude.ogre) defines `Bool`, `true`, `false`, `Option`,
+  and classes such as `Num` and `Monad` for every program. A file's own definition hides the
+  standard one, but syntax such as `if` and `@{ }` still uses the standard one.
 - Two declarations in a file can't share a name, and neither can two parts of one pattern.
   `U24` and similar names can't be defined again.
 - A `let` name or closure argument that nothing uses is a warning, unless it starts with
@@ -117,15 +117,14 @@ checking](type-checking.md) lists what the compiler checks so far.
   time. Where it is known to be true, the class's operations work on `T`, as in
   `∀T where T is Num. T -> T -> T`.
 - `T::zero` reaches a member. If several classes of `T` have one, name the class:
-  `Num(T)::zero`.
-
+  `Add(T)::zero`.
 - The standard file has the classes `Add`, `Sub`, `Mul`, `Num`, `Eq` and `Ord`, with instances
   for integers. `+` on any other type uses the instance of a class that has `(+)`, and so on
   for the other operators. `&&`, `||` and `!` only work on `Bool`.
 - `a != b` means `!(a == b)`, `a > b` means `!(a <= b)`, `a >= b` means `b <= a`, and `a < b`
   means `!(b <= a)`, for every type.
 - `instance Eq(Meters);` takes over the instance of what the `type` contains. It works for
-  every class. A new type has no other instances than the ones written for it.
+  every class. Without that, a new type has no instances of its own.
 
 ```ogre
 type Meters := U24;
@@ -191,11 +190,11 @@ const add_both: Option(U24) -> Option(U24) -> Option(U24) := a => b => @{
 
 ## Warnings
 
-A warning doesn't stop a program from compiling, but programmers can choose to treat any
-warning as an error, or turn it off, for each kind of warning. The setting is their own and
-isn't part of the source. Its file format isn't designed yet.
+A warning doesn't stop a program from compiling. Each kind of warning can be turned off or made
+an error. That is up to the programmer, so it isn't part of the source, and there is no file
+format for it yet.
 
-## Deliberate differences
+## Easy to mix up
 
 - `{ a; b }` discards the value `a` and has the value `b`. `@{ a; b }` runs `a`, discards
   its result, and then runs `b`. Since computing `a` in a plain block has no effect, that is

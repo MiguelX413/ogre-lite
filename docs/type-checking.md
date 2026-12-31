@@ -51,8 +51,8 @@ It gives up after a fixed number of steps, which is an error.
 Names of values are `snake_case`, names of types `TitleCase`, and names of kinds start with
 `$`. A function is written like what it finally returns.
 
-An error leaves a type unknown, and an unknown type fits everything, so one mistake is
-reported once.
+After an error the type is unknown. An unknown type fits everything, so the same mistake isn't
+reported again further on.
 
 ## Operators, conditionals and blocks
 
@@ -159,7 +159,6 @@ instance ∀A where A is Empty. ∀B where B is Empty. Empty(A × B) := (
   is needed but can't be shown, it's an error. It never decides a type that is still open.
 - `T::empty` looks through the classes that `T` has. `Empty(T)::empty` names the class, which is
   necessary if several of them have an `empty`. `Option::map` finds operations of `Option` itself.
-
 - `instance Eq(Meters);` needs `Meters` to be a `type` whose contents have an instance of `Eq`.
   The classes that `Eq` requires are needed as well, as for any instance.
 
@@ -199,10 +198,12 @@ The compiler never runs actions, so their results can't be used in types.
 
 ## Not checked yet
 
-Products and sums will have `Eq` and `Ord` if all their parts do, but for now `==` and `<` only
-work on those with an instance of their own. Conditions after `where` other than classes
-aren't supported, and neither are types that depend on the value of an argument, such as
-`(n: Nat) -> U(n)`, or numbers with a fraction, strings and characters. Proofs only work for
-numbers that the compiler can compute. A declaration that uses one of these gets the warning
-`NotChecked` at the first such place. The rest of it is still checked, unless its stated type
-is what isn't supported.
+- `==` and `<` on products and sums, unless someone wrote an instance. Later they will work
+  whenever they work on all the parts.
+- Conditions after `where`, other than classes.
+- Types that depend on the value of an argument, such as `(n: Nat) -> U(n)`.
+- Proofs about numbers that the compiler can't compute.
+- Numbers with a fraction, strings and characters.
+
+A declaration that uses one of these gets the warning `NotChecked` at the first such place. The
+rest of it is still checked, unless its stated type is what isn't supported.
