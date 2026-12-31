@@ -67,6 +67,12 @@ call LspOptionsSet(#{showInlayHints: v:true})
 
 Its commands include `:LspHover`, `:LspGotoDefinition`, `:LspRename` and `:LspFormat`.
 
+From the repository root, run the Vim grammar tests with:
+
+```sh
+vim -Nu NONE -n -es -S editors/vim/tests/documentation.vim
+```
+
 ## Language server
 
 Editors start `ogre lsp` and talk to it over standard input and output. It gives them:

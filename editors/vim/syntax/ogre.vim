@@ -46,19 +46,19 @@ syntax cluster ogreCode contains=ogreOperator,ogreArrow,ogreAction,ogreCall,ogre
       \ogreStatement,ogreKeyword,ogreBoolean,ogreString,ogreCharacter,ogreComment
 syntax match ogreMargin "^\s*///" contained
 syntax match ogreBlockMargin "^\s*\*/\@!" contained
-syntax region ogreText matchgroup=ogreComment start="^\s*///\s*```.*$"
-      \ end="^\s*///\s*```\+\s*$" end="^\ze\%(\s*///\)\@!"
+syntax region ogreText matchgroup=ogreComment start="^\s*///\s*\z(```\+\).*$"
+      \ end="^\s*///\s*\z1`*\s*$" end="^\ze\%(\s*///\)\@!"
 syntax region ogreExample matchgroup=ogreComment
-      \ start="^\s*///\s*```\+\s*\%(\%(ogre\|error\)\>[ ,]*\)*$"
-      \ end="^\s*///\s*```\+\s*$" end="^\ze\%(\s*///\)\@!"
+      \ start="^\s*///\s*\z(```\+\)\s*\%(\%(ogre\|error\)\>[ ,]*\)*$"
+      \ end="^\s*///\s*\z1`*\s*$" end="^\ze\%(\s*///\)\@!"
       \ contains=@ogreCode,ogreMargin
 syntax region ogreDocumentation matchgroup=ogreComment start="/\*\*/\@!" end="\*/"
       \ contains=ogreComment,ogreBlockText,ogreBlockExample,@Spell
-syntax region ogreBlockText contained matchgroup=ogreComment start="^\s*\*\?\s*```.*$"
-      \ end="^\s*\*\?\s*```\+\s*$" end="\ze\*/"
+syntax region ogreBlockText contained matchgroup=ogreComment start="^\s*\*\?\s*\z(```\+\).*$"
+      \ end="^\s*\*\?\s*\z1`*\s*$" end="\ze\*/"
 syntax region ogreBlockExample contained matchgroup=ogreComment
-      \ start="^\s*\*\?\s*```\+\s*\%(\%(ogre\|error\)\>[ ,]*\)*$"
-      \ end="^\s*\*\?\s*```\+\s*$" end="\ze\*/"
+      \ start="^\s*\*\?\s*\z(```\+\)\s*\%(\%(ogre\|error\)\>[ ,]*\)*$"
+      \ end="^\s*\*\?\s*\z1`*\s*$" end="\ze\*/"
       \ contains=@ogreCode,ogreBlockMargin
 
 syntax sync minlines=200
