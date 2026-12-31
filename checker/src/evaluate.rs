@@ -21,6 +21,8 @@ const MAX_CALLS: usize = 2_000;
 pub(crate) enum Stop {
     TooManySteps,
     DependsOnItself,
+    /// This needs a constant whose value depends on itself, which is reported there.
+    Circular,
     InvalidWidth,
 }
 
@@ -136,12 +138,7 @@ impl Checker<'_> {
                 let branches = [inner(*then_branch), inner(branch.expression)];
                 return self.evaluate_if(inner(*condition), branches, environment);
             }
-            ExprKind::Block {
-                marker: None,
-                statements,
-                tail,
-                ..
-            } => return self.evaluate_block(at, statements, *tail, environment),
+            ExprKind::Block { .. } => return self.evaluate_block(at, environment),
             _ => Value::Later,
         }))
     }
@@ -315,7 +312,10 @@ impl Checker<'_> {
     ) -> Result<ValueRef, Stop> {
         match &self.values[file][index] {
             Progress::Done(value) => return Ok(Rc::clone(value)),
-            Progress::Started => return Err(Stop::DependsOnItself),
+            Progress::Started => {
+                self.circular.insert(DeclarationId { file, index });
+                return Err(Stop::Circular);
+            }
             Progress::New => {}
         }
         let signature = self.signature(file, index);

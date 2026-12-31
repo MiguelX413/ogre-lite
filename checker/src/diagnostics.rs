@@ -119,6 +119,8 @@ pub enum DiagnosticKind {
     MissingElse,
     /// An integer type without bits, as in `U(0)`.
     InvalidWidth,
+    /// The value of a constant depends on itself, as in `const a: U8 := a;`.
+    CircularConstant,
     /// Computing something at compile time needs its own result.
     DependsOnItself,
     /// Computing something at compile time takes too long.
@@ -222,6 +224,7 @@ impl Display for DiagnosticKind {
             Self::DivisionByZero => "this divides by zero",
             Self::BelowZero => "this goes below zero, which a `Nat` can't",
             Self::InvalidWidth => "an integer type needs at least one bit",
+            Self::CircularConstant => "the value of this constant depends on itself",
             Self::DependsOnItself => "computing this needs its own result",
             Self::TooManySteps => "computing this at compile time takes too many steps",
         };

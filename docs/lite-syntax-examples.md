@@ -363,7 +363,7 @@ const marked_call: IO(Unit) := @print(text);
 # The type checker rejects this result.
 const wrong: Unit -> U24 := () => (x: U24) => x;
 
-# Constants can't depend on their own value, but nothing reports this yet.
+# Constants can't depend on their own value.
 const cycle_a: U24 := cycle_b;
 const cycle_b: U24 := cycle_a;
 ```

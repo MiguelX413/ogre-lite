@@ -2,6 +2,9 @@ use super::*;
 use parser::parse_file;
 use resolver::resolve;
 
+/// Gives a value of any type, for tests that only need its type.
+const ANY: &str = "const any: ∀T. Unit -> T := () => any();";
+
 fn check_source(source: &str) -> Checked {
     let file = parse_file(source);
     assert!(!file.has_errors(), "{source}: {:?}", file.diagnostics());
@@ -57,7 +60,7 @@ fn types_are_computed() {
         ("Endo(Endo(U1))", "(Bool -> Bool) -> Bool -> Bool"),
     ];
     for (ty, expected) in cases {
-        let source = format!("{types} const f: {ty} := f;");
+        let source = format!("{ANY} {types} const f: {ty} := any();");
         assert_eq!(last_type(&source), expected);
     }
 }
@@ -145,7 +148,7 @@ fn numbers_only_have_integer_types() {
 fn open_types_must_be_stated() {
     let needed = "nothing decides the type of this, so it must be stated";
     assert_problems("const same := x => x;", &[(needed, "x")]);
-    assert_problems("const f: U24 := g(1); const g := x => f;", &[(needed, "x")]);
+    assert_problems("const f: U24 := 1; const g := x => f;", &[(needed, "x")]);
 }
 
 #[test]
@@ -221,8 +224,44 @@ fn constants_that_use_themselves_state_their_type() {
     assert_eq!(last_type("const f: U24 -> U24 := x => f(x);"), "U24 -> U24");
     assert_problems(
         "const A: $ := A; const a: A := 1;",
-        &[("computing this needs its own result", "A")],
+        &[("the value of this constant depends on itself", "A")],
     );
+}
+
+#[test]
+fn constants_cannot_depend_on_their_own_value() {
+    let message = "the value of this constant depends on itself";
+    for (source, name) in [
+        ("const a: U24 := a;", "a"),
+        ("const a: U24 := b + 1; const b: U24 := a;", "a"),
+        ("const a: U24 := f(1); const f: U24 -> U24 := _ => a;", "a"),
+        ("const f: U24 -> U24 := f;", "f"),
+        ("const a: U24 × U24 := (1, a.0);", "a"),
+        ("const a: U24 := { let b := a; b };", "a"),
+        ("const a: IO(U24) := @{ let x <- a; ret x; };", "a"),
+        ("const a: IO(U24) := @{ a };", "a"),
+        ("const n: Nat := n; const x: U(n) := 1;", "n"),
+        // Only the constants in the circle are wrong, and one of them is enough.
+        (
+            "const c: U24 := a; const a: U24 := b; const b: U24 := a;",
+            "a",
+        ),
+    ] {
+        assert_problems(source, &[(message, name)]);
+    }
+    for source in [
+        "const f: U24 -> U24 := x => f(x);",
+        "const f: U24 -> U24 := x => g(x); const g: U24 -> U24 := x => f(x);",
+        // This never finishes, which isn't the same.
+        "const f: U24 -> U24 := x => f(x); const a: U24 := f(1);",
+        // Later steps are only needed when the action runs.
+        "const step: IO(Unit) := IO::pure(()); const again: IO(Unit) := @{ step; again };",
+        "const step: IO(Unit) := IO::pure(()); const again: IO(Unit) := step >>= _ => again;",
+        "const a: U24 := if true then 1 else a;",
+        "type List := (end: Unit) ⨿ (item: U24 × List);",
+    ] {
+        assert_problems(source, &[]);
+    }
 }
 
 #[test]
@@ -259,11 +298,11 @@ fn products_and_sums_differ_by_name_type_and_order() {
     }
     // Only the first of these takes a product.
     assert_eq!(
-        last_type("const A := ((x: U24)) -> U24; const f: A := f;"),
+        last_type("const A := ((x: U24)) -> U24; const f: A := x => x.x;"),
         "((x: U24)) -> U24"
     );
     assert_eq!(
-        last_type("const A := (x: U24) -> U24; const f: A := f;"),
+        last_type("const A := (x: U24) -> U24; const f: A := x => x;"),
         "U24 -> U24"
     );
     assert_problems(
@@ -280,7 +319,7 @@ fn new_types_equal_only_themselves() {
         &[("expected `B -> A`, found `A -> A`", "f")],
     );
     assert_problems(
-        &format!("{types} const f: Box(A) -> A := f; const g: Box(B) -> A := f;"),
+        &format!("{types} const f: Box(A) -> A := x => x.value; const g: Box(B) -> A := f;"),
         &[("expected `Box(B) -> A`, found `Box(A) -> A`", "f")],
     );
     assert_eq!(
@@ -1556,7 +1595,7 @@ fn the_standard_file_has_no_problems() {
 
 /// Some actions, and a type whose actions can't be joined.
 const ACTIONS: &str = "type Box: $ -> $ := T => (value: T);
-    const save: U24 -> IO(Unit) := save; const load: IO(U24) := load;
+    const save: U24 -> IO(Unit) := _ => IO::pure(()); const load: IO(U24) := IO::pure(5);
     const find: U24 -> Option(U24) := n => Option::some(n); const box := Box::new(value := ());";
 
 #[test]

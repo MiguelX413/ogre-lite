@@ -45,6 +45,9 @@ It gives up after a fixed number of steps, which is an error.
   number inside a constant is a `Nat`, which exists only at compile time.
 - Any other type that nothing decides must be stated, as in `const same := x => x;`. Nothing
   is made generic automatically.
+- A constant's value can't depend on itself, as in `const a: U24 := b; const b: U24 := a;`.
+  Using it in the body of a function is fine, and so is using it after the first step of an
+  `@{ }`.
 - A constant that refers to itself, even through another one, states its type. A `type`
   without a stated kind has kind `$`.
 

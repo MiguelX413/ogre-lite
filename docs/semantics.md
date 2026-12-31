@@ -9,6 +9,7 @@ checking](type-checking.md) lists what the compiler checks so far.
   are interchangeable.
 - A `const` states its type unless the value makes it clear. Nothing is guessed: `5` could be
   a `U8` or a `U24`, and `x => x + 1` could take either.
+- The value of a `const` can't depend on itself.
 - `type` makes a new type, different from every other.
 - `(x: A)` names a value of type `A`. Whatever follows can use the name.
 - A name defined at the top of a file is visible in the whole file. A `let` name is visible

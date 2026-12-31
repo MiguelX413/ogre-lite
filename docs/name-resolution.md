@@ -59,4 +59,5 @@ in a type. It also catches patterns meant to compare with a constant: in
 `match { true => 1, false => 0 }`, both names are new and unused.
 
 Names after `.` and `::` need types, as do the names of parts in `(x := 1)`, so they are
-left for type checking. Constants that depend on their own value aren't reported yet.
+left for type checking. So are constants that depend on
+their own value.

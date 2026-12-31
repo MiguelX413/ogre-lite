@@ -90,6 +90,8 @@ pub(crate) struct Checker<'a> {
     pub(crate) instances_by_class: Option<HashMap<DeclarationId, Vec<DeclarationId>>>,
     /// Whether there are instances that can't be used, so that others may only seem missing.
     pub(crate) has_unclear_instances: bool,
+    /// The constants whose value depends on itself.
+    pub(crate) circular: HashSet<DeclarationId>,
     /// While this is set, open types before this index can't be decided.
     pub(crate) frozen: Option<usize>,
     /// Whether that kept something from being decided.
@@ -125,6 +127,7 @@ impl<'a> Checker<'a> {
             instances: HashMap::new(),
             instances_by_class: None,
             has_unclear_instances: false,
+            circular: HashSet::new(),
             frozen: None,
             saw_open: false,
             calls: 0,
@@ -142,6 +145,7 @@ impl<'a> Checker<'a> {
                 known.then(|| self.show(&ty))
             })
             .collect();
+        self.check_circles();
         self.diagnostics
             .sort_by_key(|diagnostic| diagnostic.span.byte_start);
         Checked {
@@ -150,6 +154,20 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Reports constants whose value depends on itself.
+    fn check_circles(&mut self) {
+        for index in 0..self.sources[MAIN].file.declarations().len() {
+            if let Declaration::Const(binding) = self.declaration(MAIN, index) {
+                // Anything else that stops this only matters where the value is needed.
+                self.attempt(|checker| checker.declaration_value(MAIN, index));
+                let id = DeclarationId { file: MAIN, index };
+                if self.circular.contains(&id) {
+                    let span = self.sources[MAIN].span(binding.pattern);
+                    self.report(DiagnosticKind::CircularConstant, span);
+                }
+            }
+        }
+    }
     pub(crate) fn kind(&self, at: Location) -> &'a ExprKind<'a> {
         let ast = self.sources[at.file].file.ast();
         &ast.get(at.id).expect("expression in this file").kind
@@ -279,6 +297,10 @@ impl<'a> Checker<'a> {
                         return Rc::new(Value::Unknown);
                     }
                     Stop::TooManySteps => DiagnosticKind::TooManySteps,
+                    Stop::Circular => {
+                        self.note_unknown();
+                        return Rc::new(Value::Unknown);
+                    }
                     Stop::DependsOnItself => DiagnosticKind::DependsOnItself,
                     Stop::InvalidWidth => DiagnosticKind::InvalidWidth,
                 };

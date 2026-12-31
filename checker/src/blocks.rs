@@ -4,7 +4,7 @@ use crate::declarations::Checker;
 use crate::evaluate::Stop;
 use crate::infer::unit;
 use crate::value::{Environment, Lazy, Location, NewType, Value, ValueRef};
-use ast::{Binding, ExprId, StmtId, StmtKind};
+use ast::{Binding, ExprId, ExprKind, StmtId, StmtKind};
 use std::rc::Rc;
 
 impl<'a> Checker<'a> {
@@ -68,29 +68,76 @@ impl<'a> Checker<'a> {
     pub(crate) fn evaluate_block(
         &mut self,
         at: Location,
-        statements: &[StmtId],
-        tail: Option<ExprId>,
         environment: &Environment,
     ) -> Result<ValueRef, Stop> {
-        let Some(tail) = tail else {
+        let ExprKind::Block {
+            marker,
+            statements,
+            tail,
+            ..
+        } = self.kind(at)
+        else {
+            return Ok(Rc::new(Value::Later));
+        };
+        if marker.is_some() {
+            return self.evaluate_first_step(at, statements, *tail, environment);
+        }
+        let Some(tail) = *tail else {
             return Ok(Rc::new(Value::Tuple(Vec::new())));
         };
         let mut environment = environment.clone();
         for statement in statements {
-            match self.statement(at.file, *statement) {
-                StmtKind::Let(binding) => {
-                    let value = at.sibling(binding.initializer);
-                    environment = self.bind(at.sibling(binding.pattern), value, &environment);
-                }
-                StmtKind::Type(binding) => {
-                    let name = at.sibling(binding.pattern);
-                    let value = local_type(name, at.sibling(binding.initializer), &environment);
-                    environment = environment.with(name, value);
-                }
-                _ => {}
-            }
+            environment = self.enter(at, *statement, environment);
         }
         self.evaluate(at.sibling(tail), &environment)
+    }
+    /// Evaluates the part of `@{ }` that its value needs. Later steps are in a function that
+    /// only runs with the action, and the action itself isn't computed.
+    fn evaluate_first_step(
+        &mut self,
+        at: Location,
+        statements: &[StmtId],
+        tail: Option<ExprId>,
+        environment: &Environment,
+    ) -> Result<ValueRef, Stop> {
+        let mut environment = environment.clone();
+        let mut first = tail;
+        for statement in statements {
+            match self.statement(at.file, *statement) {
+                StmtKind::Bind(binding) => {
+                    first = Some(binding.initializer);
+                    break;
+                }
+                StmtKind::Expression { expression, .. } => {
+                    first = Some(*expression);
+                    break;
+                }
+                StmtKind::Return { value, .. } => {
+                    first = *value;
+                    break;
+                }
+                _ => environment = self.enter(at, *statement, environment),
+            }
+        }
+        if let Some(first) = first {
+            self.evaluate(at.sibling(first), &environment)?;
+        }
+        Ok(Rc::new(Value::Later))
+    }
+    /// Adds the names that a statement defines.
+    fn enter(&mut self, at: Location, statement: StmtId, environment: Environment) -> Environment {
+        match self.statement(at.file, statement) {
+            StmtKind::Let(binding) => {
+                let value = at.sibling(binding.initializer);
+                self.bind(at.sibling(binding.pattern), value, &environment)
+            }
+            StmtKind::Type(binding) => {
+                let name = at.sibling(binding.pattern);
+                let value = local_type(name, at.sibling(binding.initializer), &environment);
+                environment.with(name, value)
+            }
+            _ => environment,
+        }
     }
 }
 
