@@ -3,6 +3,7 @@
 use crate::classes::{Constraint, DeclarationId};
 use crate::constraints::Constrained;
 use crate::declarations::{Checker, Progress};
+use crate::dependent::Dependent;
 use crate::entailment::Answer;
 use crate::members::Target;
 use crate::operators::{boolean, truth};
@@ -95,7 +96,7 @@ impl Checker<'_> {
                 let callee = self.evaluate(inner(*callee), environment)?;
                 let argument = self.evaluate(inner(*argument), environment)?;
                 let result = self.apply(&callee, &argument)?;
-                return Ok(self.with_promise(at, result));
+                return Ok(self.with_promise(at, result, environment));
             }
             ExprKind::Arrow {
                 parameter, result, ..
@@ -167,13 +168,22 @@ impl Checker<'_> {
     ) -> Result<ValueRef, Stop> {
         let binder = self.evaluate_binder(parameter, environment)?;
         let ty = self.evaluate(result, &binder.environment)?;
-        Ok(Rc::new(if self.depends_on(result, &ty, &binder.names) {
-            Value::Later
-        } else {
+        Ok(Rc::new(if !self.depends_on(result, &ty, &binder.names) {
             Value::Function {
                 parameter: binder.ty,
                 result: ty,
             }
+        } else if ty.is_later() {
+            Value::Later
+        } else {
+            Value::Dependent(Dependent {
+                parameter: binder.ty,
+                binder: parameter,
+                names: binder.names,
+                shown: ty,
+                body: result,
+                environment: environment.clone(),
+            })
         }))
     }
     fn evaluate_where(
@@ -308,21 +318,7 @@ impl Checker<'_> {
             Some((_, ty)) => self.evaluate(ty, environment)?,
             None => self.evaluate(at, environment)?,
         };
-        let mut names = Vec::new();
-        let subject = self.before_where(at);
-        if let Some((name, _)) = self.named_type(subject) {
-            names.push(name);
-        } else if let ExprKind::Compound {
-            op: CompoundOp::Product,
-            parts,
-            ..
-        } = self.kind(subject)
-        {
-            names.extend(parts.iter().filter_map(|part| {
-                let (name, _) = self.named_type(at.sibling(*part))?;
-                Some(name)
-            }));
-        }
+        let names = self.binder_names(at);
         let mut environment = environment.clone();
         for name in &names {
             environment = environment.with(*name, variable(*name));
@@ -410,6 +406,7 @@ impl Checker<'_> {
                         | Value::Meta(_)
                         | Value::Universe(_)
                         | Value::Function { .. }
+                        | Value::Dependent(_)
                         | Value::ForAll(_)
                 )
         })

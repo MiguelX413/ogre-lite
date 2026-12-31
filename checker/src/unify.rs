@@ -2,6 +2,7 @@
 
 use crate::constraints::Constrained;
 use crate::declarations::Checker;
+use crate::dependent::Dependent;
 use crate::value::{Location, Part, Value, ValueRef};
 use resolver::{Builtin, Definition};
 use std::cell::RefCell;
@@ -72,7 +73,7 @@ impl Checker<'_> {
             return true;
         }
         match (&*left, &*right) {
-            (Value::Later | Value::Stuck(_), _) | (_, Value::Later | Value::Stuck(_)) => {
+            (Value::Later, _) | (_, Value::Later) => {
                 self.saw_later = true;
                 true
             }
@@ -80,6 +81,7 @@ impl Checker<'_> {
             (Value::Meta(left), Value::Meta(right)) if left == right => true,
             (Value::Meta(meta), _) => self.solve_checked(*meta, &right),
             (_, Value::Meta(meta)) => self.solve_checked(*meta, &left),
+            (Value::Stuck(_), _) | (_, Value::Stuck(_)) => self.unify_stuck(&left, &right),
             (Value::Universe(left), Value::Universe(right)) => left == right,
             (
                 Value::Integer { signed, width },
@@ -96,6 +98,15 @@ impl Checker<'_> {
                     result: other_result,
                 },
             ) => self.unify(parameter, other_parameter) && self.unify(result, other_result),
+            (
+                Value::Dependent(Dependent { parameter, .. }) | Value::Function { parameter, .. },
+                Value::Dependent(Dependent {
+                    parameter: other, ..
+                })
+                | Value::Function {
+                    parameter: other, ..
+                },
+            ) => self.unify(parameter, other) && self.unify_results(&left, &right),
             (Value::Product(left), Value::Product(right))
             | (Value::Sum(left), Value::Sum(right)) => self.unify_parts(left, right),
             (
@@ -264,6 +275,10 @@ impl Checker<'_> {
                 bound.borrow_mut().insert(for_all.name);
                 false
             }
+            Value::Dependent(dependent) => {
+                bound.borrow_mut().extend(dependent.names.iter().copied());
+                false
+            }
             Value::Variable(variable) => !bound.borrow().contains(&variable.name),
             _ => false,
         })
@@ -297,6 +312,14 @@ impl Checker<'_> {
                 } => {
                     pending.push(self.force(first));
                     pending.push(self.force(second));
+                }
+                Value::Dependent(dependent) => {
+                    pending.push(self.force(&dependent.parameter));
+                    pending.push(self.force(&dependent.shown));
+                }
+                Value::Stuck(stuck) => {
+                    let values = stuck.step.values().into_iter();
+                    pending.extend(values.map(|value| self.force(value)));
                 }
                 Value::ForAll(for_all) => {
                     for constraint in &for_all.constraints {

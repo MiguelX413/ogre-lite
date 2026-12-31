@@ -1,6 +1,9 @@
 use crate::classes::{Constraint, DeclarationId};
 use crate::constraints::Constrained;
 use crate::declarations::Checker;
+use crate::dependent::Dependent;
+use crate::stuck::Step;
+use crate::supplied::operator_name;
 use crate::value::{ForAll, Location, Part, Value, ValueRef};
 use ast::{Declaration, ExprKind};
 use resolver::Builtin;
@@ -40,7 +43,8 @@ impl Checker<'_> {
             return;
         }
         crate::grow(|| match &*self.force(value) {
-            Value::Unknown | Value::Later | Value::Stuck(_) | Value::Meta(_) => text.push('_'),
+            Value::Stuck(stuck) => self.write_step(&stuck.step, place, text),
+            Value::Unknown | Value::Later | Value::Meta(_) => text.push('_'),
             Value::Universe(level) => text.extend(std::iter::repeat_n('$', *level)),
             Value::Integer { signed, width } => self.write_integer(*signed, width, text),
             Value::Int => text.push_str("Int"),
@@ -56,6 +60,7 @@ impl Checker<'_> {
                     self.write(result, Place::Whole, text);
                 });
             }
+            Value::Dependent(dependent) => self.write_dependent(dependent, place, text),
             Value::ForAll(for_all) => {
                 parenthesized(place > Place::Whole, text, |text| {
                     self.write_for_all(for_all, text);
@@ -138,6 +143,40 @@ impl Checker<'_> {
         }
     }
     /// Writes a constrained type with its condition as it was written.
+    /// Writes something like the width in `U(n + 1)`.
+    fn write_step(&self, step: &Step, place: Place, text: &mut String) {
+        match step {
+            Step::Promised(value, _) => self.write(value, place, text),
+            Step::Binary {
+                operator,
+                left,
+                right,
+                ..
+            } => parenthesized(place > Place::Whole, text, |text| {
+                self.write(left, Place::Callee, text);
+                let name = operator_name(*operator);
+                let _ = write!(text, " {} ", &name[1..name.len() - 1]);
+                self.write(right, Place::Callee, text);
+            }),
+            _ => text.push('_'),
+        }
+    }
+    fn write_dependent(&self, dependent: &Dependent, place: Place, text: &mut String) {
+        parenthesized(place > Place::Whole, text, |text| {
+            match (self.named_type(dependent.binder), &*dependent.parameter) {
+                (Some((name, _)), _) => {
+                    let _ = write!(text, "({}: ", self.part_name(name));
+                    self.write(&dependent.parameter, Place::Whole, text);
+                    text.push(')');
+                }
+                // The name is before its `where`.
+                (None, Value::Where(constrained)) => self.write_constrained(constrained, text),
+                _ => self.write(&dependent.parameter, Place::Parameter, text),
+            }
+            text.push_str(" -> ");
+            self.write(&dependent.shown, Place::Whole, text);
+        });
+    }
     /// The name of a constant that is a constrained type, such as `Nat`.
     fn constant_name(&self, constrained: &Constrained) -> Option<&str> {
         let Location { file, id } = constrained.condition;

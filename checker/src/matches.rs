@@ -1,6 +1,7 @@
 //! Checks closures and `match`.
 
 use crate::declarations::Checker;
+use crate::dependent::Dependent;
 use crate::diagnostics::DiagnosticKind;
 use crate::infer::function;
 use crate::numbers::ObligationKind;
@@ -17,8 +18,8 @@ impl Checker<'_> {
         body: ExprId,
         expected: &ValueRef,
     ) {
-        let (parameter_type, result) = self.function_parts(id, parameter, expected);
-        self.check_case(parameter, body, &parameter_type, &result);
+        let (parameter_type, expected) = self.function_parts(id, parameter, expected);
+        self.check_case(parameter, body, &parameter_type, &expected);
         self.require_coverage(&parameter_type, vec![parameter], self.span(parameter));
     }
     /// Requires patterns to cover every value of a type, unless they are a single name.
@@ -35,14 +36,14 @@ impl Checker<'_> {
     }
     /// Checks the closures of a `match`, which share one type.
     pub(crate) fn check_match(&mut self, id: ExprId, closures: &[ExprId], expected: &ValueRef) {
-        let (parameter_type, result) = self.function_parts(id, id, expected);
+        let (parameter_type, expected) = self.function_parts(id, id, expected);
         let mut patterns = Vec::with_capacity(closures.len());
         for closure in closures {
             if let ExprKind::Closure {
                 parameter, body, ..
             } = self.kind(self.at(*closure))
             {
-                self.check_case(*parameter, *body, &parameter_type, &result);
+                self.check_case(*parameter, *body, &parameter_type, &expected);
                 patterns.push(*parameter);
             } else {
                 self.note_unknown();
@@ -57,16 +58,25 @@ impl Checker<'_> {
         parameter: ExprId,
         body: ExprId,
         parameter_type: &ValueRef,
-        result: &ValueRef,
+        expected: &Value,
     ) {
         let outer = self.context.environment.clone();
         self.pattern(parameter, parameter_type);
+        // The type of the result can depend on what fits the pattern.
+        let value = self.pattern_value(self.at(parameter));
+        let result = self.result_of(expected, &value);
+        let result = &result.unwrap_or_else(|| Rc::new(Value::Unknown));
+        self.require(
+            result,
+            self.span(parameter),
+            ObligationKind::Returned(parameter, matches!(expected, Value::Dependent(_))),
+        );
         let open = self.left_open(parameter_type);
         self.check(body, result);
         self.note_decided(&open, self.span(parameter));
         self.context.environment = outer;
     }
-    /// The parameter and result of the function type that a function must have.
+    /// The function type that a function must have, and its parameter.
     fn function_parts(
         &mut self,
         id: ExprId,
@@ -76,21 +86,24 @@ impl Checker<'_> {
         let expected = self.look(expected, self.span(id));
         let unknown = || Rc::new(Value::Unknown);
         match &*expected {
-            Value::Function { parameter, result } => (Rc::clone(parameter), Rc::clone(result)),
+            Value::Function { parameter, .. } | Value::Dependent(Dependent { parameter, .. }) => {
+                (Rc::clone(parameter), Rc::clone(&expected))
+            }
             Value::Meta(meta) if !self.numeric.contains(meta) => {
                 let parameter = self.open_type(self.span(parameter));
                 let result = self.open_type(self.span(id));
-                self.decide(*meta, &function(Rc::clone(&parameter), Rc::clone(&result)));
-                (parameter, result)
+                let found = function(Rc::clone(&parameter), result);
+                self.decide(*meta, &found);
+                (parameter, found)
             }
-            Value::Unknown => (unknown(), unknown()),
+            Value::Unknown => (unknown(), function(unknown(), unknown())),
             _ => {
                 let kind = DiagnosticKind::Mismatch {
                     expected: self.show(&expected),
                     found: "a function".to_owned(),
                 };
                 self.report(kind, self.span(id));
-                (unknown(), unknown())
+                (unknown(), function(unknown(), unknown()))
             }
         }
     }

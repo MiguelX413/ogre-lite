@@ -60,7 +60,10 @@ impl Checker<'_> {
             Rc::clone(ty)
         };
         match self.kind(at) {
-            ExprKind::Name(_) => self.introduce(at, ty, variable(at)),
+            ExprKind::Name(_) => {
+                self.note_run_time(at);
+                self.introduce(at, ty, variable(at));
+            }
             ExprKind::Discard => {}
             ExprKind::Unit { .. } => {
                 self.expect(ty, &unit(), span);

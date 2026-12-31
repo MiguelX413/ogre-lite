@@ -40,6 +40,10 @@ impl Checker<'_> {
                     pending.push((Rc::clone(result), in_parameter));
                     pending.push((Rc::clone(parameter), true));
                 }
+                Value::Dependent(dependent) => {
+                    pending.push((Rc::clone(&dependent.shown), in_parameter));
+                    pending.push((Rc::clone(&dependent.parameter), true));
+                }
                 Value::Product(parts) | Value::Sum(parts) => {
                     let types = parts.iter().rev().map(|part| Rc::clone(&part.ty));
                     pending.extend(types.map(|ty| (ty, in_parameter)));

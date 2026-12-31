@@ -397,6 +397,16 @@ fn conditions_of_types_are_proven_and_used() {
         // The type under the condition decides what can be done with a value.
         "const f: NonZero -> U8 := n => n + 1; const g: NonZero -> NonZero -> Bool := a => b => a == b;",
         "const f: NonZero -> Option(U8) := n => U8::checked_from(n); const g: NonZero -> U24 := n => U24::from(n);",
+        // Conditions can use earlier arguments, whether or not those are known when compiling.
+        "const subtract: (a: U24) -> (b: U24) where b <= a -> U24 := a => b => a - b; const a := subtract(5)(3);
+         const f: U24 -> U24 -> U24 := a => b => if b <= a then subtract(a)(b) else 0;
+         const g: (x: U24) -> (y: U24) where y <= x -> U24 := subtract;",
+        "const above: (n: U8) -> (m: U16) where m > U16::from(n) := n => U16::from(n) + 1;
+         const f: U8 -> U16 := n => 100 / above(n); const g: U8 -> U16 := n => { let m := above(n); 100 / m };",
+        "const f: (a: U8) -> (b: U8) where b <= a -> (c: U8) where c <= b := a => b => b;
+         const g: (a: U8) -> (c: U8) where c <= a := a => f(a)(a / 2);",
+        "const f: ((a: U8) -> (b: U8) where b > a) -> U8 -> U8 := f => x => 100 / f(x);",
+        "const f: (p: (a: U8) × (b: U8)) where p.a < p.b -> (c: U8) where c == p.b := p => p.b;",
         "const f: U24 -> Option(NonZero) := n => NonZero::checked_from(n); const g: U8 := NonZero::from(5);",
         "const a: U(match { Option::none() => 3, Option::some(n) => 4 }(NonZero::checked_from(0))) := 7;",
         "const Wide := (n: Nat) where n > 4; const f: ∀(n: Wide). U(n) -> U(n) := x => x;
@@ -455,6 +465,22 @@ fn values_must_meet_the_conditions_of_their_type() {
         (
             "const f: (NonZero -> U8) -> U8 -> U8 := f => f;",
             "expected `U8 -> U8`, found `NonZero -> U8`",
+        ),
+        (
+            "const f: (a: U8) -> (b: U8) where b <= a -> U8 := a => b => a - b; const g := f(3)(5);",
+            "this doesn't meet the condition of `(b: U8) where b <= a`",
+        ),
+        (
+            "const f: (a: U8) -> (b: U8) where b <= a -> U8 := a => b => a - b; const g: U8 -> U8 -> U8 := a => b => f(b)(a);",
+            "this might not meet the condition of `(b: U8) where b <= a`",
+        ),
+        (
+            "const f: (a: U8) -> (b: U8) where b > a := a => a + 1;",
+            "this might not meet the condition of `(b: U8) where b > a`",
+        ),
+        (
+            "const f: (a: U8) -> (b: U8) where b <= a -> U8 := _ => b => b; const g: (a: U8) -> (b: U8) where b < a -> U8 := f;",
+            "expected `(a: U8) -> (b: U8) where b < a -> U8`, found `(a: U8) -> (b: U8) where b <= a -> U8`",
         ),
         // Conversions give the type that they are named after.
         ("const f: U8 -> U8 := n => NonZero::from(n);", maybe),

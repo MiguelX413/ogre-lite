@@ -135,6 +135,10 @@ pub enum DiagnosticKind {
     MissingElse,
     /// The value of a constant depends on itself, as in `const a: U8 := a;`.
     CircularConstant,
+    /// A type depends on a value that is only known at run time.
+    RunTimeValue {
+        name: String,
+    },
     /// Computing something at compile time needs its own result.
     DependsOnItself,
     /// Computing something at compile time takes too long.
@@ -200,6 +204,7 @@ impl DiagnosticKind {
             | Self::UnknownOperation { .. }
             | Self::AmbiguousMember { .. }
             | Self::NoSuchMember { .. }
+            | Self::RunTimeValue { .. }
             | Self::Lint(_) => return None,
         };
         Some(message)
@@ -279,6 +284,12 @@ impl Display for DiagnosticKind {
             }
             Self::NoSuchMember { ty, member } => {
                 write!(f, "`{ty}` has no `{member}`")
+            }
+            Self::RunTimeValue { name } => {
+                write!(
+                    f,
+                    "this type needs the value of `{name}`, which is only known at run time"
+                )
             }
             Self::Lint(lint) => lint.fmt(f),
             _ => f.write_str(self.fixed_message().unwrap_or_default()),

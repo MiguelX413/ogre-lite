@@ -81,7 +81,7 @@ impl Checker<'_> {
         let definition = self.referents.get(&at);
         NameInfo {
             ty: is_known.then(|| self.show(&ty)),
-            is_function: matches!(*result, Value::Function { .. }),
+            is_function: matches!(*result, Value::Function { .. } | Value::Dependent(_)),
             member,
             enclosing_definition: definition
                 .filter(|definition| definition.file == crate::declarations::ENCLOSING)

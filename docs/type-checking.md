@@ -180,6 +180,30 @@ const f: Option(U8) -> U8 := match {    # error: nothing covers `Option::none()`
 - The search for missing values has a limit, and reaching it is an error. Very long lists of
   patterns may also skip the warning.
 
+## Types that depend on an argument
+
+A name before `->` can be used after it:
+
+```ogre
+const zero_of: (n: Nat) -> U(n) := _ => 0;
+const three_bits: U3 := zero_of(3);
+const subtract: (a: U24) -> (b: U24) where b <= a -> U24 := a => b => a - b;
+```
+
+- The type of a call follows from its argument, so `zero_of(2 + 3)` is a `U5`.
+- Anything in a type except for a condition must be known when compiling. The argument of a function
+  counts as known if its stated type says that the result depends on it, or if the function makes a
+  type. Every call must then give it a value that is known as well:
+
+  ```ogre
+  const f: (n: Nat) -> U(n) := n => zero_of(n);
+  const g: Nat -> U8 := n => { let a := zero_of(n); 0 };    # error: `n` is only known at run time
+  ```
+
+- Conditions can use any argument, so `a` and `b` in `subtract(a)(b)` can be known only at run time.
+- Two widths such as `n + 1` and `1 + n` are equal if there is a [proof](#proofs) that they are.
+- `(n: Nat) -> U(n)` can't be used as a `Nat -> U8`, or the other way around.
+
 ## Generics
 
 - Using a value of type `∀T. T -> T` leaves `T` open, and the use decides it. This also works
@@ -261,9 +285,8 @@ The compiler never runs actions, so their results can't be used in types.
 
 - `==` and `<` on products and sums, unless someone wrote an instance. Later they will work
   whenever they work on all the parts.
-- Conditions that use an earlier argument, as in `(a: U24) -> (b: U24) where b <= a -> U24`.
 - Conditions about values in `∀`, as in `∀(n: Nat) where n != 0.`
-- Types that depend on the value of an argument, such as `(n: Nat) -> U(n)`.
+- Products where the type of a part depends on an earlier one, such as `(n: Nat) × U(n)`.
 - `(/)`, `(%)` and `U8::from` as functions, unless `from` always fits. They need a proof for every
   argument.
 - Numbers with a fraction, strings and characters.

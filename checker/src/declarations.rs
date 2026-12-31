@@ -1,6 +1,7 @@
 use crate::Checked;
 use crate::classes::{Class, Constraint, DeclarationId, Instance};
 use crate::conversions::Converted;
+use crate::dependent::Dependent;
 use crate::diagnostics::{Diagnostic, DiagnosticKind, Spelling};
 use crate::evaluate::Stop;
 use crate::members::Target;
@@ -76,6 +77,8 @@ pub(crate) struct Checker<'a> {
     pub(crate) decided_by_body: HashMap<usize, Span>,
     /// The types of local names.
     pub(crate) locals: HashMap<Location, ValueRef>,
+    /// The local names whose values are only known at run time, as far as is clear yet.
+    pub(crate) run_time: HashSet<Location>,
     /// The types of the names in the main file.
     pub(crate) name_types: HashMap<ExprId, ValueRef>,
     /// The names of parts, cases and types that other names refer to.
@@ -131,6 +134,7 @@ impl<'a> Checker<'a> {
             numeric: HashSet::new(),
             decided_by_body: HashMap::new(),
             locals: HashMap::new(),
+            run_time: HashSet::new(),
             name_types: HashMap::new(),
             referents: HashMap::new(),
             members: HashMap::new(),
@@ -429,8 +433,9 @@ impl<'a> Checker<'a> {
     /// How to write a name of this type. A function is written like what it finally returns.
     fn spelling(&self, ty: &ValueRef) -> Option<Spelling> {
         let mut ty = self.force(ty);
-        while let Value::Function { result, .. } | Value::ForAll(ForAll { shown: result, .. }) =
-            &*ty
+        while let Value::Function { result, .. }
+        | Value::Dependent(Dependent { shown: result, .. })
+        | Value::ForAll(ForAll { shown: result, .. }) = &*ty
         {
             ty = self.force(result);
         }
@@ -456,6 +461,7 @@ impl<'a> Checker<'a> {
         let declaration = self.declaration(file, index);
         let name = head(declaration);
         let id = DeclarationId { file, index };
+        let problems = self.diagnostics.len();
         let (ty, later) = crate::grow(|| {
             self.isolated(file, name, |checker| {
                 let ty = match declaration {
@@ -475,8 +481,10 @@ impl<'a> Checker<'a> {
             self.instances.remove(&id);
             Rc::new(Value::Later)
         } else if self.depends_on_argument(&ty) {
-            // The type of the result depends on an argument.
-            self.lint(Lint::NotChecked, self.sources[file].span(name));
+            // Without a stated type, nothing says that the result depends on an argument.
+            if self.diagnostics.len() == problems {
+                self.lint(Lint::NotChecked, self.sources[file].span(name));
+            }
             Rc::new(Value::Later)
         } else {
             self.force(&ty)
@@ -508,7 +516,9 @@ impl<'a> Checker<'a> {
     /// Requires the type of a new type to be `$`, after any arguments.
     pub(crate) fn require_kind(&mut self, ty: &ValueRef, at: ExprId) {
         let mut result = self.force(ty);
-        while let Value::Function { result: inner, .. } = &*result {
+        while let Value::Function { result: inner, .. }
+        | Value::Dependent(Dependent { shown: inner, .. }) = &*result
+        {
             result = self.force(inner);
         }
         if !matches!(*result, Value::Universe(1) | Value::Unknown) && !result.is_later() {

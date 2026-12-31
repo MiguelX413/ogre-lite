@@ -328,6 +328,21 @@ impl Checker<'_> {
                 self.check(argument, parameter);
                 Rc::clone(result)
             }
+            Value::Dependent(dependent) => {
+                self.check(argument, &dependent.parameter);
+                let environment = self.context.environment.clone();
+                let at = self.at(argument);
+                let value = self.attempt(|checker| checker.evaluate(at, &environment));
+                let value = value.unwrap_or_else(|| Rc::new(Value::Later));
+                let result = self.result_of(&ty, &value);
+                let result = result.unwrap_or_else(|| Rc::new(Value::Unknown));
+                let argument = self.without_parentheses(argument);
+                if self.is_unsupported(&result) {
+                    self.note_later(self.span(argument));
+                }
+                self.require_known(&result, self.span(argument));
+                result
+            }
             Value::Meta(meta) if !self.numeric.contains(meta) => {
                 let parameter = self.infer(argument);
                 let result = self.open_type(self.span(callee));
@@ -355,9 +370,10 @@ impl Checker<'_> {
             return (1, Rc::new(Value::Unknown));
         };
         let value = self.value(id);
-        if self.any(&value, &Value::is_later) {
+        if self.is_unsupported(&value) {
             self.note_later(self.span(id));
         }
+        self.require_known(&value, self.span(id));
         (level, value)
     }
     /// Requires an expression to be a type, and returns the level of its universe.

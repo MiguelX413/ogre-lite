@@ -137,12 +137,15 @@ impl Checker<'_> {
         let mut ty = self.value(base);
         let (unapplied, unapplied_kind) = (Rc::clone(&ty), Rc::clone(&kind));
         let mut left_out = Vec::new();
-        while let Value::Function { result, .. } = &*kind {
+        while let Value::Function { .. } | Value::Dependent(_) = &*kind {
             let argument = self.open_type(span);
+            let Some(result) = self.result_of(&kind, &argument) else {
+                break;
+            };
             left_out.push(Rc::clone(&argument));
             let applied = self.apply(&ty, &argument);
             ty = self.or_report(applied, span);
-            kind = self.look(result, span);
+            kind = self.look(&result, span);
         }
         if !matches!(*kind, Value::Universe(_)) {
             let found = self.show(&kind);
@@ -153,6 +156,7 @@ impl Checker<'_> {
             self.note_unknown();
             return unknown;
         };
+        self.require_known(&ty, span);
         let whole = self.look_whole(&ty, span);
         let ty = self.unconstrained(&whole);
         if let Value::New {

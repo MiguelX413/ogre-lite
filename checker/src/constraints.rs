@@ -10,7 +10,7 @@ use crate::operators::truth;
 use crate::proofs::Claim;
 use crate::stuck::Step;
 use crate::value::{EntryKind, Environment, Lazy, Location, Value, ValueRef};
-use ast::{CompoundOp, ExprId, ExprKind};
+use ast::{ExprId, ExprKind};
 use std::rc::Rc;
 use syntax::Span;
 
@@ -44,23 +44,7 @@ impl Checker<'_> {
     /// The condition of a constrained type for a certain value, before it is computed.
     fn condition_for(&mut self, constrained: &Constrained, value: &ValueRef) -> Lazy {
         let subject = self.before_where(constrained.subject);
-        let mut environment = constrained.environment.clone();
-        if let Some((name, _)) = self.named_type(subject) {
-            environment = environment.with(name, Lazy::Ready(Rc::clone(value)));
-        } else if let ExprKind::Compound {
-            op: CompoundOp::Product,
-            parts,
-            ..
-        } = self.kind(subject)
-        {
-            let value = self.force(value);
-            for (index, part) in parts.iter().enumerate() {
-                if let Some((name, _)) = self.named_type(subject.sibling(*part)) {
-                    let part = Lazy::Ready(part_of(&value, index));
-                    environment = environment.with(name, part);
-                }
-            }
-        }
+        let environment = self.with_subject(subject, &constrained.environment, value);
         Lazy::Waiting(constrained.condition, environment)
     }
     /// The conditions that a type has for a certain value, including those of the `type`s
@@ -229,7 +213,7 @@ impl Checker<'_> {
         }
     }
     /// The value that fits a pattern, made from the names in it.
-    fn pattern_value(&self, at: Location) -> ValueRef {
+    pub(crate) fn pattern_value(&self, at: Location) -> ValueRef {
         if let Some(number) = self.number_in(at) {
             return Rc::new(Value::Number(number));
         }
@@ -240,7 +224,7 @@ impl Checker<'_> {
             Rc::new(Value::Tuple(values.collect()))
         };
         match self.kind(at) {
-            ExprKind::Name(_) => match crate::evaluate::variable(at) {
+            ExprKind::Name(_) | ExprKind::Discard => match crate::evaluate::variable(at) {
                 Lazy::Ready(value) => value,
                 _ => Rc::new(Value::Later),
             },
@@ -270,15 +254,27 @@ impl Checker<'_> {
     }
 
     /// Adds what the type of a call says about its result, if that isn't computed.
-    pub(crate) fn with_promise(&mut self, at: Location, value: ValueRef) -> ValueRef {
+    pub(crate) fn with_promise(
+        &mut self,
+        at: Location,
+        value: ValueRef,
+        environment: &Environment,
+    ) -> ValueRef {
         let Some(ty) = self.promised.get(&at).cloned() else {
             return value;
         };
+        if !matches!(*value, Value::Stuck(_)) {
+            return value;
+        }
         // A type with names from around it could mean something else in another call.
-        if matches!(*value, Value::Stuck(_)) && self.is_closed(&ty) {
-            Rc::new(Step::Promised(value, ty).into())
+        let ty = if self.is_closed(&ty) {
+            Some(ty)
         } else {
-            value
+            self.type_here(at, environment)
+        };
+        match ty {
+            Some(ty) => Rc::new(Step::Promised(value, ty).into()),
+            None => value,
         }
     }
     /// Whether the conditions of a type use nothing that isn't known.
@@ -330,12 +326,10 @@ impl Checker<'_> {
     fn type_of(&mut self, value: &Value) -> Option<ValueRef> {
         match value {
             Value::Variable(variable) => self.locals.get(&variable.name).cloned(),
-            Value::Apply { function, .. } => {
+            Value::Apply { function, argument } => {
                 let ty = self.type_of(&self.force(function))?;
-                match &*self.normal(&ty) {
-                    Value::Function { result, .. } => Some(Rc::clone(result)),
-                    _ => None,
-                }
+                let ty = self.normal(&ty);
+                self.result_of(&ty, argument)
             }
             Value::Stuck(stuck) => match &stuck.step {
                 Step::Promised(_, ty) => Some(Rc::clone(ty)),
@@ -364,7 +358,7 @@ impl Checker<'_> {
 }
 
 /// A part of the value of a product.
-fn part_of(value: &ValueRef, index: usize) -> ValueRef {
+pub(crate) fn part_of(value: &ValueRef, index: usize) -> ValueRef {
     match &**value {
         Value::Tuple(values) => values.get(index).cloned(),
         _ if value.is_open() => Some(Rc::new(Step::Part(Rc::clone(value), index).into())),

@@ -1,6 +1,7 @@
 //! Checks classes, instances and `T is Class`.
 
 use crate::declarations::{Checker, PRELUDE};
+use crate::dependent::Dependent;
 use crate::diagnostics::DiagnosticKind;
 use crate::evaluate::{Stop, variable};
 use crate::infer::function;
@@ -194,7 +195,9 @@ impl Checker<'_> {
         let span = self.span(class);
         let kind = self.infer(class);
         let kind = self.look(&kind, span);
-        if let Value::Function { parameter, .. } = &*kind {
+        if let Value::Function { parameter, .. } | Value::Dependent(Dependent { parameter, .. }) =
+            &*kind
+        {
             self.check(subject, parameter);
         } else {
             self.infer(subject);
@@ -332,7 +335,7 @@ impl Checker<'_> {
             return;
         };
         for argument in &constraint.arguments {
-            if self.any(argument, &Value::is_later) {
+            if self.is_unsupported(argument) {
                 self.note_later(self.span(head));
             }
         }

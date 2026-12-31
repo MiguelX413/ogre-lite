@@ -395,18 +395,99 @@ fn names_show_what_they_stand_for() {
 fn unsupported_declarations_are_reported_once() {
     let message = "the types here aren't checked yet";
     assert_problems(
-        "const same: (x: Nat) -> (y: Nat) where y > x -> U24 := x => y => 1; const a: U24 := same(2)(1);
+        "const same: (x: Nat) × U(x) -> U24 := _ => 1; const a: U24 := same((2, 1));
         const b: U24 := ();",
         &[
-            (message, "(x: Nat) -> (y: Nat) where y > x -> U24"),
+            (message, "(x: Nat) × U(x) -> U24"),
             (message, "same"),
             ("expected `U24`, found `Unit`", "()"),
         ],
     );
+    // The operations of classes aren't computed yet.
     assert_problems(
-        "const zero_of: (n: Nat) -> U(n) := _ => 0;",
-        &[(message, "(n: Nat) -> U(n)")],
+        "const f: (n: Nat) -> U(n) := _ => 0; const a: Unit -> U8 := _ => { let b := f(Nat::one); 0 };",
+        &[(message, "Nat::one")],
     );
+}
+
+#[test]
+fn results_can_depend_on_an_argument() {
+    let zero = "const zero_of: (n: Nat) -> U(n) := _ => 0;";
+    for source in [
+        "const a: U3 := zero_of(3); const b: U5 := zero_of(2 + 3); const f := zero_of; const c: U3 := f(3);",
+        "const f: (m: Nat) -> U(m) -> U(m) := m => x => { let a: U(m) := zero_of(m); a }; const a: U8 := f(8)(5);",
+        "const f: (n: Nat) -> U(n + 1) := n => { let a: U(1 + n) := 0; a }; const a: U9 := f(8);
+        const g: (m: Nat) -> U(m + 2) := m => f(m + 1); const h: (n: Nat) -> U(2 * n) := n => zero_of(n + n);",
+        "const wide: ∀(n: Nat). U(n) -> U(n + 1) := x => 0; const a: U9 := wide(wide(U7::from(3)));",
+        "const f: (n: Nat) -> U(n) := match { 0 => 0, 1 => 1, n => 0 };",
+        "const f: (a: Nat) × (b: Nat) -> U(a + b) := (a := a, b := b) => 0; const x: U7 := f((a := 3, b := 4));",
+        "const f: (wide: Bool) -> U(if wide then 24 else 8) := _ => 0; const a: U8 := f(false);",
+        "const f: ((n: Nat) -> U(n)) -> U3 := f => f(3); const a := f(zero_of); const b := f(n => 0);",
+        "const f: (n: Nat) -> U(n) := n => { let m := n + 1; let a: U(m) := 0; let w := 5; let b: U(w) := 31; 0 };",
+        // Types are values too.
+        "const same: (T: $) -> T -> T := T => x => x; const a: U8 := same(U8)(5);",
+        "const Pair := (n: Nat) => (a: U(n)) × (b: U(n)); type Box: Nat -> $ := n => (value: U(n));
+        const make: (n: Nat) -> Box(n) := n => Box::new((value := zero_of(n))); const b: Box(3) := make(3);
+        const join: (a: Nat) -> (b: Nat) -> Box(a) -> Box(b) -> Box(a + b) := a => b => _ => _ => Box::new((value := 0));
+        const c: Box(6) := join(3)(3)(b)(b); const d: (n: Nat) -> Box(2 * n) := n => join(n)(n)(make(n))(make(n));",
+    ] {
+        assert_problems(&format!("{zero} {source}"), &[]);
+    }
+    assert_eq!(last_type(zero), "(n: Nat) -> U(n)");
+    for (source, problem) in [
+        (
+            "const a: U4 := zero_of(3);",
+            ("expected `U4`, found `U3`", "zero_of(3)"),
+        ),
+        (
+            "const f: (n: Nat) -> U(n) := n => { let a: U(n + 1) := 0; a };",
+            ("expected `U(n)`, found `U(n + 1)`", "a"),
+        ),
+        (
+            "const f: Nat -> U8 := zero_of;",
+            ("expected `Nat -> U8`, found `(n: Nat) -> U(n)`", "zero_of"),
+        ),
+    ] {
+        assert_problems(&format!("{zero} {source}"), &[problem]);
+    }
+}
+
+#[test]
+fn types_only_use_what_is_known_when_compiling() {
+    let zero = "const zero_of: (n: Nat) -> U(n) := _ => 0;";
+    let message = "this type needs the value of `m`, which is only known at run time";
+    for (source, place) in [
+        (
+            "const f: Nat -> U8 := m => { let a := zero_of(m); 3 };",
+            "m",
+        ),
+        (
+            "const f: Nat -> U8 := m => { let a: U(m) := 0; 3 };",
+            "U(m)",
+        ),
+        ("const f := (m: Nat) => { let a: U(m) := 0; a };", "U(m)"),
+        (
+            "const f: Nat -> U8 := m => { let k := m + 1; let a: Option(U(k)) := Option::none(); 3 };",
+            "Option(U(k))",
+        ),
+        (
+            "const f: IO(Nat) -> IO(Unit) := read => @{ let m <- read; let _ := zero_of(m); };",
+            "m",
+        ),
+        (
+            "const f: U8 -> Bool := m => U(Nat::from(m))::wrapping_from(5) == 0;",
+            "U(Nat::from(m))",
+        ),
+        // Only the argument that the type depends on has to be known.
+        (
+            "const f: (n: Nat) -> Nat -> U(n) := n => m => { let a := zero_of(m); 0 };",
+            "m",
+        ),
+    ] {
+        let source = format!("{zero} {source}");
+        let found = problems(&source);
+        assert_eq!(found[0], (message.to_owned(), place), "{source}: {found:?}");
+    }
 }
 
 #[test]

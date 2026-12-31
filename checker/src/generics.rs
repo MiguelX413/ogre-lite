@@ -97,7 +97,7 @@ impl Checker<'_> {
         }
         let body = self.value(body_id);
         let is_unclear = self.any(&body, &|value| {
-            value.is_later() || matches!(value, Value::Unknown)
+            matches!(value, Value::Later | Value::Unknown)
         });
         if !is_unclear && !self.depends_on(self.at(body_id), &body, &[name]) {
             self.report(DiagnosticKind::UnusedQuantifier, self.span(name.id));

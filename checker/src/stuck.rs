@@ -64,7 +64,7 @@ pub(crate) enum Step {
 
 impl Step {
     /// The values in it that are already computed.
-    fn values(&self) -> Vec<&ValueRef> {
+    pub(crate) fn values(&self) -> Vec<&ValueRef> {
         match self {
             Self::Binary { left, right, .. } => vec![left, right],
             Self::Negate { operand: value, .. }
@@ -81,7 +81,7 @@ impl Step {
             Self::Call { function, argument } => vec![function, argument],
         }
     }
-    fn lazy_values(&self) -> Vec<&Lazy> {
+    pub(crate) fn lazy_values(&self) -> Vec<&Lazy> {
         match self {
             Self::Short { right, .. } => vec![right],
             Self::If {

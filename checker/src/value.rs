@@ -1,5 +1,6 @@
 use crate::classes::{Constraint, DeclarationId};
 use crate::constraints::Constrained;
+use crate::dependent::Dependent;
 use crate::stuck::Stuck;
 use ast::ExprId;
 use num_bigint::BigInt;
@@ -39,6 +40,8 @@ pub(crate) enum Value {
         parameter: ValueRef,
         result: ValueRef,
     },
+    /// `(n: Nat) -> U(n)`
+    Dependent(Dependent),
     Product(Vec<Part>),
     Sum(Vec<Part>),
     /// A type made by `type`, applied to the arguments so far.

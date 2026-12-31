@@ -34,6 +34,11 @@ pub(crate) enum ObligationKind {
     HasInstance(Constraint, Rc<Vec<Constraint>>),
     /// What a name in `∀` stands for must meet the conditions of the type.
     Chosen(ValueRef),
+    /// The type of the result of a function with this pattern, and whether it is stated to
+    /// depend on the argument.
+    Returned(ExprId, bool),
+    /// The type can't depend on anything that is only known at run time.
+    Known,
     /// This must be true wherever the names in scope have these values.
     Proven(Claim, Environment),
 }
@@ -95,6 +100,11 @@ impl Checker<'_> {
                 self.solve(meta, Rc::new(Value::Int));
             }
         }
+        for Obligation { ty, kind, .. } in &obligations {
+            if let ObligationKind::Returned(pattern, is_stated) = kind {
+                self.allow_in_types(*pattern, ty, *is_stated);
+            }
+        }
         let mut patterns = Vec::new();
         let mut claims = Vec::new();
         for Obligation { ty, span, kind } in obligations {
@@ -114,6 +124,8 @@ impl Checker<'_> {
                 }
                 ObligationKind::Dropped => self.check_dropped(&ty, span),
                 ObligationKind::Converted => self.check_converted(&ty, span),
+                ObligationKind::Returned(..) => {}
+                ObligationKind::Known => self.check_known(&ty, span),
                 ObligationKind::Chosen(choice) => self.check_choice(&ty, span, &choice),
                 ObligationKind::Proven(claim, environment) => {
                     claims.push((ty, span, claim, environment));

@@ -23,6 +23,7 @@ mod constraints;
 mod conversions;
 mod coverage;
 mod declarations;
+mod dependent;
 mod diagnostics;
 mod display;
 mod entailment;
