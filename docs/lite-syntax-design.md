@@ -81,9 +81,9 @@ immediately requires grouping. Function types use `->`.
 The pattern is a name, `_`, `()`, a tuple of patterns, or a call such as
 `Type::name(pattern)`, any of them in parentheses.
 In parentheses a pattern can also state its type: `(n: U24) => n + 1` or
-`(a: U24, _) => a`. Result types belong in the type of the name being defined. `_` and
-`: Type` are errors where nothing uses them, although the expression around them is
-retained.
+`(a: U24, _) => a`. Result types belong in the type of the name being defined. `_` is
+an error outside a pattern, and so is `: Type` in a tuple such as `(a: U24, b)`, although
+the expression around them is retained.
 Whether a pattern can fail to match, and duplicate names in one, are later checks.
 
 Closures are first-class values with immutable by-value captures retained for as
@@ -127,8 +127,11 @@ expression in a type's position names a type is a later check.
   The type is never passed as an argument. `∀(n: Nat). body` states what is being
   chosen, so it can also be a value. The body extends as far as it can. `forall` is
   another spelling of `∀`.
-- `(a: A) -> B` names the argument so that `B` can refer to it. Only a single name in
-  parentheses can be used this way.
+- `(value: U24)` by itself is a product with one part, whose value is `(value := 5)`.
+  Without a name, `(U24)` is only grouping.
+- `(a: A) -> B` names the argument so that `B` can refer to it. Before `->`, `where`, or
+  `=>`, and after `∀`, `(a: A)` names a value of type `A` instead of making a product.
+  Another pair of parentheses makes it a product again: `((a: A)) -> B`.
 - `A where condition` is the type of the values of `A` for which the condition is true.
   The condition is a Bool that can use the names before it: `(n: U24) where n != 0`,
   `(low: U24) × (high: U24) where low <= high`, or `(n: U24) where is_nonzero(n)` with a
@@ -192,8 +195,7 @@ const sum: ∀T where T is Num. T -> T -> T := x => y => x + y;
 Both are file declarations. A class is a function from a type to the product of its
 operations, so its name is a ProperIdent and its kind can be stated or left out. An
 instance is a value of that product; it names the class applied to the type and can't
-state a type of its own. A class with a single operation writes just that one,
-`T => (show: T -> Text)`, and its instances `(show := value)`.
+state a type of its own.
 
 An operator in parentheses is an ordinary function, so `(+)(2)(3)` is `2 + 3`. This
 works for every operator that takes two values. It can also name a part, as in the class

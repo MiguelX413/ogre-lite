@@ -128,6 +128,11 @@ type Point := (x: U24) × (y: U24);
 const start := Point::new(x := 1, y := 2);
 const across := start.x;
 
+# A product can have a single part if it has a name.
+type Meters := (length: U24);
+const far := Meters::new(length := 500);
+const distance := far.length;
+
 # Every part has a position, whether or not it has a name.
 const also_across := start.0;
 const deep: Bool := nested.0.1;
@@ -281,12 +286,12 @@ const two_parameters: U24 -> U24 -> U24 := |x, y| x + y;
 const not_a_pattern: U24 -> U24 := x + 1 => x;
 const no_value: U24 := _;
 
-# Only a named argument can state its type in a function type.
+# Types use `×`, not commas: `(a: U24) × (b: U24)`.
 const named_pair: (a: U24, b: U24) -> U24 := (a, b) => a + b;
 
-# A class is a name, and an instance has values rather than types.
+# A class is declared by its name, and an instance applies it to a type.
 class Wrong(T) := (zero: T);
-instance Num(U3) := (zero: U3);
+instance Num := (zero := 0);
 
 # `type` only declares types, whose names start uppercase.
 type word := U24;

@@ -40,6 +40,10 @@ What each form means, what type it has, and when two are equal. This covers pure
 - Every part has a position: `pair.0`. A part can also have a name, and then both work:
   `start.x` is `start.0`.
 - Later parts can use the names of earlier ones.
+- A product can have a single part if it's named: `(value: U24)`, made by `(value := 5)`.
+  Without a name, `(U24)` and `(5)` are only grouping.
+- Before `->`, `where`, or `=>`, and after `∀`, `(x: A)` names a value of type `A` and
+  makes no product. `((x: A)) -> B` takes the product.
 - Two products are equal when their parts have the same types and names in the same
   order. `(x: U24) × (y: U24)` is not `U24 × U24`.
 - `Unit` is the product of no parts. Its value is `()`.
@@ -75,8 +79,7 @@ What each form means, what type it has, and when two are equal. This covers pure
 ## Classes
 
 - A class is a function from a type to a named product of operations. An instance is a
-  value of that product. A class with a single operation writes just that one:
-  `T => (show: T -> Text)`.
+  value of that product.
 - A type has at most one instance of a class.
 - `T is Num` is a `Bool`, true when `T` has an instance of `Num`. It is known at compile
   time. Where it is known to be true, the class's operations work on `T`, as in

@@ -31,7 +31,7 @@ impl Parser<'_> {
     }
     /// Parses the rest of `base where condition`.
     pub(super) fn constrained(&mut self, base: ExprId, depth: usize) -> Option<ExprId> {
-        self.accept_named(base);
+        self.check_named_value(base);
         let keyword = self.take().span;
         let condition = self.expression(WHERE + 1, depth + 1)?;
         self.alloc(
@@ -55,14 +55,12 @@ impl Parser<'_> {
             CompoundOp::Product => Punct::Product,
             CompoundOp::Coproduct => Punct::Coproduct,
         };
-        self.accept_part(first);
         let mut parts = vec![first];
         let mut op_spans = Vec::new();
         let mut last = first;
         while let Some(op_span) = self.eat_punct(punct) {
             op_spans.push(op_span);
             last = self.expression(power + 1, depth + 1)?;
-            self.accept_part(last);
             parts.push(last);
         }
         self.alloc(

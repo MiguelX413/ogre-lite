@@ -110,7 +110,8 @@ impl Parser<'_> {
         } else {
             self.alloc(ExprKind::Error, point(token.span))?
         };
-        if !matches!(self.kind(binder), ExprKind::Name(_)) && !self.accept_named(binder) {
+        let named = self.typed_name(binder).unwrap_or(binder);
+        if !matches!(self.kind(named), ExprKind::Name(_)) {
             self.diagnose(DiagnosticKind::ExpectedName, self.span(binder));
         }
         let outer = self.binder_dot_ends.replace(self.frames.len());
@@ -145,39 +146,37 @@ impl Parser<'_> {
                 .find(|token| !matches!(token.token_type, TokenType::Comment(_)))
                 .is_none_or(|next| next.span.byte_start > dot.span.byte_end)
     }
-    /// Accepts the `: Type` in `(name: Type)`, and reports whether `id` has that form.
-    pub(super) fn accept_named(&mut self, id: ExprId) -> bool {
-        let named = self
-            .typed_name(id)
-            .is_some_and(|(name, _)| matches!(self.kind(name), ExprKind::Name(_)));
-        if named {
-            self.accept_part(id);
-        }
-        named
-    }
-    /// Accepts the `: Type` of a part, whose name can also be an operator.
-    pub(super) fn accept_part(&mut self, id: ExprId) {
-        if let Some((name, colon)) = self.typed_name(id)
+    /// Accepts the `: Type` of a named part, which has its own parentheses.
+    pub(super) fn accept_part(&mut self, element: ExprId) {
+        if let ExprKind::Typed {
+            expression, colon, ..
+        } = *self.kind(element)
             && matches!(
-                self.kind(name),
+                self.kind(expression),
                 ExprKind::Name(_) | ExprKind::Operator { .. }
             )
         {
             self.misplaced.remove(&colon.byte_start);
         }
     }
-    /// The name and colon in `(name: Type)`.
-    fn typed_name(&self, id: ExprId) -> Option<(ExprId, Span)> {
+    /// Reports an operator in `((+): Type)` where the parentheses name a single value.
+    /// Only the parts of a product can be named by an operator.
+    pub(super) fn check_named_value(&mut self, id: ExprId) {
+        if let Some(name) = self.typed_name(id)
+            && matches!(self.kind(name), ExprKind::Operator { .. })
+        {
+            self.diagnose(DiagnosticKind::ExpectedName, self.span(name));
+        }
+    }
+    /// The name in `(name: Type)`.
+    fn typed_name(&self, id: ExprId) -> Option<ExprId> {
         let ExprKind::Group { expression, .. } = *self.kind(id) else {
             return None;
         };
-        let ExprKind::Typed {
-            expression, colon, ..
-        } = *self.kind(expression)
-        else {
-            return None;
-        };
-        Some((expression, colon))
+        match *self.kind(expression) {
+            ExprKind::Typed { expression, .. } => Some(expression),
+            _ => None,
+        }
     }
     /// Records syntax that is an error unless something around it accepts it later.
     pub(super) fn only_if_accepted(&mut self, kind: DiagnosticKind, span: Span) {

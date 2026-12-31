@@ -103,9 +103,6 @@ impl<'src> Parser<'src> {
         }
         let assignment = arrow.or_else(|| self.assignment());
         let initializer = self.expression(0, depth + 1)?;
-        if target == Target::Class {
-            self.accept_single_operation(initializer);
-        }
         let semicolon = self.semicolon();
         let span = cover(keyword, semicolon.unwrap_or(self.span(initializer)));
         let binding = Binding {

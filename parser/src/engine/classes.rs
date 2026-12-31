@@ -26,15 +26,6 @@ impl Parser<'_> {
         }
         Some(head)
     }
-    /// Accepts a single operation, as in `T => (show: T -> Text)`. Several operations
-    /// form a product, which accepts its own names.
-    pub(super) fn accept_single_operation(&mut self, class: ExprId) {
-        let mut body = class;
-        while let ExprKind::Closure { body: inner, .. } = *self.kind(body) {
-            body = inner;
-        }
-        self.accept_part(body);
-    }
     /// Recognizes the operator in `(+)` without taking any tokens.
     pub(super) fn parenthesized_operator(&mut self) -> Option<Operator> {
         self.current();

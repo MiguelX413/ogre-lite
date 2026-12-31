@@ -924,10 +924,14 @@ fn malformed_closures_keep_their_parts() {
         // These belong in patterns.
         ("_ + 1", "Plus(_, 1)", vec![ExpectedExpression]),
         ("x => _", "closure(x, _)", vec![ExpectedExpression]),
-        ("f(x: U3)", "call(f, typed(x, U3))", vec![UnexpectedToken]),
         (
-            "(x => (y: U3)) + _",
-            "Plus(group(closure(x, group(typed(y, U3)))), _)",
+            "f(x: U3, y)",
+            "call(f, tuple(typed(x, U3), y))",
+            vec![UnexpectedToken],
+        ),
+        (
+            "(x => (y + 1: U3)) + _",
+            "Plus(group(closure(x, group(typed(Plus(y, 1), U3)))), _)",
             vec![UnexpectedToken, ExpectedExpression],
         ),
     ] {
@@ -1733,12 +1737,7 @@ fn malformed_quantifiers_and_constraints_keep_their_parts() {
         ),
         ("A where", "where(A, error)", vec![ExpectedExpression]),
         ("where p", "error", vec![ExpectedExpression]),
-        // Only the argument of a function type can be named.
-        (
-            "A -> (b: B)",
-            "arrow(A, group(typed(b, B)))",
-            vec![UnexpectedToken],
-        ),
+        // Several names take a product, not a tuple.
         (
             "(a: A, b: B) -> C",
             "arrow(tuple(typed(a, A), typed(b, B)), C)",
@@ -1784,6 +1783,46 @@ fn products_and_coproducts_are_flat() {
         .map(|span| &source[span.byte_start..span.byte_end])
         .collect();
     assert_eq!(symbols, ["×", "×"]);
+}
+
+#[test]
+fn products_can_have_one_named_part() {
+    use DiagnosticKind::{ExpectedExpression, ExpectedName, UnexpectedToken};
+    for (source, expected) in [
+        ("(x: A)", "group(typed(x, A))"),
+        ("(x := 1)", "group(named(x, 1))"),
+        ("A -> (b: B)", "arrow(A, group(typed(b, B)))"),
+        ("T => ((==): T)", "closure(T, group(typed(op(Eq), T)))"),
+        ("List(x: A)", "call(List, typed(x, A))"),
+        // Another pair of parentheses makes the argument a product again.
+        ("((x: A)) -> B", "arrow(group(group(typed(x, A))), B)"),
+        (
+            "Boxed::new(value := x) => x",
+            "closure(call(associated(Boxed, new), named(value, x)), x)",
+        ),
+    ] {
+        clean(source, expected);
+    }
+    for (source, expected, diagnostics) in [
+        ("(1: A)", "group(typed(1, A))", vec![UnexpectedToken]),
+        (
+            "(x: A,)",
+            "tuple(typed(x, A))",
+            vec![UnexpectedToken, ExpectedExpression],
+        ),
+        (
+            "((+): A) -> B",
+            "arrow(group(typed(op(Plus), A)), B)",
+            vec![ExpectedName],
+        ),
+        (
+            "((+): A) where p",
+            "where(group(typed(op(Plus), A)), p)",
+            vec![ExpectedName],
+        ),
+    ] {
+        recovers(source, expected, &diagnostics);
+    }
 }
 
 #[test]
@@ -2187,12 +2226,6 @@ fn malformed_classes_keep_their_parts_and_later_declarations() {
             "instance Num(T) := (1 := 2, a := 3);",
             "instance call(Num, T) = tuple(named(1, 2), named(a, 3))",
             vec![ExpectedName],
-        ),
-        // An instance has values, not types.
-        (
-            "instance Num(T) := (a: T);",
-            "instance call(Num, T) = group(typed(a, T))",
-            vec![UnexpectedToken],
         ),
     ] {
         let source = format!("{source} const next: U3 := 1;");

@@ -101,7 +101,8 @@ blocks, `if … then` conditionals, and parenthesized expressions. Empty parenth
 an operator alone, as in `(+)`, is an Operator node for its function;
 one expression in parentheses is a Group, and two or more separated by commas are
 a Tuple. Tuples may have any length and a trailing comma, and they don't flatten:
-`((a, b), c)` has two elements. There is no one-element tuple, so `(a,)` is an error.
+`((a, b), c)` has two elements. `(a,)` is an error. A single named
+element, `(x: A)` or `(x := a)`, is a Group around a Typed or Named node.
 
 Calls, members, and indices accept arbitrary expression bases and chain from
 left to right: `f(x).field[i](y)` and `(a + b)(x)` are syntactically valid.

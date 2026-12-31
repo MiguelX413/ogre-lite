@@ -614,6 +614,11 @@ impl<'src> Parser<'src> {
             let location = point(self.current().span);
             self.diagnose(DiagnosticKind::ExpectedExpression, location);
         }
+        if let [element] = elements[..]
+            && commas.is_empty()
+        {
+            self.accept_part(element);
+        }
         let (close, end) = self.finish_close(Delimiter::ParRight, open);
         self.frames.pop();
         let kind = match elements[..] {
@@ -825,7 +830,7 @@ impl<'src> Parser<'src> {
             match infix(token.token_type) {
                 Some(Infix::Arrow) if ARROW >= min_bp => {
                     self.take();
-                    self.accept_named(left);
+                    self.check_named_value(left);
                     let result = self.expression(ARROW, depth + 1)?;
                     left = self.alloc(
                         ExprKind::Arrow {
