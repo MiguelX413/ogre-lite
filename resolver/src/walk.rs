@@ -161,6 +161,10 @@ impl<'file, 'src> Resolver<'file, 'src> {
                 value: Some(expression),
                 ..
             }
+            | StmtKind::Claim {
+                condition: expression,
+                ..
+            }
             | StmtKind::Expression { expression, .. } => self.expression(*expression),
             StmtKind::Return { value: None, .. } | StmtKind::Empty { .. } | StmtKind::Error => {}
         }

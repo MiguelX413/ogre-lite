@@ -164,7 +164,7 @@ impl Generator {
         }
         self.word("{");
         for _ in 0..self.below(3) {
-            match self.below(if action { 5 } else { 3 }) {
+            match self.below(if action { 6 } else { 4 }) {
                 0 => {
                     self.word("let");
                     self.word("a");
@@ -175,12 +175,13 @@ impl Generator {
                     self.word("Local");
                     self.word(":=");
                 }
-                3 => {
+                2 => self.word("claim"),
+                4 => {
                     self.word("let");
                     self.word("(b, _)");
                     self.word("<-");
                 }
-                4 => self.word("ret"),
+                5 => self.word("ret"),
                 _ => {}
             }
             self.expression(depth);

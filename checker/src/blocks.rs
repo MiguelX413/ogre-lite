@@ -37,6 +37,10 @@ impl<'a> Checker<'a> {
             StmtKind::Expression { expression, .. } => {
                 self.infer(*expression);
             }
+            StmtKind::Claim { condition, .. } => {
+                self.condition(*condition);
+                self.note_later(self.span(*condition));
+            }
             StmtKind::Empty { .. } => {}
             // The parser reports these outside `@{ }`.
             StmtKind::Bind(_) | StmtKind::Return { .. } | StmtKind::Error => self.note_unknown(),

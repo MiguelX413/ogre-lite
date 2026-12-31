@@ -38,7 +38,7 @@ all share one namespace.
 ordinary name.
 
 The keywords are `const`, `type`, `class`, `instance`, `where`, `is`, `let`, `ret`, `if`,
-`then`, `else` and `match`. `loop`, `claim`, `cardinality`, `bytes` and `bits` are reserved.
+`then`, `else`, `match` and `claim`. `loop`, `cardinality`, `bytes` and `bits` are reserved.
 `fun` and `fn` are ordinary names, and so is `Bool`, which comes from the
 [standard file](name-resolution.md#the-standard-file).
 
@@ -203,6 +203,7 @@ one without a semicolon. If there is none, the value is `()`.
 }
 ```
 
+- `claim condition;` states something that the compiler [must prove](semantics.md#constraints).
 - A block used as a statement doesn't need a semicolon. At the end, it gives the outer block its
   value.
 - An expression can start with a block and go on after it: `{ x } + 1`.

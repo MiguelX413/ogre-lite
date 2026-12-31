@@ -248,7 +248,7 @@ fn lexical(token: Token<'_>) -> Option<Diagnostic> {
 fn statement_start(kind: TokenType) -> bool {
     matches!(
         kind,
-        TokenType::Keyword(Keyword::Let | Keyword::Type | Keyword::Ret)
+        TokenType::Keyword(Keyword::Let | Keyword::Type | Keyword::Ret | Keyword::Claim)
     ) || starts_file_item(kind)
 }
 /// Declarations that can't appear in blocks, so they end an unclosed one.

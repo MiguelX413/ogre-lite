@@ -211,7 +211,7 @@ The compiler never runs actions, so their results can't be used in types.
 
 - `==` and `<` on products and sums, unless someone wrote an instance. Later they will work
   whenever they work on all the parts.
-- Conditions after `where`, other than classes.
+- Conditions after `where`, other than classes, and those after `claim`.
 - Types that depend on the value of an argument, such as `(n: Nat) -> U(n)`.
 - Proofs about numbers that the compiler can't compute.
 - Numbers with a fraction, strings and characters.

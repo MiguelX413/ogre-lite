@@ -547,6 +547,19 @@ fn operators_are_computed() {
 }
 
 #[test]
+fn claims_are_boolean() {
+    assert_problems(
+        "const f: U8 -> U8 := n => { claim n; n };
+        const g: U8 -> U8 := n => { claim n < 5; n };",
+        &[
+            ("expected `Bool`, found `U8`", "n"),
+            ("the types here aren't checked yet", "n"),
+            ("the types here aren't checked yet", "n < 5"),
+        ],
+    );
+}
+
+#[test]
 fn conditionals_have_one_type() {
     assert_eq!(
         last_type("const max: U24 -> U24 -> U24 := a => b => a if a > b else b;"),

@@ -201,6 +201,7 @@ fn files_with_errors_are_not_formatted() {
         panic!("expected a syntax error");
     };
     assert_eq!(diagnostics[0].kind, DiagnosticKind::ExpectedExpression);
+    unchanged("const a := {\n    claim b < c;\n    b\n};\n");
     // A statement after `ret` is only a warning.
     unchanged("const a := @{\n    ret;\n    b;\n};\n");
 }

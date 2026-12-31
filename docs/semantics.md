@@ -102,6 +102,8 @@ checking](type-checking.md) lists what the compiler checks so far.
   `(n: U24) where n != 0`, `(low: U24) × (high: U24) where low <= high`.
 - The compiler must prove the condition. If it can't, that is an error; nothing is
   checked at run time. Testing the condition with `if` is one way to prove it.
+- `claim condition;` in a block must be proven in the same way. The rest of the block can then
+  rely on it. A claim has no effect when the program runs.
 - A constrained type is accepted wherever its condition implies the one that is needed.
   Two are equal when each implies the other.
 - A constrained type uses the operations of its underlying type, and gets a result of the
@@ -153,6 +155,7 @@ const add_zero: ∀T where T is Add. T -> T := x => T::zero + x;
 | `let x <- a; rest` | `a >>= x => rest` |
 | `a; rest` | `a >>= _ => rest` |
 | `let x := v; rest` | names `v`, as in `{ }` |
+| `claim c; rest` | proves `c`, as in `{ }` |
 | final `a` | `a` |
 | `ret x;` | `M::pure(x)` |
 | `ret;`, or no final action | `M::pure(())` |

@@ -1245,6 +1245,34 @@ fn returns_belong_directly_in_action_blocks() {
 }
 
 #[test]
+fn claims_are_statements() {
+    use DiagnosticKind::{ExpectedExpression, MissingSemicolon};
+    for (source, conditions, diagnostics) in [
+        ("{ claim a < b; a }", vec!["a < b"], vec![]),
+        ("@{ claim a; claim b && c; d }", vec!["a", "b && c"], vec![]),
+        ("{ claim a }", vec!["a"], vec![MissingSemicolon]),
+        ("{ let x := a claim b; }", vec!["b"], vec![MissingSemicolon]),
+        ("{ claim ; a }", vec![""], vec![ExpectedExpression]),
+    ] {
+        let parsed = parse_expression(source);
+        assert_eq!(kinds(&parsed), diagnostics, "{source}");
+        let ast = parsed.ast();
+        let found: Vec<_> = ast
+            .statements()
+            .filter_map(|(_, statement)| match statement.kind {
+                ast::StmtKind::Claim { condition, .. } => {
+                    let span = ast.get(condition).unwrap().span;
+                    Some(&source[span.byte_start..span.byte_end])
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(found, conditions, "{source}");
+    }
+    assert_ne!(kinds(&parse_expression("(claim a)")), []);
+}
+
+#[test]
 fn statements_after_a_return_are_a_lint() {
     let lint = DiagnosticKind::Lint(Lint::StatementAfterReturn);
     for (source, unreachable) in [

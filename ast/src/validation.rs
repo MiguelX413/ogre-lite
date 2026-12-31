@@ -38,6 +38,15 @@ impl<'src> AstBuilder<'src> {
                     self.check_expression(span, *id)?;
                 }
             }
+            StmtKind::Claim {
+                keyword,
+                condition,
+                semicolon,
+            } => {
+                self.check_span(span, *keyword)?;
+                self.check_expression(span, *condition)?;
+                self.check_optional(span, *semicolon)?;
+            }
             StmtKind::Expression {
                 expression,
                 semicolon,

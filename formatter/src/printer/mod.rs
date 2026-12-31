@@ -128,6 +128,12 @@ impl<'src> Printer<'_, 'src> {
                 }
                 self.token();
             }
+            StmtKind::Claim { condition, .. } => {
+                self.token();
+                self.space();
+                self.expression(*condition);
+                self.token();
+            }
             StmtKind::Expression {
                 expression,
                 semicolon,

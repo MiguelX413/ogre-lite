@@ -84,6 +84,12 @@ pub enum StmtKind {
         value: Option<ExprId>,
         semicolon: Option<Span>,
     },
+    /// `claim condition;`, which the compiler must prove.
+    Claim {
+        keyword: Span,
+        condition: ExprId,
+        semicolon: Option<Span>,
+    },
     Expression {
         expression: ExprId,
         semicolon: Option<Span>,
