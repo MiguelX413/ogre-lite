@@ -15,10 +15,16 @@ pub enum Lint {
     /// A `let` name or closure argument that nothing uses. Names starting with `_` are
     /// exempt.
     UnusedName,
+    /// A declaration with something that the type checker doesn't support yet.
+    NotChecked,
 }
 
 impl Lint {
-    pub const ALL: [Self; 2] = [Self::StatementAfterReturn, Self::UnusedName];
+    pub const ALL: [Self; 3] = [
+        Self::StatementAfterReturn,
+        Self::UnusedName,
+        Self::NotChecked,
+    ];
 }
 
 #[derive(Copy, Clone, Debug, Default, Eq, Hash, PartialEq)]

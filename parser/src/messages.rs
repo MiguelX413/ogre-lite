@@ -2,7 +2,6 @@
 
 use crate::{DetailKind, Diagnostic, DiagnosticKind, LimitKind};
 use std::fmt::{Display, Formatter};
-use syntax::Lint;
 
 impl Display for LimitKind {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
@@ -67,8 +66,7 @@ impl Display for DiagnosticKind {
             Self::UnexpectedToken => "this can't be used here",
             Self::TrailingInput => "expected nothing after the expression",
             Self::Limit(limit) => return limit.fmt(f),
-            Self::Lint(Lint::StatementAfterReturn) => "nothing after `ret` runs",
-            Self::Lint(Lint::UnusedName) => "this name is never used",
+            Self::Lint(lint) => return lint.fmt(f),
         };
         f.write_str(message)
     }

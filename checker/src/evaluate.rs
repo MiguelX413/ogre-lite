@@ -1,0 +1,320 @@
+//! Runs expressions at compile time.
+
+use crate::declarations::{Checker, Progress};
+use crate::value::{Environment, Lazy, Location, NewType, Part, Value, ValueRef};
+use ast::{CompoundOp, Declaration, ExprId, ExprKind};
+use num_bigint::BigInt;
+use resolver::{Builtin, Definition};
+use std::rc::Rc;
+use syntax::{Base, Literal};
+
+/// Calls can't nest deeper than this while something is computed.
+const MAX_CALLS: usize = 2_000;
+
+/// Why a value can't be computed.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Stop {
+    TooManySteps,
+    DependsOnItself,
+    InvalidWidth,
+}
+
+/// The type of an argument, with the names that it gives to the result type.
+pub(crate) struct Binder {
+    ty: ValueRef,
+    names: Vec<Location>,
+    environment: Environment,
+}
+
+impl Checker<'_> {
+    pub(crate) fn evaluate(
+        &mut self,
+        at: Location,
+        environment: &Environment,
+    ) -> Result<ValueRef, Stop> {
+        if !self.step() {
+            return Err(Stop::TooManySteps);
+        }
+        crate::grow(|| self.evaluate_inner(at, environment))
+    }
+    fn evaluate_inner(
+        &mut self,
+        at: Location,
+        environment: &Environment,
+    ) -> Result<ValueRef, Stop> {
+        let inner = |id: ExprId| at.sibling(id);
+        Ok(Rc::new(match self.kind(at) {
+            ExprKind::Error => Value::Unknown,
+            ExprKind::Unit { .. } => Value::Empty,
+            ExprKind::Universe { level } => Value::Universe(*level),
+            ExprKind::Name(name) => return self.evaluate_name(at, name.text, environment),
+            ExprKind::Literal {
+                text,
+                kind: Literal::Int { base, .. },
+            } => Value::Number(crate::numbers::parse(text, *base)),
+            ExprKind::Closure { .. } => Value::Closure {
+                closure: at,
+                environment: environment.clone(),
+            },
+            ExprKind::Group { expression, .. } => {
+                if matches!(self.kind(inner(*expression)), ExprKind::Typed { .. }) {
+                    Value::Product(vec![self.evaluate_part(at, environment)?.0])
+                } else {
+                    return self.evaluate(inner(*expression), environment);
+                }
+            }
+            ExprKind::Call { callee, argument } => {
+                let callee = self.evaluate(inner(*callee), environment)?;
+                let argument = self.evaluate(inner(*argument), environment)?;
+                return self.apply(&callee, &argument);
+            }
+            ExprKind::Arrow {
+                parameter, result, ..
+            } => {
+                let binder = self.evaluate_binder(inner(*parameter), environment)?;
+                let result = self.evaluate(inner(*result), &binder.environment)?;
+                if self.mentions(&result, &binder.names) {
+                    Value::Later
+                } else {
+                    Value::Function {
+                        parameter: binder.ty,
+                        result,
+                    }
+                }
+            }
+            ExprKind::Compound { op, parts, .. } => {
+                let mut environment = environment.clone();
+                let mut names = Vec::new();
+                let mut values = Vec::with_capacity(parts.len());
+                for part in parts {
+                    let (part, name) = self.evaluate_part(inner(*part), &environment)?;
+                    if self.mentions(&part.ty, &names) {
+                        return Ok(Rc::new(Value::Later));
+                    }
+                    if let Some(name) = name
+                        && *op == CompoundOp::Product
+                    {
+                        environment = environment.with(name, variable(name));
+                        names.push(name);
+                    }
+                    values.push(part);
+                }
+                match op {
+                    CompoundOp::Product => Value::Product(values),
+                    CompoundOp::Coproduct => Value::Sum(values),
+                }
+            }
+            _ => Value::Later,
+        }))
+    }
+    /// Evaluates a part of a product or sum, and returns the node that names it.
+    fn evaluate_part(
+        &mut self,
+        at: Location,
+        environment: &Environment,
+    ) -> Result<(Part, Option<Location>), Stop> {
+        if let Some((name, ty)) = self.named_type(at) {
+            let ty = self.evaluate(ty, environment)?;
+            let text = Some(self.part_name(name));
+            return Ok((Part { name: text, ty }, Some(name)));
+        }
+        let ty = self.evaluate(at, environment)?;
+        Ok((Part { name: None, ty }, None))
+    }
+    /// Evaluates what comes before `->`.
+    fn evaluate_binder(&mut self, at: Location, environment: &Environment) -> Result<Binder, Stop> {
+        let mut names = Vec::new();
+        let ty = if let Some((name, ty)) = self.named_type(at) {
+            names.push(name);
+            self.evaluate(ty, environment)?
+        } else {
+            if let ExprKind::Compound {
+                op: CompoundOp::Product,
+                parts,
+                ..
+            } = self.kind(at)
+            {
+                names.extend(parts.iter().filter_map(|part| {
+                    let (name, _) = self.named_type(at.sibling(*part))?;
+                    Some(name)
+                }));
+            }
+            self.evaluate(at, environment)?
+        };
+        let mut environment = environment.clone();
+        for name in &names {
+            environment = environment.with(*name, variable(*name));
+        }
+        Ok(Binder {
+            ty,
+            names,
+            environment,
+        })
+    }
+    fn evaluate_name(
+        &mut self,
+        at: Location,
+        text: &str,
+        environment: &Environment,
+    ) -> Result<ValueRef, Stop> {
+        match self.definition(at) {
+            None => Ok(Rc::new(Value::Unknown)),
+            Some(Definition::Local(id)) => {
+                let name = at.sibling(id);
+                let Some(entry) = environment.find(name) else {
+                    return Ok(Rc::new(Value::Later));
+                };
+                let lazy = entry.value.borrow().clone();
+                match lazy {
+                    Lazy::Ready(value) => Ok(value),
+                    Lazy::Waiting(at, environment) => {
+                        let value = self.evaluate(at, &environment)?;
+                        *entry.value.borrow_mut() = Lazy::Ready(Rc::clone(&value));
+                        Ok(value)
+                    }
+                }
+            }
+            Some(Definition::Declaration(index)) => self.declaration_value(at.file, index),
+            Some(Definition::Prelude(index)) => {
+                self.declaration_value(crate::declarations::PRELUDE, index)
+            }
+            Some(Definition::Builtin(builtin)) => Ok(Rc::new(match builtin {
+                Builtin::Unit => Value::Product(Vec::new()),
+                Builtin::Nat => Value::Nat,
+                Builtin::Integer => Value::Integer {
+                    signed: text.starts_with('I'),
+                    width: Rc::new(Value::Number(crate::numbers::parse(
+                        &text[1..],
+                        Base::Decimal,
+                    ))),
+                },
+                Builtin::Unsigned | Builtin::Signed | Builtin::Io => Value::Builtin(builtin),
+            })),
+        }
+    }
+    /// The value of a declaration, computed the first time it is needed.
+    fn declaration_value(&mut self, file: usize, index: usize) -> Result<ValueRef, Stop> {
+        match &self.values[file][index] {
+            Progress::Done(value) => return Ok(Rc::clone(value)),
+            Progress::Started => return Err(Stop::DependsOnItself),
+            Progress::New => {}
+        }
+        let signature = self.signature(file, index);
+        if matches!(*signature, Value::Unknown | Value::Later) {
+            return Ok(signature);
+        }
+        let ast = &self.sources[file].file;
+        let value = match &ast.declarations()[index] {
+            Declaration::Type(binding) => Rc::new(Value::New {
+                definition: Rc::new(NewType {
+                    name: Location {
+                        file,
+                        id: binding.pattern,
+                    },
+                }),
+                arguments: Vec::new(),
+            }),
+            Declaration::Const(binding) => {
+                // The types of the numbers in it are only known once it is checked.
+                if !self.check_body(file, index) {
+                    return Err(Stop::DependsOnItself);
+                }
+                self.values[file][index] = Progress::Started;
+                let at = Location {
+                    file,
+                    id: binding.initializer,
+                };
+                // It has its own limit, so that the result doesn't depend on who needs it.
+                let steps = std::mem::take(&mut self.context.steps);
+                let value = self.evaluate(at, &Environment::default());
+                self.context.steps = steps;
+                // The first use reports the problem, and later ones find nothing.
+                let kept = value
+                    .as_ref()
+                    .map_or_else(|_| Rc::new(Value::Unknown), Rc::clone);
+                self.values[file][index] = Progress::Done(kept);
+                return value;
+            }
+            Declaration::Class(_) | Declaration::Instance(_) => Rc::new(Value::Later),
+        };
+        self.values[file][index] = Progress::Done(Rc::clone(&value));
+        Ok(value)
+    }
+    /// Calls a function with an argument.
+    pub(crate) fn apply(
+        &mut self,
+        function: &ValueRef,
+        argument: &ValueRef,
+    ) -> Result<ValueRef, Stop> {
+        let function = self.force(function);
+        Ok(Rc::new(match &*function {
+            Value::Unknown => Value::Unknown,
+            Value::Closure {
+                closure,
+                environment,
+            } => {
+                let ExprKind::Closure {
+                    parameter, body, ..
+                } = self.kind(*closure)
+                else {
+                    return Ok(Rc::new(Value::Later));
+                };
+                let environment = self.bind(closure.sibling(*parameter), argument, environment);
+                if self.calls >= MAX_CALLS {
+                    return Err(Stop::TooManySteps);
+                }
+                self.calls += 1;
+                let result = self.evaluate(closure.sibling(*body), &environment);
+                self.calls -= 1;
+                return result;
+            }
+            Value::New {
+                definition,
+                arguments,
+            } => {
+                let mut arguments = arguments.clone();
+                arguments.push(Rc::clone(argument));
+                Value::New {
+                    definition: Rc::clone(definition),
+                    arguments,
+                }
+            }
+            Value::Builtin(Builtin::Io) => Value::Io(Rc::clone(argument)),
+            Value::Builtin(builtin) => {
+                let width = self.force(argument);
+                if matches!(&*width, Value::Number(width) if *width < BigInt::from(1)) {
+                    return Err(Stop::InvalidWidth);
+                }
+                Value::Integer {
+                    signed: *builtin == Builtin::Signed,
+                    width,
+                }
+            }
+            Value::Variable(_) | Value::Apply { .. } => Value::Apply {
+                function: Rc::clone(&function),
+                argument: Rc::clone(argument),
+            },
+            _ => Value::Later,
+        }))
+    }
+    /// Gives the names in a closure's pattern their values.
+    fn bind(&self, pattern: Location, value: &ValueRef, environment: &Environment) -> Environment {
+        let mut pattern = pattern;
+        loop {
+            match self.kind(pattern) {
+                ExprKind::Name(_) => {
+                    return environment.with(pattern, Lazy::Ready(Rc::clone(value)));
+                }
+                ExprKind::Group { expression, .. } | ExprKind::Typed { expression, .. } => {
+                    pattern.id = *expression;
+                }
+                _ => return environment.clone(),
+            }
+        }
+    }
+}
+
+/// The value of an argument while the function around it is checked.
+pub(crate) fn variable(name: Location) -> Lazy {
+    Lazy::Ready(Rc::new(Value::Variable(name)))
+}

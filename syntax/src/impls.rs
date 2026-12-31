@@ -1,6 +1,6 @@
 use std::fmt::{Display, Formatter};
 
-use crate::{Delimiter, Keyword, Punct};
+use crate::{Delimiter, Keyword, Lint, Punct};
 
 impl Display for Punct {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
@@ -89,5 +89,15 @@ impl Display for Keyword {
             Self::Const => write!(f, "const"),
             Self::Instance => write!(f, "instance"),
         }
+    }
+}
+
+impl Display for Lint {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::StatementAfterReturn => "nothing after `ret` runs",
+            Self::UnusedName => "this name is never used",
+            Self::NotChecked => "the types here aren't checked yet",
+        })
     }
 }

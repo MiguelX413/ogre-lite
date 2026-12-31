@@ -1,0 +1,93 @@
+use std::fmt::{Display, Formatter};
+use syntax::{Lint, Severity, Span};
+
+/// How a name is written, which shows what it stands for.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum Spelling {
+    /// `snake_case`, for values.
+    Value,
+    /// `TitleCase`, for types.
+    Type,
+    /// `$TitleCase`, for kinds.
+    Kind,
+}
+
+/// A problem with types. Types are given as they would be written in the source.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DiagnosticKind {
+    Mismatch {
+        expected: String,
+        found: String,
+    },
+    /// A value where a type belongs.
+    ExpectedType {
+        found: String,
+    },
+    /// A call of something that isn't a function.
+    NotAFunction {
+        found: String,
+    },
+    /// Nothing decides a type, as in `const same := x => x;`.
+    TypeNeeded,
+    /// A constant refers to itself and doesn't state its type.
+    RecursiveTypeNeeded,
+    /// A name doesn't follow the spelling for what it stands for.
+    WrongSpelling(Spelling),
+    /// Two parts of a product or sum have the same name.
+    RepeatedPart,
+    /// A number is too large or too small for its type.
+    NumberOutOfRange {
+        ty: String,
+    },
+    /// An integer type without bits, as in `U(0)`.
+    InvalidWidth,
+    /// Computing something at compile time needs its own result.
+    DependsOnItself,
+    /// Computing something at compile time takes too long.
+    TooManySteps,
+    /// A lint, whose severity comes from the lint levels.
+    Lint(Lint),
+}
+
+impl Display for DiagnosticKind {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        let message = match self {
+            Self::Mismatch { expected, found } => {
+                return write!(f, "expected `{expected}`, found `{found}`");
+            }
+            Self::ExpectedType { found } => {
+                return write!(f, "expected a type, found a value of type `{found}`");
+            }
+            Self::NotAFunction { found } => {
+                return write!(f, "this isn't a function, but has type `{found}`");
+            }
+            Self::NumberOutOfRange { ty } => {
+                return write!(f, "this number doesn't fit in `{ty}`");
+            }
+            Self::Lint(lint) => return lint.fmt(f),
+            Self::TypeNeeded => "nothing decides the type of this, so it must be stated",
+            Self::RecursiveTypeNeeded => {
+                "this refers to itself, so its declaration must state its type"
+            }
+            Self::WrongSpelling(Spelling::Value) => {
+                "this is a value, so it needs a `snake_case` name"
+            }
+            Self::WrongSpelling(Spelling::Type) => "this is a type, so it needs a `TitleCase` name",
+            Self::WrongSpelling(Spelling::Kind) => {
+                "this is a kind, so it needs a name like `$Name`"
+            }
+            Self::RepeatedPart => "another part already has this name",
+            Self::InvalidWidth => "an integer type needs at least one bit",
+            Self::DependsOnItself => "computing this needs its own result",
+            Self::TooManySteps => "computing this at compile time takes too many steps",
+        };
+        f.write_str(message)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Diagnostic {
+    pub severity: Severity,
+    pub kind: DiagnosticKind,
+    pub span: Span,
+}

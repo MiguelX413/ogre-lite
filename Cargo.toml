@@ -5,6 +5,7 @@ members = [
     "parser",
     "tokenizer",
     "resolver",
+    "checker",
     "formatter",
     "ogre",
     "demo",
@@ -12,6 +13,7 @@ members = [
 resolver = "3"
 
 [workspace.dependencies]
+num-bigint = "0.4.8"
 stacker = "0.1.25"
 
 [workspace.lints.clippy]

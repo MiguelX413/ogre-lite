@@ -2,8 +2,8 @@
 
 Ogre Lite is an experimental programming language implementation. The workspace
 contains a zero-copy tokenizer, immutable expression and statement arenas, a
-recoverable parser for expressions and files, name resolution, and a formatter. Type checking,
-constant evaluation, closure conversion, and code generation are not implemented yet.
+recoverable parser for expressions and files, name resolution, a formatter, and the start of
+type checking. Closure conversion and code generation are not implemented yet.
 
 The [lexical specification](docs/lexical-spec.md) defines identifiers, literals,
 comments, source positions, validity metadata, and recovery behavior. The
@@ -13,7 +13,8 @@ expression APIs, diagnostics, and recovery. The
 closures, types, classes, blocks, returns, and file parsing. The
 [semantics](docs/semantics.md) describe what each form means, and
 [name resolution](docs/name-resolution.md) describes scopes.
-[Formatting](docs/formatting.md) describes the style of `ogre fmt`. The main program in the
+[Type checking](docs/type-checking.md) describes which types are checked and how they are
+worked out. [Formatting](docs/formatting.md) describes the style of `ogre fmt`. The main program in the
 [example catalog](docs/lite-syntax-examples.md) is parsed by the tests. The demo
 prints tokens, declarations, and syntax arenas; it does not execute Ogre Lite
 programs.

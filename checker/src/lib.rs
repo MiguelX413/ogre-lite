@@ -1,0 +1,97 @@
+//! Checks the types in a file.
+//!
+//! Types are ordinary values that exist only at compile time, so checking a type can mean
+//! running code. The checker works out the type of every expression, and evaluates the
+//! ones that name types.
+//!
+//! ```
+//! use checker::{DiagnosticKind, check};
+//! use parser::parse_file;
+//! use resolver::resolve;
+//!
+//! let file = parse_file("const Endo: $ -> $ := T => T -> T; const f: Endo(U24) := x => x;");
+//! let checked = check(&file, &resolve(&file));
+//! assert_eq!(checked.diagnostics(), []);
+//! assert_eq!(checked.type_of(1), Some("U24 -> U24"));
+//! ```
+
+mod declarations;
+mod diagnostics;
+mod display;
+mod evaluate;
+mod infer;
+mod numbers;
+mod unify;
+mod value;
+
+pub use diagnostics::{Diagnostic, DiagnosticKind, Spelling};
+use parser::ParsedFile;
+use resolver::{Resolution, prelude, resolve};
+use std::sync::LazyLock;
+use syntax::{LintLevels, Severity};
+
+/// Stack for checking one file. Types can nest deeply even in a short file.
+const STACK: usize = 256 * 1024 * 1024;
+
+/// The types of a file's declarations, and the problems found.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Checked {
+    types: Vec<Option<String>>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl Checked {
+    /// The type of a declaration, by index. This is `None` if it isn't known, and for a
+    /// class or an instance.
+    #[must_use]
+    pub fn type_of(&self, declaration: usize) -> Option<&str> {
+        self.types.get(declaration)?.as_deref()
+    }
+    /// The diagnostics in source order.
+    #[must_use]
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        &self.diagnostics
+    }
+    /// Whether any diagnostic is an error rather than a warning.
+    #[must_use]
+    pub fn has_errors(&self) -> bool {
+        self.diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.severity == Severity::Error)
+    }
+}
+
+/// Checks a file, including one with errors, which cause no further errors here. Every
+/// lint is a warning.
+#[must_use]
+pub fn check(file: &ParsedFile<'_>, resolution: &Resolution) -> Checked {
+    check_with_lints(file, resolution, LintLevels::default())
+}
+
+/// Checks a file, using the given level for each lint.
+#[must_use]
+pub fn check_with_lints(
+    file: &ParsedFile<'_>,
+    resolution: &Resolution,
+    lints: LintLevels,
+) -> Checked {
+    static PRELUDE: LazyLock<Resolution> = LazyLock::new(|| resolve(prelude()));
+    let sources = [
+        declarations::Source { file, resolution },
+        declarations::Source {
+            file: prelude(),
+            resolution: &PRELUDE,
+        },
+    ];
+    stacker::grow(STACK, || {
+        declarations::Checker::new(sources, lints).finish()
+    })
+}
+
+/// Runs a recursive step, moving to a new stack when little is left.
+fn grow<T>(step: impl FnOnce() -> T) -> T {
+    stacker::maybe_grow(64 * 1024, 1024 * 1024, step)
+}
+
+#[cfg(test)]
+mod tests;

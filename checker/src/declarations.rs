@@ -1,0 +1,421 @@
+use crate::Checked;
+use crate::diagnostics::{Diagnostic, DiagnosticKind, Spelling};
+use crate::evaluate::Stop;
+use crate::numbers::Obligation;
+use crate::value::{Environment, Location, Value, ValueRef};
+use ast::{Binding, Declaration, ExprId, ExprKind, NameKind};
+use parser::ParsedFile;
+use resolver::{Definition, Resolution};
+use std::collections::HashMap;
+use std::rc::Rc;
+use syntax::{Lint, LintLevels, Severity, Span};
+
+/// How much work one declaration can cause at compile time.
+const MAX_STEPS: usize = 200_000;
+/// How much work a whole file can cause.
+const MAX_TOTAL_STEPS: usize = 20_000_000;
+
+/// The file being checked and the standard file, by index.
+const MAIN: usize = 0;
+pub(crate) const PRELUDE: usize = 1;
+
+#[derive(Copy, Clone)]
+pub(crate) struct Source<'a> {
+    pub(crate) file: &'a ParsedFile<'a>,
+    pub(crate) resolution: &'a Resolution,
+}
+
+/// Something computed once, on demand.
+#[derive(Clone, Debug)]
+pub(crate) enum Progress<T> {
+    New,
+    Started,
+    Done(T),
+}
+
+/// What belongs to the declaration being checked.
+#[derive(Default)]
+pub(crate) struct Context {
+    pub(crate) file: usize,
+    pub(crate) environment: Environment,
+    pub(crate) obligations: Vec<Obligation>,
+    /// Types to be worked out, with where to state them.
+    pub(crate) open: Vec<(usize, Span)>,
+    /// Names whose spelling depends on their type.
+    names: Vec<(Location, ValueRef)>,
+    /// The first thing that isn't supported yet.
+    later: Option<Span>,
+    /// Whether an error was found, here or in something this depends on.
+    failed: bool,
+    pub(crate) steps: usize,
+}
+
+pub(crate) struct Checker<'a> {
+    pub(crate) sources: [Source<'a>; 2],
+    lints: LintLevels,
+    diagnostics: Vec<Diagnostic>,
+    pub(crate) metas: Vec<Option<ValueRef>>,
+    /// The types of local names.
+    pub(crate) locals: HashMap<Location, ValueRef>,
+    signatures: [Vec<Progress<ValueRef>>; 2],
+    bodies: [Vec<Progress<()>>; 2],
+    pub(crate) values: [Vec<Progress<ValueRef>>; 2],
+    pub(crate) context: Context,
+    /// How many calls the evaluator is inside.
+    pub(crate) calls: usize,
+    /// Whether the last comparison involved something that isn't supported yet.
+    pub(crate) saw_later: bool,
+    total_steps: usize,
+}
+
+impl<'a> Checker<'a> {
+    pub(crate) fn new(sources: [Source<'a>; 2], lints: LintLevels) -> Self {
+        let counts = sources.map(|source| source.file.declarations().len());
+        Self {
+            sources,
+            lints,
+            diagnostics: Vec::new(),
+            metas: Vec::new(),
+            locals: HashMap::new(),
+            signatures: counts.map(|count| vec![Progress::New; count]),
+            bodies: counts.map(|count| vec![Progress::New; count]),
+            values: counts.map(|count| vec![Progress::New; count]),
+            context: Context::default(),
+            calls: 0,
+            saw_later: false,
+            total_steps: 0,
+        }
+    }
+    pub(crate) fn finish(mut self) -> Checked {
+        let declarations = self.sources[MAIN].file.declarations();
+        let types = (0..declarations.len())
+            .map(|index| {
+                let ty = self.signature(MAIN, index);
+                self.check_body(MAIN, index);
+                let known = !matches!(*ty, Value::Unknown | Value::Later);
+                known.then(|| self.show(&ty))
+            })
+            .collect();
+        self.diagnostics
+            .sort_by_key(|diagnostic| diagnostic.span.byte_start);
+        Checked {
+            types,
+            diagnostics: self.diagnostics,
+        }
+    }
+
+    pub(crate) fn kind(&self, at: Location) -> &'a ExprKind<'a> {
+        let ast = self.sources[at.file].file.ast();
+        &ast.get(at.id).expect("expression in this file").kind
+    }
+    /// An expression in the file of the current declaration.
+    pub(crate) fn at(&self, id: ExprId) -> Location {
+        Location {
+            file: self.context.file,
+            id,
+        }
+    }
+    pub(crate) fn span(&self, id: ExprId) -> Span {
+        let ast = self.sources[self.context.file].file.ast();
+        ast.get(id).expect("expression in this file").span
+    }
+    pub(crate) fn definition(&self, name: Location) -> Option<Definition> {
+        self.sources[name.file].resolution.definition(name.id)
+    }
+    /// The name and type in `(name: Type)`.
+    pub(crate) fn named_type(&self, at: Location) -> Option<(Location, Location)> {
+        let ExprKind::Group { expression, .. } = self.kind(at) else {
+            return None;
+        };
+        let inner = |id| at.sibling(id);
+        match self.kind(inner(*expression)) {
+            ExprKind::Typed { expression, ty, .. } => Some((inner(*expression), inner(*ty))),
+            _ => None,
+        }
+    }
+    /// The text of the name of a part, which can be an operator.
+    pub(crate) fn part_name(&self, name: Location) -> Rc<str> {
+        match self.kind(name) {
+            ExprKind::Name(name) => name.text.into(),
+            ExprKind::Operator { op_span, .. } => {
+                let source = self.sources[name.file].file.source();
+                format!("({})", &source[op_span.byte_start..op_span.byte_end]).into()
+            }
+            _ => "_".into(),
+        }
+    }
+
+    pub(crate) fn report(&mut self, kind: DiagnosticKind, span: Span) {
+        self.context.failed = true;
+        // The standard file is checked by the tests.
+        if self.context.file == MAIN {
+            self.diagnostics.push(Diagnostic {
+                severity: Severity::Error,
+                kind,
+                span,
+            });
+        }
+    }
+    pub(crate) fn lint(&mut self, lint: Lint, span: Span) {
+        if self.context.file == MAIN
+            && let Some(severity) = self.lints.level(lint).severity()
+        {
+            self.diagnostics.push(Diagnostic {
+                severity,
+                kind: DiagnosticKind::Lint(lint),
+                span,
+            });
+        }
+    }
+    /// Records that the declaration uses something that isn't supported yet.
+    pub(crate) fn note_later(&mut self, span: Span) {
+        self.context.later.get_or_insert(span);
+    }
+    /// Records that an earlier error leaves something unknown.
+    pub(crate) fn note_unknown(&mut self) {
+        self.context.failed = true;
+    }
+    /// Counts some work. Returns false once a declaration has caused too much.
+    pub(crate) fn step(&mut self) -> bool {
+        self.context.steps += 1;
+        self.total_steps += 1;
+        if self.total_steps == MAX_TOTAL_STEPS {
+            // Reported once. Everything after this is cut short.
+            self.context.steps = MAX_STEPS + 1;
+        }
+        self.context.steps <= MAX_STEPS && self.total_steps < MAX_TOTAL_STEPS
+    }
+    /// The type of a type that isn't open, or `Unknown` if it isn't supported yet.
+    pub(crate) fn look(&mut self, value: &ValueRef, span: Span) -> ValueRef {
+        let value = self.force(value);
+        match *value {
+            Value::Later => {
+                self.note_later(span);
+                Rc::new(Value::Unknown)
+            }
+            Value::Unknown => {
+                self.note_unknown();
+                value
+            }
+            _ => value,
+        }
+    }
+    /// Evaluates an expression where it is, and reports what stops it.
+    pub(crate) fn value(&mut self, id: ExprId) -> ValueRef {
+        let environment = self.context.environment.clone();
+        match self.evaluate(self.at(id), &environment) {
+            Ok(value) => value,
+            Err(stop) => {
+                let kind = match stop {
+                    // Reported once, when the declaration is finished.
+                    Stop::TooManySteps
+                        if self.context.steps > MAX_STEPS
+                            || self.total_steps >= MAX_TOTAL_STEPS =>
+                    {
+                        return Rc::new(Value::Unknown);
+                    }
+                    Stop::TooManySteps => DiagnosticKind::TooManySteps,
+                    Stop::DependsOnItself => DiagnosticKind::DependsOnItself,
+                    Stop::InvalidWidth => DiagnosticKind::InvalidWidth,
+                };
+                self.report(kind, self.span(id));
+                Rc::new(Value::Unknown)
+            }
+        }
+    }
+
+    fn binding(&self, file: usize, index: usize) -> (&'a Binding, bool) {
+        match &self.sources[file].file.declarations()[index] {
+            Declaration::Type(binding) => (binding, true),
+            Declaration::Const(binding)
+            | Declaration::Class(binding)
+            | Declaration::Instance(binding) => (binding, false),
+        }
+    }
+    /// Runs a check in a new context, and returns whether it used anything that isn't
+    /// supported yet.
+    fn isolated<T>(
+        &mut self,
+        file: usize,
+        name: ExprId,
+        check: impl FnOnce(&mut Self) -> T,
+    ) -> (T, bool) {
+        let context = Context {
+            file,
+            ..Context::default()
+        };
+        let outer = std::mem::replace(&mut self.context, context);
+        let result = check(self);
+        self.settle();
+        self.close_types();
+        self.check_spelling();
+        if self.context.steps > MAX_STEPS {
+            self.report(DiagnosticKind::TooManySteps, self.span(name));
+        }
+        let later = self.context.later;
+        if let Some(span) = later {
+            self.lint(Lint::NotChecked, span);
+        }
+        self.context = outer;
+        (result, later.is_some())
+    }
+    /// Reports the first type that nothing decided.
+    fn close_types(&mut self) {
+        for (meta, span) in std::mem::take(&mut self.context.open) {
+            if self.metas[meta].is_none() {
+                // Without everything around it, nobody can say whether it was decided.
+                if !self.context.failed && self.context.later.is_none() {
+                    self.report(DiagnosticKind::TypeNeeded, span);
+                }
+                self.solve(meta, Rc::new(Value::Unknown));
+            }
+        }
+    }
+    /// Remembers to check how a name is written once its type is known.
+    pub(crate) fn name(&mut self, name: Location, ty: &ValueRef) {
+        self.context.names.push((name, Rc::clone(ty)));
+    }
+    fn check_spelling(&mut self) {
+        for (at, ty) in std::mem::take(&mut self.context.names) {
+            let ExprKind::Name(name) = self.kind(at) else {
+                continue;
+            };
+            let Some(expected) = self.spelling(&ty) else {
+                continue;
+            };
+            let found = match name.kind {
+                NameKind::Ordinary { .. } => Spelling::Value,
+                NameKind::Proper { .. } => Spelling::Type,
+                NameKind::Universe { .. } => Spelling::Kind,
+            };
+            if found != expected {
+                self.report(DiagnosticKind::WrongSpelling(expected), self.span(at.id));
+            }
+        }
+    }
+    /// How to write a name of this type. A function is written like what it finally returns.
+    fn spelling(&self, ty: &ValueRef) -> Option<Spelling> {
+        let mut ty = self.force(ty);
+        while let Value::Function { result, .. } = &*ty {
+            ty = self.force(result);
+        }
+        match *ty {
+            Value::Unknown | Value::Later | Value::Meta(_) => None,
+            Value::Universe(1) => Some(Spelling::Type),
+            Value::Universe(_) => Some(Spelling::Kind),
+            _ => Some(Spelling::Value),
+        }
+    }
+
+    /// The type of a declaration.
+    pub(crate) fn signature(&mut self, file: usize, index: usize) -> ValueRef {
+        match &self.signatures[file][index] {
+            Progress::Done(ty) => return Rc::clone(ty),
+            Progress::Started => {
+                // Whatever uses it reports the problem.
+                return Rc::new(Value::Unknown);
+            }
+            Progress::New => {}
+        }
+        self.signatures[file][index] = Progress::Started;
+        let (binding, is_type) = self.binding(file, index);
+        let is_class = matches!(
+            self.sources[file].file.declarations()[index],
+            Declaration::Class(_) | Declaration::Instance(_)
+        );
+        let (ty, later) = crate::grow(|| {
+            self.isolated(file, binding.pattern, |checker| {
+                let ty = if is_class {
+                    let span = checker.span(binding.pattern);
+                    checker.note_later(span);
+                    Rc::new(Value::Unknown)
+                } else if let Some(annotation) = &binding.annotation {
+                    let (_, ty) = checker.type_value(annotation.ty);
+                    if is_type {
+                        checker.require_kind(&ty, annotation.ty);
+                    }
+                    ty
+                } else if is_type {
+                    Rc::new(Value::Universe(1))
+                } else {
+                    checker.infer(binding.initializer)
+                };
+                checker.name(checker.at(binding.pattern), &ty);
+                ty
+            })
+        });
+        let ty = if later {
+            Rc::new(Value::Later)
+        } else if self.any(&ty, &|value| matches!(value, Value::Variable(_))) {
+            // The type of the result depends on an argument.
+            self.lint(Lint::NotChecked, self.sources[file].span(binding.pattern));
+            Rc::new(Value::Later)
+        } else {
+            self.force(&ty)
+        };
+        if binding.annotation.is_none() && !is_type {
+            self.bodies[file][index] = Progress::Done(());
+        }
+        self.signatures[file][index] = Progress::Done(Rc::clone(&ty));
+        ty
+    }
+    /// Requires the type of a new type to be `$`, after any arguments.
+    fn require_kind(&mut self, ty: &ValueRef, at: ExprId) {
+        let mut result = self.force(ty);
+        while let Value::Function { result: inner, .. } = &*result {
+            result = self.force(inner);
+        }
+        if !matches!(*result, Value::Universe(1) | Value::Unknown | Value::Later) {
+            let kind = DiagnosticKind::Mismatch {
+                expected: "$".to_owned(),
+                found: self.show(&result),
+            };
+            self.report(kind, self.span(at));
+        }
+    }
+    /// Checks the value of a declaration against its type. Returns false if that is still
+    /// going on.
+    pub(crate) fn check_body(&mut self, file: usize, index: usize) -> bool {
+        let ty = self.signature(file, index);
+        match self.bodies[file][index] {
+            Progress::Done(()) => return true,
+            Progress::Started => return false,
+            Progress::New => {}
+        }
+        // Nothing in it could be checked against an unsupported type.
+        if !matches!(*ty, Value::Later) {
+            self.bodies[file][index] = Progress::Started;
+            let (binding, _) = self.binding(file, index);
+            crate::grow(|| {
+                self.isolated(file, binding.pattern, |checker| {
+                    checker.check(binding.initializer, &ty);
+                })
+            });
+        }
+        self.bodies[file][index] = Progress::Done(());
+        true
+    }
+    /// Whether the type of a declaration is still being worked out.
+    pub(crate) fn is_inferring(&self, file: usize, index: usize) -> bool {
+        matches!(self.signatures[file][index], Progress::Started)
+    }
+}
+
+impl Source<'_> {
+    fn span(&self, id: ExprId) -> Span {
+        self.file
+            .ast()
+            .get(id)
+            .expect("expression in this file")
+            .span
+    }
+}
+
+impl Location {
+    pub(crate) fn sibling(self, id: ExprId) -> Self {
+        Self {
+            file: self.file,
+            id,
+        }
+    }
+}

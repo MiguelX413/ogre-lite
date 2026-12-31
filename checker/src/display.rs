@@ -1,0 +1,140 @@
+use crate::declarations::Checker;
+use crate::value::{Part, Value, ValueRef};
+use ast::ExprKind;
+use resolver::Builtin;
+use std::fmt::Write;
+
+/// Longer types are cut off.
+const MAX_LENGTH: usize = 160;
+
+/// Where parentheses are needed, from loosest to tightest.
+#[derive(Copy, Clone, Eq, Ord, PartialEq, PartialOrd)]
+enum Place {
+    Whole,
+    Parameter,
+    SumPart,
+    ProductPart,
+    Callee,
+}
+
+impl Checker<'_> {
+    /// Writes a type as it would look in the source.
+    pub(crate) fn show(&self, value: &ValueRef) -> String {
+        let mut text = String::new();
+        self.write(value, Place::Whole, &mut text);
+        text
+    }
+    fn write(&self, value: &ValueRef, place: Place, text: &mut String) {
+        if text.len() > MAX_LENGTH {
+            if !text.ends_with('…') {
+                text.push('…');
+            }
+            return;
+        }
+        crate::grow(|| match &*self.force(value) {
+            Value::Unknown | Value::Later | Value::Meta(_) => text.push('_'),
+            Value::Universe(level) => text.extend(std::iter::repeat_n('$', *level)),
+            Value::Integer { signed, width } => self.write_integer(*signed, width, text),
+            Value::Nat => text.push_str("Nat"),
+            Value::Io(result) => {
+                text.push_str("IO(");
+                self.write(result, Place::Whole, text);
+                text.push(')');
+            }
+            Value::Function { parameter, result } => {
+                parenthesized(place > Place::Whole, text, |text| {
+                    self.write(parameter, Place::Parameter, text);
+                    text.push_str(" -> ");
+                    self.write(result, Place::Whole, text);
+                });
+            }
+            Value::Product(parts) if parts.is_empty() => text.push_str("Unit"),
+            Value::Product(parts) => {
+                // A single named part next to `->` would only name the argument.
+                let ambiguous = parts.len() == 1 && place > Place::Whole;
+                parenthesized(ambiguous || place > Place::SumPart, text, |text| {
+                    self.write_parts(parts, " × ", Place::ProductPart, text);
+                });
+            }
+            Value::Sum(parts) => {
+                parenthesized(place > Place::Parameter, text, |text| {
+                    self.write_parts(parts, " ⨿ ", Place::SumPart, text);
+                });
+            }
+            Value::New {
+                definition,
+                arguments,
+            } => {
+                text.push_str(self.name_text(definition.name));
+                for argument in arguments {
+                    text.push('(');
+                    self.write(argument, Place::Whole, text);
+                    text.push(')');
+                }
+            }
+            Value::Builtin(builtin) => text.push_str(match builtin {
+                Builtin::Unsigned => "U",
+                Builtin::Signed => "I",
+                _ => "IO",
+            }),
+            Value::Variable(name) => text.push_str(self.name_text(*name)),
+            Value::Apply { function, argument } => {
+                self.write(function, Place::Callee, text);
+                text.push('(');
+                self.write(argument, Place::Whole, text);
+                text.push(')');
+            }
+            Value::Closure { .. } => text.push_str("(… => …)"),
+            Value::Number(number) => {
+                let _ = write!(text, "{number}");
+            }
+            Value::Empty => text.push_str("()"),
+        });
+    }
+    fn write_integer(&self, signed: bool, width: &ValueRef, text: &mut String) {
+        let letter = if signed { 'I' } else { 'U' };
+        match &*self.force(width) {
+            // Nearly every `U1` is the result of a condition, so this name helps more.
+            Value::Number(width) if !signed && *width == 1_u32.into() => text.push_str("Bool"),
+            Value::Number(width) => {
+                let _ = write!(text, "{letter}{width}");
+            }
+            _ => {
+                text.push(letter);
+                text.push('(');
+                self.write(width, Place::Whole, text);
+                text.push(')');
+            }
+        }
+    }
+    fn write_parts(&self, parts: &[Part], operator: &str, place: Place, text: &mut String) {
+        for (index, part) in parts.iter().enumerate() {
+            if index > 0 {
+                text.push_str(operator);
+            }
+            if let Some(name) = &part.name {
+                let _ = write!(text, "({name}: ");
+                self.write(&part.ty, Place::Whole, text);
+                text.push(')');
+            } else {
+                self.write(&part.ty, place, text);
+            }
+        }
+    }
+    fn name_text(&self, name: crate::value::Location) -> &str {
+        match self.kind(name) {
+            ExprKind::Name(name) => name.text,
+            _ => "_",
+        }
+    }
+}
+
+fn parenthesized(needed: bool, text: &mut String, write: impl FnOnce(&mut String)) {
+    if needed {
+        text.push('(');
+    }
+    write(text);
+    if needed {
+        text.push(')');
+    }
+}
