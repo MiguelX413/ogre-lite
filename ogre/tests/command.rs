@@ -102,15 +102,57 @@ mod tests {
     }
 
     #[test]
+    fn problems_are_reported_in_order() {
+        let folder = folder("check");
+        let source = "const a: U8 := 300;
+const f := (x: U8) => missing;
+const a := 1;
+const b := (n: U8) => 1 / n;
+const c := (1;
+";
+        fs::write(folder.join("a.ogre"), source).unwrap();
+        fs::write(folder.join("b.ogre"), "const b: U8 := 1 + ();").unwrap();
+        fs::write(folder.join("c.ogre"), TIDY).unwrap();
+        let expected = "\
+a.ogre:1:16: error: this number doesn't fit in `U8`
+a.ogre:2:13: warning: this name is never used
+a.ogre:2:23: error: nothing has this name
+a.ogre:3:7: error: this name is already declared (the other one is at 1:7)
+a.ogre:4:23: warning: the types here aren't checked yet
+a.ogre:5:14: error: expected `)` to match 5:12
+b.ogre:1:20: error: expected `a number`, found `Unit`
+";
+        assert_output(&ogre(&folder, &["check"], ""), 1, "", expected);
+        assert_eq!(fs::read_to_string(folder.join("a.ogre")).unwrap(), source);
+        assert_output(&ogre(&folder, &["check", "c.ogre"], ""), 0, "", "");
+    }
+
+    #[test]
+    fn warnings_are_not_failures() {
+        let folder = folder("warnings");
+        assert_output(
+            &ogre(&folder, &["check", "-"], "const f := (x: U8) => 1;"),
+            0,
+            "",
+            "<stdin>:1:13: warning: this name is never used\n",
+        );
+    }
+
+    #[test]
     fn unknown_arguments_are_usage_errors() {
         let folder = folder("usage");
-        for arguments in [&[][..], &["build"], &["fmt", "--width"]] {
+        for arguments in [
+            &[][..],
+            &["build"],
+            &["fmt", "--width"],
+            &["check", "--check"],
+        ] {
             let output = ogre(&folder, arguments, "");
             assert_eq!(output.status.code(), Some(2_i32), "{arguments:?}");
             assert_eq!(output.stdout, []);
         }
         let help = ogre(&folder, &["--help"], "");
         assert_eq!(help.status.code(), Some(0_i32));
-        assert!(help.stdout.starts_with(b"Usage: ogre fmt"));
+        assert!(help.stdout.starts_with(b"Usage: ogre check"));
     }
 }

@@ -50,7 +50,7 @@ impl Checker<'_> {
                 kind: Literal::Int { base, .. },
             } = self.kind(self.at(operand))
         {
-            let ty = self.open_type(self.span(id));
+            let ty = self.number_type(self.span(id));
             let number = -parse(text, *base);
             self.operand(id, &ty, ObligationKind::Holds(number));
             return ty;

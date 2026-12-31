@@ -117,6 +117,32 @@ fn numbers_take_their_type_from_their_surroundings() {
 }
 
 #[test]
+fn numbers_only_have_integer_types() {
+    for (expression, problem) in [
+        ("1 + ()", ("expected `a number`, found `Unit`", "()")),
+        (
+            "1 + (2, 3)",
+            ("expected `a number`, found `_ × _`", "(2, 3)"),
+        ),
+        (
+            "1 + (x => x)",
+            ("expected `a number`, found `a function`", "x => x"),
+        ),
+        (
+            "1(2)",
+            ("this isn't a function, but has type `a number`", "1"),
+        ),
+        ("{ let n := 1; n.x }", ("`a number` has no `x`", "x")),
+        (
+            "{ let T: 5 := 1; 2 }",
+            ("expected a type, found a value of type `a number`", "5"),
+        ),
+    ] {
+        assert_problems(&format!("const a: U8 := {expression};"), &[problem]);
+    }
+}
+
+#[test]
 fn open_types_must_be_stated() {
     let needed = "nothing decides the type of this, so it must be stated";
     assert_problems("const same := x => x;", &[(needed, "x")]);

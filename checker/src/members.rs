@@ -90,7 +90,7 @@ impl Checker<'_> {
         };
         match &*product {
             Value::Unknown => return unknown,
-            Value::Meta(_) => {
+            Value::Meta(meta) if !self.numeric.contains(meta) => {
                 self.report(DiagnosticKind::TypeNeeded, self.span(base));
                 return unknown;
             }

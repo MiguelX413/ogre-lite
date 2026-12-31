@@ -75,7 +75,7 @@ impl Checker<'_> {
         let unknown = || Rc::new(Value::Unknown);
         match &*expected {
             Value::Function { parameter, result } => (Rc::clone(parameter), Rc::clone(result)),
-            Value::Meta(meta) => {
+            Value::Meta(meta) if !self.numeric.contains(meta) => {
                 let parameter = self.open_type(self.span(parameter));
                 let result = self.open_type(self.span(id));
                 self.solve(*meta, function(Rc::clone(&parameter), Rc::clone(&result)));

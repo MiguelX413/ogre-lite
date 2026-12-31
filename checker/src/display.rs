@@ -20,6 +20,11 @@ enum Place {
 impl Checker<'_> {
     /// Writes a type as it would look in the source.
     pub(crate) fn show(&self, value: &ValueRef) -> String {
+        if let Value::Meta(meta) = *self.force(value)
+            && self.numeric.contains(&meta)
+        {
+            return "a number".to_owned();
+        }
         let mut text = String::new();
         self.write(value, Place::Whole, &mut text);
         text

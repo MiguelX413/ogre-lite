@@ -130,8 +130,10 @@ dependencies = [
 name = "ogre"
 version = "0.1.0"
 dependencies = [
+ "checker",
  "formatter",
  "parser",
+ "resolver",
  "syntax",
 ]
 

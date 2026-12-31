@@ -6,6 +6,8 @@ edition = "2024"
 [dependencies]
 syntax = { path = "../syntax" }
 parser = { path = "../parser" }
+resolver = { path = "../resolver" }
+checker = { path = "../checker" }
 formatter = { path = "../formatter" }
 
 [lints]

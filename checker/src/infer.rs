@@ -92,7 +92,7 @@ impl Checker<'_> {
                 text,
                 kind: Literal::Int { base, .. },
             } => {
-                let ty = self.open_type(span);
+                let ty = self.number_type(span);
                 self.require(&ty, span, ObligationKind::Holds(parse(text, *base)));
                 ty
             }
@@ -201,7 +201,7 @@ impl Checker<'_> {
                 self.check(argument, parameter);
                 Rc::clone(result)
             }
-            Value::Meta(meta) => {
+            Value::Meta(meta) if !self.numeric.contains(meta) => {
                 let parameter = self.infer(argument);
                 let result = self.open_type(self.span(callee));
                 self.solve(*meta, function(parameter, Rc::clone(&result)));
@@ -244,7 +244,7 @@ impl Checker<'_> {
         match &*ty {
             Value::Universe(level) => Some(*level),
             Value::Unknown => None,
-            Value::Meta(meta) => {
+            Value::Meta(meta) if !self.numeric.contains(meta) => {
                 self.solve(*meta, universe(1));
                 Some(1)
             }

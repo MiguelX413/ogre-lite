@@ -13,6 +13,11 @@ impl Checker<'_> {
         self.context.open.push((index, span));
         Rc::new(Value::Meta(index))
     }
+    /// The type of a number, to be worked out.
+    pub(crate) fn number_type(&mut self, span: Span) -> ValueRef {
+        self.numeric.insert(self.metas.len());
+        self.open_type(span)
+    }
     /// Follows a type that was worked out to what it stands for.
     pub(crate) fn force(&self, value: &ValueRef) -> ValueRef {
         let mut value = value;
@@ -143,10 +148,20 @@ impl Checker<'_> {
             solution,
             &|value| matches!(value, Value::Meta(index) if *index == meta),
         );
-        if !contains_itself {
-            self.solve(meta, Rc::clone(solution));
+        if contains_itself {
+            return false;
         }
-        !contains_itself
+        if self.numeric.contains(&meta) {
+            match **solution {
+                Value::Nat | Value::Integer { .. } => {}
+                Value::Meta(other) => {
+                    self.numeric.insert(other);
+                }
+                _ => return false,
+            }
+        }
+        self.solve(meta, Rc::clone(solution));
+        true
     }
     /// Whether a type depends on the value of any of these names.
     pub(crate) fn mentions(&mut self, value: &ValueRef, names: &[Location]) -> bool {

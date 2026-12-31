@@ -4,6 +4,17 @@ The `checker` crate works out the type of every expression in a file. `check` ta
 `ParsedFile` and its `Resolution`, and returns the type of each declaration and a list of
 diagnostics. The [semantics](semantics.md) say what each form means.
 
+`ogre check` reports these together with the problems in syntax and names:
+
+```console
+$ ogre check
+a.ogre:1:16: error: this number doesn't fit in `U8`
+a.ogre:4:23: warning: the types here aren't checked yet
+```
+
+It fails if there is an error, but not if there are only warnings. Paths work as in
+`ogre fmt`, so `ogre check -` reads standard input.
+
 ## Types are values
 
 A type is a value that exists only at compile time, and it has a type itself: `U24` has type

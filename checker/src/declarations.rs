@@ -7,7 +7,7 @@ use crate::value::{Environment, Location, Value, ValueRef};
 use ast::{Binding, Declaration, ExprId, ExprKind, NameKind};
 use parser::ParsedFile;
 use resolver::{Definition, Resolution};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use syntax::{Lint, LintLevels, Severity, Span};
 
@@ -56,6 +56,8 @@ pub(crate) struct Checker<'a> {
     lints: LintLevels,
     diagnostics: Vec<Diagnostic>,
     pub(crate) metas: Vec<Option<ValueRef>>,
+    /// The open types that must become an integer type, since a number has them.
+    pub(crate) numeric: HashSet<usize>,
     /// The types of local names.
     pub(crate) locals: HashMap<Location, ValueRef>,
     /// What the names after `.` and `::` refer to, by the whole expression.
@@ -83,6 +85,7 @@ impl<'a> Checker<'a> {
             lints,
             diagnostics: Vec::new(),
             metas: Vec::new(),
+            numeric: HashSet::new(),
             locals: HashMap::new(),
             members: HashMap::new(),
             operands: HashMap::new(),
