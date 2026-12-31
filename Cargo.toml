@@ -5,6 +5,7 @@ members = [
     "parser",
     "tokenizer",
     "resolver",
+    "formatter",
     "demo",
 ]
 resolver = "3"
