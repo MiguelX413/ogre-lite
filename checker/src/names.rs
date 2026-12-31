@@ -31,6 +31,8 @@ pub struct NameInfo {
     /// The Name node of the part, case, operation or `type` that this refers to. It is `None`
     /// for anything the resolver finds, and for what isn't in this file.
     pub definition: Option<ExprId>,
+    /// The corresponding Name node in the surrounding file of a documentation example.
+    pub enclosing_definition: Option<ExprId>,
 }
 
 impl Checked {
@@ -81,6 +83,9 @@ impl Checker<'_> {
             ty: is_known.then(|| self.show(&ty)),
             is_function: matches!(*result, Value::Function { .. }),
             member,
+            enclosing_definition: definition
+                .filter(|definition| definition.file == crate::declarations::ENCLOSING)
+                .map(|definition| definition.id),
             definition: definition
                 .filter(|definition| definition.file == MAIN)
                 .map(|definition| definition.id),

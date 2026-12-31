@@ -2,8 +2,8 @@
 
 use crate::analysis::{Analysis, Name, Origin};
 use ast::ExprKind;
-use parser::{ParsedFile, parse_expression, parse_file};
-use resolver::{Resolution, resolve};
+use parser::{parse_example, parse_expression, parse_file};
+use resolver::{Resolution, resolve, resolve_example};
 use syntax::{Severity, Span};
 
 /// Why a name can't change, or `None` if it can.
@@ -56,16 +56,39 @@ fn is_name(text: &str) -> bool {
 fn has_same_meaning(old: &str, new: &str) -> bool {
     let (old, new) = (parse_file(old), parse_file(new));
     let (before, after) = (resolve(&old), resolve(&new));
-    old.ast().len() == new.ast().len()
-        && errors(&old, &before) == errors(&new, &after)
+    let same = old.ast().len() == new.ast().len()
+        && errors(old.diagnostics(), &before) == errors(new.diagnostics(), &after)
         && old
             .ast()
             .iter()
-            .all(|(id, _)| before.definition(id) == after.definition(id))
+            .all(|(id, _)| before.definition(id) == after.definition(id));
+    if !same {
+        return false;
+    }
+    let old_examples = old.ast().examples();
+    let new_examples = new.ast().examples();
+    old_examples.len() == new_examples.len()
+        && old_examples
+            .iter()
+            .zip(&new_examples)
+            .all(|(before, after)| {
+                let old_source = before.source(old.source());
+                let new_source = after.source(new.source());
+                let before = parse_example(&old_source);
+                let after = parse_example(&new_source);
+                let old_resolution = resolve_example(&before, &old);
+                let new_resolution = resolve_example(&after, &new);
+                before.ast().len() == after.ast().len()
+                    && errors(before.diagnostics(), &old_resolution)
+                        == errors(after.diagnostics(), &new_resolution)
+                    && before.ast().iter().all(|(id, _)| {
+                        old_resolution.definition(id) == new_resolution.definition(id)
+                    })
+            })
 }
 
-fn errors(file: &ParsedFile<'_>, resolution: &Resolution) -> usize {
-    let syntax = file.diagnostics().iter().map(|error| error.severity);
+fn errors(diagnostics: &[parser::Diagnostic], resolution: &Resolution) -> usize {
+    let syntax = diagnostics.iter().map(|error| error.severity);
     let names = resolution.diagnostics().iter().map(|error| error.severity);
     syntax
         .chain(names)

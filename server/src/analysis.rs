@@ -4,7 +4,7 @@ use crate::outline::{Symbol, outline};
 use ast::{Ast, CompoundOp, Declaration, ExprId, ExprKind, NameKind, StmtKind};
 use checker::{Checked, Member, Problem, check, problems};
 use lsp_types::SemanticTokenType;
-use parser::{ParsedFile, parse_file};
+use parser::{ParsedExample, ParsedFile, parse_example, parse_file};
 use resolver::{Builtin, Definition, LocalKind, Resolution, prelude, resolve};
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -19,6 +19,7 @@ pub(crate) struct Analysis {
     pub(crate) outline: Vec<Symbol>,
     /// What is written about each declaration.
     documentation: Vec<String>,
+    example_documentation: Vec<Vec<String>>,
 }
 
 /// A name, where it is introduced or used.
@@ -27,6 +28,8 @@ pub(crate) struct Name {
     /// What it means, which all uses share. A part of a type is identified by its Name node,
     /// like a local name.
     pub(crate) meaning: Option<Definition>,
+    /// The example owning this name, or `None` for the surrounding file and prelude.
+    pub(crate) scope: Option<usize>,
     /// Whether this is where the name gets its meaning.
     pub(crate) introduces: bool,
     /// Where the name is introduced, if that is in this file.
@@ -53,10 +56,37 @@ impl Analysis {
         let file = parse_file(source);
         let resolution = resolve(&file);
         let checked = check(&file, &resolution);
-        let mut names = Names::new(&file, &resolution, &checked).collect();
-        names.sort_by_key(|name| name.span.byte_start);
+        let mut names =
+            Names::new(file.ast(), file.declarations(), &resolution, &checked).collect();
         let mut problems = problems(&file, &resolution, &checked);
-        problems.extend(checker::example_problems(&file, &resolution));
+        let mut example_documentation = Vec::new();
+        for (index, example) in file.ast().examples().iter().enumerate() {
+            let source = example.source(source);
+            let parsed = parse_example(&source);
+            let resolved = resolver::resolve_example(&parsed, &file);
+            let example_checked = checker::check_example(&parsed, &resolved, &file, &resolution);
+            problems.extend(checker::problems_in_example(
+                &parsed,
+                &resolved,
+                &example_checked,
+                &file,
+                example,
+            ));
+            let mut example_names = Names::new(
+                parsed.ast(),
+                parsed.declarations(),
+                &resolved,
+                &example_checked,
+            );
+            example_names.scope = Some(index);
+            example_names.enclosing = Some((&file, &checked));
+            names.extend(example_names.collect());
+            example_documentation.push(match &parsed {
+                ParsedExample::File(file) => file.documentation(),
+                ParsedExample::Expression(_) => Vec::new(),
+            });
+        }
+        names.sort_by_key(|name| name.span.byte_start);
         problems.sort_by_key(|problem| problem.span.byte_start);
         Self {
             problems,
@@ -64,6 +94,7 @@ impl Analysis {
             hints: hints(&file, &resolution, &checked),
             outline: outline(&file, &checked),
             documentation: file.documentation(),
+            example_documentation,
         }
     }
     /// The name at a byte offset, or right before it.
@@ -75,7 +106,10 @@ impl Analysis {
     /// What the comment before the declaration of a name says.
     pub(crate) fn documentation(&self, name: &Name) -> Option<&str> {
         let text = match name.meaning? {
-            Definition::Declaration(index) => self.documentation.get(index),
+            Definition::Declaration(index) => match name.scope {
+                Some(example) => self.example_documentation.get(example)?.get(index),
+                None => self.documentation.get(index),
+            },
             Definition::Prelude(index) => STANDARD.documentation.get(index),
             Definition::Local(_) | Definition::Builtin(_) | Definition::Enclosing(_) => None,
         }?;
@@ -84,9 +118,9 @@ impl Analysis {
     /// Every name with the same meaning.
     pub(crate) fn uses(&self, name: &Name) -> impl Iterator<Item = &Name> {
         let meaning = name.meaning;
-        self.names
-            .iter()
-            .filter(move |other| meaning.is_some() && other.meaning == meaning)
+        self.names.iter().filter(move |other| {
+            meaning.is_some() && other.meaning == meaning && other.scope == name.scope
+        })
     }
 }
 
@@ -161,30 +195,40 @@ static STANDARD: LazyLock<Standard> = LazyLock::new(|| {
 });
 
 struct Names<'a> {
-    file: &'a ParsedFile<'a>,
+    ast: &'a Ast<'a>,
+    declarations: &'a [Declaration],
+    scope: Option<usize>,
+    enclosing: Option<(&'a ParsedFile<'a>, &'a Checked)>,
     resolution: &'a Resolution,
     checked: &'a Checked,
     typed: Typed,
 }
 
 impl<'a> Names<'a> {
-    fn new(file: &'a ParsedFile<'a>, resolution: &'a Resolution, checked: &'a Checked) -> Self {
+    fn new(
+        ast: &'a Ast<'a>,
+        declarations: &'a [Declaration],
+        resolution: &'a Resolution,
+        checked: &'a Checked,
+    ) -> Self {
         Self {
-            file,
+            ast,
+            declarations,
+            scope: None,
+            enclosing: None,
             resolution,
             checked,
-            typed: Typed::new(file.ast()),
+            typed: Typed::new(ast),
         }
     }
     fn collect(&self) -> Vec<Name> {
         let declared: std::collections::HashMap<_, _> = self
-            .file
-            .declarations()
+            .declarations
             .iter()
             .enumerate()
             .filter_map(|(index, declaration)| Some((declared(declaration)?.1, index)))
             .collect();
-        let nodes = self.file.ast().iter();
+        let nodes = self.ast.iter();
         nodes
             .filter_map(|(id, node)| match &node.kind {
                 ExprKind::Name(name) => {
@@ -212,7 +256,7 @@ impl<'a> Names<'a> {
             .collect()
     }
     fn span(&self, id: ExprId) -> Option<Span> {
-        Some(self.file.ast().get(id)?.span)
+        Some(self.ast.get(id)?.span)
     }
 
     /// A name that the resolver knows.
@@ -236,20 +280,26 @@ impl<'a> Names<'a> {
         match definition {
             Definition::Local(local) => {
                 describe(self.checked, local);
-                target = Some(local);
+                target = self.span(local);
             }
             Definition::Declaration(index) => {
-                let (word, at) = declared(&self.file.declarations()[index])?;
+                let (word, at) = declared(&self.declarations[index])?;
                 describe(self.checked, at);
                 keyword = Some(word);
-                target = Some(at);
+                target = self.span(at);
             }
             Definition::Prelude(index) => {
                 let (word, at) = declared(&STANDARD.file.declarations()[index])?;
                 describe(&STANDARD.checked, at);
                 keyword = Some(word);
             }
-            Definition::Enclosing(_) => return None,
+            Definition::Enclosing(index) => {
+                let (file, checked) = self.enclosing?;
+                let (word, at) = declared(&file.declarations()[index])?;
+                describe(checked, at);
+                keyword = Some(word);
+                target = Some(file.ast().get(at)?.span);
+            }
             Definition::Builtin(builtin) => ty = Some(builtin_type(builtin).to_owned()),
         }
         let local = match definition {
@@ -268,9 +318,18 @@ impl<'a> Names<'a> {
         Some(Name {
             span: self.span(id)?,
             // Each of these is a type of its own, so `U8` and `U24` have different meanings.
-            meaning: (definition != Definition::Builtin(Builtin::Integer)).then_some(definition),
+            meaning: (definition != Definition::Builtin(Builtin::Integer)).then_some(
+                match definition {
+                    Definition::Enclosing(index) => Definition::Declaration(index),
+                    definition => definition,
+                },
+            ),
+            scope: match definition {
+                Definition::Declaration(_) | Definition::Local(_) => self.scope,
+                _ => None,
+            },
             introduces,
-            definition: target.and_then(|target| self.span(target)),
+            definition: target,
             origin: match definition {
                 Definition::Prelude(_) | Definition::Builtin(_) => Origin::Language,
                 _ if local == Some(LocalKind::Part) => Origin::Part,
@@ -292,8 +351,10 @@ impl<'a> Names<'a> {
             Some(id)
         } else {
             // Anything else without a meaning is unknown to the resolver.
-            info?.definition
+            let info = info?;
+            info.definition.or(info.enclosing_definition)
         };
+        let in_enclosing = info.is_some_and(|info| info.enclosing_definition.is_some());
         let role = if self.typed.cases.contains(&id) {
             SemanticTokenType::ENUM_MEMBER
         } else {
@@ -301,9 +362,16 @@ impl<'a> Names<'a> {
         };
         Some(Name {
             span: self.span(id)?,
+            scope: if in_enclosing { None } else { self.scope },
             meaning: part.map(Definition::Local),
             introduces,
-            definition: part.and_then(|part| self.span(part)),
+            definition: part.and_then(|part| {
+                if in_enclosing {
+                    Some(self.enclosing?.0.ast().get(part)?.span)
+                } else {
+                    self.span(part)
+                }
+            }),
             origin: Origin::Part,
             description: info
                 .and_then(|info| info.ty.as_ref())
@@ -324,13 +392,23 @@ impl<'a> Names<'a> {
         };
         Some(Name {
             span,
+            scope: if info.enclosing_definition.is_some() {
+                None
+            } else {
+                self.scope
+            },
             // `new` leads to its type, but isn't a use of the type's name.
             meaning: info
                 .definition
+                .or(info.enclosing_definition)
                 .filter(|_| info.member != Some(Member::New))
                 .map(Definition::Local),
             introduces: false,
-            definition: info.definition.and_then(|definition| self.span(definition)),
+            definition: if let Some(definition) = info.enclosing_definition {
+                Some(self.enclosing?.0.ast().get(definition)?.span)
+            } else {
+                info.definition.and_then(|definition| self.span(definition))
+            },
             origin: Origin::Part,
             description: Some(format!("{text}: {ty}")),
             role,
@@ -405,5 +483,76 @@ fn state(ast: &Ast<'_>, binding: &ast::Binding, stated: &mut HashSet<ExprId>) {
     {
         stated.insert(*parameter);
         value = *body;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Analysis;
+    use lsp_types::SemanticTokenType;
+
+    #[test]
+    fn example_names_have_semantic_roles() {
+        let source = "/// ```\n/// { let id: U8 -> U8 := x => x;\n/// id(1) }\n/// ```\nconst outer: U8 := 1;";
+        let analysis = Analysis::new(source);
+        assert_eq!(analysis.problems, []);
+        let names: Vec<_> = analysis
+            .names
+            .iter()
+            .filter(|name| name.span.start.line < 4)
+            .map(|name| {
+                (
+                    &source[name.span.byte_start..name.span.byte_end],
+                    name.role.clone(),
+                    name.introduces,
+                )
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("id", SemanticTokenType::FUNCTION, true),
+                ("U8", SemanticTokenType::TYPE, false),
+                ("U8", SemanticTokenType::TYPE, false),
+                ("x", SemanticTokenType::PARAMETER, true),
+                ("x", SemanticTokenType::PARAMETER, false),
+                ("id", SemanticTokenType::FUNCTION, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn edited_documentation_keeps_source_bounded_spans() {
+        let source = "/** 😀\n * ```ogre\n * const id: U8 -> U8 := x => x;\n * const result: U8 := id(1);\n * ```\n */\nconst a: U8 := 1;";
+        let offsets = source
+            .char_indices()
+            .map(|(offset, _)| offset)
+            .chain([source.len()]);
+        for offset in offsets {
+            for inserted in ["`", "*/", "///", "\r\n", "é", "{", "}"] {
+                let mut edited = source.to_owned();
+                edited.insert_str(offset, inserted);
+                let analysis = Analysis::new(&edited);
+                for span in analysis
+                    .names
+                    .iter()
+                    .flat_map(|name| [Some(name.span), name.definition])
+                    .flatten()
+                    .chain(analysis.problems.iter().map(|problem| problem.span))
+                {
+                    assert!(
+                        edited.get(span.byte_start..span.byte_end).is_some(),
+                        "{edited}: {span:?}"
+                    );
+                }
+                assert!(
+                    analysis
+                        .names
+                        .windows(2)
+                        .all(|names| names[0].span.byte_end <= names[1].span.byte_start),
+                    "{edited}"
+                );
+            }
+        }
     }
 }

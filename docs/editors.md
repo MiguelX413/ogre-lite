@@ -73,7 +73,7 @@ Editors start `ogre lsp` and talk to it over standard input and output. It gives
 
 - The problems that `ogre check` finds, including documentation examples, while you type.
 - Formatting, in the style of `ogre fmt`. A file with syntax errors isn't formatted.
-- The type of the name under the mouse, and its
+- The type of the name under the mouse, including inside documentation examples, and its
   [documentation](lite-syntax-design.md#documentation-comments).
 - Where a name is defined, and everywhere it is used. This includes the parts of a type, such as
   `x` in `point.x`. The standard file can't be opened yet.

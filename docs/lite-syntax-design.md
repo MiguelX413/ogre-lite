@@ -271,6 +271,11 @@ comments don't affect this choice. Examples don't share their declarations with 
 An `error` example must produce at least one error; its expected diagnostics are suppressed.
 Warnings alone don't satisfy `error`. Inline backtick text isn't checked.
 
+Inside examples, the language server colours names by their resolved roles and shows their types
+on hover. Definition, references, and rename respect each example's scope. Renaming a surrounding
+declaration also changes its uses in examples; renaming an example-local name affects only that
+example. A rename that would capture another name is refused.
+
 ## AST and public API
 
 Expressions and statements live in two arenas, indexed by `ExprId` and `StmtId`. A child is

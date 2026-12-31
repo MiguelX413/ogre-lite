@@ -26,7 +26,7 @@ mod display;
 mod entailment;
 mod evaluate;
 mod examples;
-pub use examples::{check_example, example_problems};
+pub use examples::{check_example, example_problems, problems_in_example};
 mod generics;
 mod infer;
 mod matches;

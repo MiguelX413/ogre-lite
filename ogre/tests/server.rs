@@ -416,6 +416,108 @@ const g := (a: U8) => a;";
     }
 
     #[test]
+    fn examples_have_hover_types_and_definitions() {
+        let mut editor = Editor::start(&json!({}));
+        let source = "/// Increments a number.
+/// ```
+/// inc(1)
+/// ```
+const inc: U8 -> U8 := x => x + 1;";
+        editor.did_open(source);
+        let params = json!({ "textDocument": { "uri": FILE }, "position": { "line": 2_i32, "character": 5_i32 } });
+        let hover = editor.request("textDocument/hover", params.clone());
+        assert_eq!(hover["range"], range(2, 4, 7));
+        assert!(
+            hover["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .starts_with("```ogre\nconst inc: U8 -> U8\n```\n\nIncrements a number.")
+        );
+        let definition = editor.request("textDocument/definition", params);
+        let colours = editor.request(
+            "textDocument/semanticTokens/full",
+            json!({ "textDocument": { "uri": FILE } }),
+        );
+        assert_eq!(
+            &colours["data"].as_array().unwrap()[..5],
+            [2_u32, 4, 3, 5, 0].map(|number| json!(number))
+        );
+        assert_eq!(definition["range"], range(4, 6, 9));
+
+        let hover = editor.at("hover", "/// ```\n/// { let local: U8 := 1; local }\n                            ^\n/// ```\nconst a: U8 := 1;", &json!({}));
+        assert_eq!(
+            hover.response_result.unwrap()["contents"]["value"],
+            "```ogre\nlocal: U8\n```"
+        );
+        let source = "/// ```\n/// point.x\n          ^\n/// ```\nconst Point := (x: U8) × (y: U8);\nconst point: Point := (x := 1, y := 2);";
+        let definition = editor.at("definition", source, &json!({}));
+        assert_eq!(
+            definition.response_result.unwrap()["range"],
+            range(3, 16, 17)
+        );
+        editor.stop();
+    }
+
+    #[test]
+    fn example_names_are_scoped_for_references_and_rename() {
+        let mut editor = Editor::start(&json!({}));
+        let source = "/// ```
+/// one
+     ^
+/// ```
+/// ```
+/// const one: U8 := 2;
+/// const two: U8 := one;
+/// ```
+const one: U8 := 1;
+const after := one;";
+        let uses = editor.at(
+            "references",
+            source,
+            &json!({ "context": { "includeDeclaration": true } }),
+        );
+        let uses = uses.response_result.unwrap();
+        let uses: Vec<_> = uses
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|location| location["range"].clone())
+            .collect();
+        assert_eq!(uses, [range(1, 4, 7), range(7, 6, 9), range(8, 15, 18)]);
+        let renamed = editor.at("rename", source, &json!({ "newName": "first" }));
+        let renamed = renamed.response_result.unwrap();
+        let edits = renamed["changes"][FILE].as_array().unwrap();
+        assert_eq!(edits.len(), 3);
+        assert!(edits.iter().all(|edit| edit["newText"] == "first"));
+
+        let local = source.replace("/// one\n     ^", "/// one").replace(
+            "/// const two: U8 := one;",
+            "/// const two: U8 := one;\n                      ^",
+        );
+        let uses = editor.at(
+            "references",
+            &local,
+            &json!({ "context": { "includeDeclaration": true } }),
+        );
+        assert_eq!(uses.response_result.unwrap().as_array().unwrap().len(), 2);
+        let renamed = editor.at("rename", &local, &json!({ "newName": "own" }));
+        assert_eq!(
+            renamed.response_result.unwrap()["changes"][FILE]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        let collision = "/// ```\n/// const other: U8 := 2;\n/// const used: U8 := one;\n/// ```\nconst one: U8 := 1;\n      ^";
+        let renamed = editor.at("rename", collision, &json!({ "newName": "other" }));
+        assert_eq!(
+            renamed.response_result.unwrap_err().message,
+            "`other` already has another meaning here"
+        );
+        editor.stop();
+    }
+
+    #[test]
     fn the_outline_lists_declarations() {
         fn lines(symbols: &Value, depth: usize, source: &str, found: &mut Vec<String>) {
             for symbol in symbols.as_array().unwrap() {
