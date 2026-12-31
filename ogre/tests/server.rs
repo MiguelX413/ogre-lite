@@ -244,10 +244,6 @@ mod tests {
                 "const same: ∀T. T -> T",
             ),
             (
-                "const a: Option(U8) := Option::some(5);\n         ^",
-                "type Option: $ -> $",
-            ),
-            (
                 "const a: Option(U8) := Option::some(5);\n                               ^",
                 "some: U8 -> Option(U8)",
             ),
@@ -264,6 +260,32 @@ mod tests {
             let response = editor.at("hover", source, &json!({}));
             assert_eq!(response.response_result.unwrap(), Value::Null, "{source}");
         }
+        editor.stop();
+    }
+
+    #[test]
+    fn hovering_shows_documentation() {
+        let mut editor = Editor::start(&json!({}));
+        let source = "/// Adds one.
+/// ```
+/// next(1)
+/// ```
+const next: U8 -> U8 := x => x + 1;
+const a := next(1);
+             ^";
+        let mut hover = |source: &str| {
+            let response = editor.at("hover", source, &json!({}));
+            let hover = response.response_result.unwrap();
+            hover["contents"]["value"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(
+            hover(source),
+            "```ogre\nconst next: U8 -> U8\n```\n\nAdds one.\n```ogre\nnext(1)\n```"
+        );
+        assert_eq!(
+            hover("const a: Option(U8) := Option::none();\n         ^"),
+            "```ogre\ntype Option: $ -> $\n```\n\nA value that may be missing."
+        );
         editor.stop();
     }
 

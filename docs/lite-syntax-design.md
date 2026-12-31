@@ -247,8 +247,8 @@ After anything else, a new `if` needs a semicolon before it.
 
 ## Documentation comments
 
-Comments with `///` or `/** */` are documentation. A code block in one is an example in Ogre, which
-editors colour like other code:
+Comments with `///` or `/** */` are documentation for the declaration after them. A code block in
+one is an example in Ogre, which editors colour like other code:
 
 ````ogre
 /// Adds two numbers.

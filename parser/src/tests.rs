@@ -2558,3 +2558,70 @@ fn diagnostics_describe_the_problem() {
         ["nothing after `ret` runs"]
     );
 }
+
+/// The documentation of each declaration.
+fn documentation(source: &str) -> Vec<String> {
+    let file = parse_file(source);
+    assert!(!file.has_errors(), "{source}: {:?}", file.diagnostics());
+    file.documentation()
+}
+
+#[test]
+fn documentation_belongs_to_the_next_declaration() {
+    let source = "/// First.
+///   Indented.
+# A note.
+const a := 1; /// Second,
+
+/// in two parts.
+const b := { /// Not this.
+    1
+};
+const c := 1;
+/** One line. */ const d := 1;
+/// Nothing follows this.";
+    let expected = [
+        "First.\n  Indented.",
+        "Second,\n\nin two parts.",
+        "",
+        "One line.",
+    ];
+    assert_eq!(documentation(source), expected);
+}
+
+#[test]
+fn block_documentation_has_no_margin() {
+    let starred = "/**\r\n * One\r\n *\r\n *   two\r\n */ const a := 1;";
+    assert_eq!(documentation(starred), ["One\n\n  two"]);
+    let plain = "/** Zero\n    One\n\n      two\n*/\nconst a := 1;";
+    assert_eq!(documentation(plain), ["Zero\nOne\n\n  two"]);
+    let list = "/** Zero\n  * one\n  two\n\u{a0}three */ const a := 1;";
+    assert_eq!(documentation(list), ["Zero\n  * one\n  two\n\u{a0}three"]);
+    for empty in ["/**/", "/***/", "/** */", "///"] {
+        let source = format!("{empty}\nconst a := 1;");
+        assert_eq!(documentation(&source), [""], "{empty}");
+    }
+    let file = parse_file("/** é");
+    assert_eq!(file.ast().documentation()[0].markdown(), "é");
+}
+
+#[test]
+fn examples_are_marked_as_ogre() {
+    for (words, expected) in [
+        ("", "ogre"),
+        ("ogre", "ogre"),
+        ("error", "ogre"),
+        (" ogre, error", "ogre"),
+        ("text", "text"),
+        ("ogre text", "ogre text"),
+        ("rust,ignore", "rust,ignore"),
+    ] {
+        let source =
+            format!("/// ```{words}\n/// a\n/// ```\n/// b\n/// ````\n/// ```\nconst a := 1;");
+        let expected = format!("```{expected}\na\n```\nb\n````ogre\n```\n````");
+        assert_eq!(documentation(&source), [expected]);
+    }
+    let inline = "/// ```a``` is code.\n/// ```\n/// b\n/// ```\nconst a := 1;";
+    let expected = "```a``` is code.\n```ogre\nb\n```";
+    assert_eq!(documentation(inline), [expected]);
+}

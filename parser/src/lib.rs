@@ -128,6 +128,27 @@ impl<'src> ParsedFile<'src> {
     pub fn declarations(&self) -> &[Declaration] {
         &self.declarations
     }
+    /// The documentation before each declaration, as Markdown. It is empty if there is none.
+    #[must_use]
+    pub fn documentation(&self) -> Vec<String> {
+        let mut documentation = self.ast.documentation().into_iter().peekable();
+        let mut before = 0;
+        let declarations = self.declarations.iter().map(|declaration| {
+            let span = declaration.span();
+            let mut texts = Vec::new();
+            while let Some(found) =
+                documentation.next_if(|found| found.span.byte_start < span.byte_end)
+            {
+                // A comment inside a declaration says nothing about the next one.
+                if (before..span.byte_start).contains(&found.span.byte_start) {
+                    texts.push(found.markdown());
+                }
+            }
+            before = span.byte_end;
+            texts.join("\n\n")
+        });
+        declarations.collect()
+    }
     #[must_use]
     pub fn tokens(&self) -> &[Token<'src>] {
         &self.tokens

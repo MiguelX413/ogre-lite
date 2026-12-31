@@ -17,6 +17,8 @@ pub(crate) struct Analysis {
     /// Types that the source leaves out, with the end of the name that has them.
     pub(crate) hints: Vec<(Span, String)>,
     pub(crate) outline: Vec<Symbol>,
+    /// What is written about each declaration.
+    documentation: Vec<String>,
 }
 
 /// A name, where it is introduced or used.
@@ -58,6 +60,7 @@ impl Analysis {
             names,
             hints: hints(&file, &resolution, &checked),
             outline: outline(&file, &checked),
+            documentation: file.documentation(),
         }
     }
     /// The name at a byte offset, or right before it.
@@ -65,6 +68,15 @@ impl Analysis {
         self.names
             .iter()
             .find(|name| name.span.byte_start <= offset && offset <= name.span.byte_end)
+    }
+    /// What the comment before the declaration of a name says.
+    pub(crate) fn documentation(&self, name: &Name) -> Option<&str> {
+        let text = match name.meaning? {
+            Definition::Declaration(index) => self.documentation.get(index),
+            Definition::Prelude(index) => STANDARD.documentation.get(index),
+            Definition::Local(_) | Definition::Builtin(_) => None,
+        }?;
+        (!text.is_empty()).then_some(text)
     }
     /// Every name with the same meaning.
     pub(crate) fn uses(&self, name: &Name) -> impl Iterator<Item = &Name> {
@@ -133,6 +145,7 @@ pub(crate) fn part_name(ast: &Ast<'_>, part: ExprId) -> Option<ExprId> {
 struct Standard {
     file: &'static ParsedFile<'static>,
     checked: Checked,
+    documentation: Vec<String>,
 }
 
 static STANDARD: LazyLock<Standard> = LazyLock::new(|| {
@@ -140,6 +153,7 @@ static STANDARD: LazyLock<Standard> = LazyLock::new(|| {
     Standard {
         file,
         checked: check(file, &resolve(file)),
+        documentation: file.documentation(),
     }
 });
 

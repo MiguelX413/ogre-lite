@@ -1,0 +1,176 @@
+//! Reads the text of `///` and `/** */` comments.
+
+use crate::{Ast, AstComment};
+use syntax::{Comment, Span};
+
+/// What starts or ends a code block, which can have more of them.
+const FENCE: &str = "```";
+
+/// Some documentation: either `///` comments on lines after each other, or one `/** */`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Documentation<'src> {
+    pub span: Span,
+    lines: Vec<&'src str>,
+}
+
+/// What a line has to do with code blocks.
+#[derive(Copy, Clone, Eq, PartialEq)]
+enum Role {
+    Text,
+    /// The start of a block, and whether that is Ogre code.
+    Start {
+        is_ogre: bool,
+    },
+    Code,
+    End,
+}
+
+impl Ast<'_> {
+    /// All the documentation, in source order.
+    #[must_use]
+    pub fn documentation(&self) -> Vec<Documentation<'_>> {
+        let mut found: Vec<Documentation<'_>> = Vec::new();
+        let mut last_line = None;
+        for comment in &self.comments {
+            match comment.kind {
+                Comment::Line { doc: true } => {
+                    let text = &comment.text[3..];
+                    let text = text.strip_prefix(' ').unwrap_or(text);
+                    let line = comment.span.start.line;
+                    match found.last_mut() {
+                        Some(last)
+                            if last_line.is_some_and(|last| last + 1 == line)
+                                && self.is_blank(last.span.byte_end, comment.span.byte_start) =>
+                        {
+                            last.lines.push(text);
+                            last.span.end = comment.span.end;
+                            last.span.byte_end = comment.span.byte_end;
+                        }
+                        _ => found.push(Documentation {
+                            span: comment.span,
+                            lines: vec![text],
+                        }),
+                    }
+                    last_line = Some(line);
+                }
+                Comment::Block { doc: true, .. } => {
+                    found.push(Documentation {
+                        span: comment.span,
+                        lines: block_lines(comment),
+                    });
+                    last_line = None;
+                }
+                _ => last_line = None,
+            }
+        }
+        found
+    }
+    /// Whether there is no code or comment between two places.
+    fn is_blank(&self, start: usize, end: usize) -> bool {
+        let between = self.source.get(start..end);
+        between.is_some_and(|text| text.trim().is_empty())
+    }
+}
+
+/// The lines of a `/** */`. If all of them start with a `*`, that is not part of the text.
+fn block_lines<'src>(comment: &AstComment<'src>) -> Vec<&'src str> {
+    // In `/**/`, the second `*` belongs to the end.
+    if comment.text == "/**/" {
+        return Vec::new();
+    }
+    let text = &comment.text[3..];
+    let mut lines = split_lines(text.strip_suffix("*/").unwrap_or(text));
+    lines[0] = lines[0].trim();
+    let is_starred = lines[1..]
+        .iter()
+        .map(|line| line.trim_start())
+        .all(|line| line.is_empty() || line.starts_with('*'));
+    if is_starred {
+        for line in &mut lines[1..] {
+            let text = line.trim_start();
+            let text = text.strip_prefix('*').unwrap_or(text);
+            *line = text.strip_prefix(' ').unwrap_or(text);
+        }
+    }
+    // The indent of the comment itself isn't part of the text.
+    let indent = |line: &&str| line.len() - line.trim_start_matches([' ', '\t']).len();
+    let shared = lines[1..].iter().filter(|line| !line.trim().is_empty());
+    let shared = shared.map(indent).min().unwrap_or(0);
+    for line in &mut lines[1..] {
+        *line = line.get(shared..).unwrap_or_default();
+    }
+    lines
+}
+
+/// Splits at every line break of the language.
+fn split_lines(text: &str) -> Vec<&str> {
+    let mut lines = Vec::new();
+    let mut rest = text;
+    while let Some(end) = rest.find(['\n', '\r']) {
+        lines.push(&rest[..end]);
+        let length = if rest[end..].starts_with("\r\n") {
+            2
+        } else {
+            1
+        };
+        rest = &rest[end + length..];
+    }
+    lines.push(rest);
+    lines
+}
+
+impl Documentation<'_> {
+    fn roles(&self) -> Vec<Role> {
+        let mut open = None;
+        let roles = self.lines.iter().map(|line| {
+            let line = line.trim();
+            let words = line.trim_start_matches('`');
+            let fence = line.len() - words.len();
+            match open {
+                Some(length) if words.is_empty() && fence >= length => {
+                    open = None;
+                    Role::End
+                }
+                Some(_) => Role::Code,
+                None if fence >= FENCE.len() && !words.contains('`') => {
+                    open = Some(fence);
+                    let mut words = words
+                        .split([' ', '\t', ','])
+                        .filter(|word| !word.is_empty());
+                    Role::Start {
+                        is_ogre: words.all(|word| matches!(word, "ogre" | "error")),
+                    }
+                }
+                None => Role::Text,
+            }
+        });
+        roles.collect()
+    }
+    /// The text as Markdown, where every example says that it is in Ogre and every code block ends.
+    #[must_use]
+    pub fn markdown(&self) -> String {
+        let mut text = String::new();
+        let mut open = None;
+        for (line, role) in self.lines.iter().zip(self.roles()) {
+            let line = line.trim_end();
+            let words = line.trim_start().trim_start_matches('`');
+            let indent = line.len() - line.trim_start().len();
+            let length = line.trim_start().len() - words.len();
+            let fence = &line[..indent + length];
+            match role {
+                Role::Start { .. } => open = Some(fence),
+                Role::End => open = None,
+                Role::Text | Role::Code => {}
+            }
+            if role == (Role::Start { is_ogre: true }) {
+                text.push_str(fence);
+                text.push_str("ogre");
+            } else {
+                text.push_str(line);
+            }
+            text.push('\n');
+        }
+        text.push_str(open.unwrap_or_default());
+        text.trim_matches('\n').to_owned()
+    }
+}

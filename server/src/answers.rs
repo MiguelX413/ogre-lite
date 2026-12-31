@@ -82,10 +82,15 @@ impl Document {
     pub(crate) fn hover(&self, position: Position) -> Option<Hover> {
         let name = self.name_at(position)?;
         let description = name.description.as_ref()?;
+        let mut value = format!("```ogre\n{description}\n```");
+        if let Some(documentation) = self.analysis().documentation(name) {
+            value.push_str("\n\n");
+            value.push_str(documentation);
+        }
         Some(Hover {
             contents: HoverContents::Markup(MarkupContent {
                 kind: MarkupKind::Markdown,
-                value: format!("```ogre\n{description}\n```"),
+                value,
             }),
             range: Some(range(&self.source, name.span)),
         })
