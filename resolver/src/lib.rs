@@ -18,7 +18,7 @@ pub use diagnostics::{Diagnostic, DiagnosticKind};
 use parser::{ParsedFile, parse_file};
 use std::collections::HashMap;
 use std::sync::LazyLock;
-use syntax::Severity;
+use syntax::{LintLevels, Severity};
 
 /// A name that every file can use without defining it.
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
@@ -107,12 +107,18 @@ pub fn prelude() -> &'static ParsedFile<'static> {
 }
 
 /// Resolves the names in a file, including one with syntax errors. Names that the file
-/// doesn't define can come from the [`prelude`].
+/// doesn't define can come from the [`prelude`]. Every lint is a warning.
 ///
 /// Names after `.` and `::` and the names of parts need types, so they aren't resolved.
 #[must_use]
 pub fn resolve(file: &ParsedFile<'_>) -> Resolution {
-    walk::Resolver::new(file, Some(prelude())).finish()
+    resolve_with_lints(file, LintLevels::default())
+}
+
+/// Resolves the names in a file, using the given level for each lint.
+#[must_use]
+pub fn resolve_with_lints(file: &ParsedFile<'_>, lints: LintLevels) -> Resolution {
+    walk::Resolver::new(file, Some(prelude()), lints).finish()
 }
 
 #[cfg(test)]

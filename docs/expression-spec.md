@@ -235,7 +235,7 @@ emission order.
 
 Every diagnostic is an error except `DiagnosticKind::Lint`, whose severity comes from
 `ParseOptions::lints`. Each `Lint` has a level: `Off`, `Warning` (the default), or `Error`.
-`has_errors` ignores warnings. The parser reports one lint, `StatementAfterReturn`, once
+`has_errors` ignores warnings. The parser reports one lint itself, `StatementAfterReturn`, once
 for each action block with statements after a `ret`.
 
 ## Resource limits

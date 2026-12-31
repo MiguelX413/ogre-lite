@@ -47,9 +47,15 @@ its names: `Bool`, `true`, `false`, `Option`, and `Monad`, which has an instance
 | `AlreadyDeclared` | A second declaration with the same name; uses refer to the first |
 | `RepeatedInPattern` | A name used twice in one pattern, as in `(a, a) => a` |
 | `ReservedInteger` | A definition of a name such as `U24` |
+| `Lint(UnusedName)` | A `let` name or closure argument that nothing uses |
 
 `earlier` gives the first definition of a repeated name. Diagnostics are in source order.
 A file with syntax errors is resolved as far as it was parsed.
+
+An unused name is a warning unless `resolve_with_lints` is given another level for it. A
+name starting with `_` is never reported, and neither are declarations, local types, or
+names in types. The lint also catches patterns meant to compare with a constant: in
+`match { true => 1, false => 0 }`, both names are new and unused.
 
 Names after `.` and `::` need types, as do the names of parts in `(x := 1)`, so they are
 left for type checking. So are constants that depend on their own value.

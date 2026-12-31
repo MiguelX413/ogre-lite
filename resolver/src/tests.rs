@@ -2,12 +2,19 @@ use super::*;
 use ast::ExprKind;
 use parser::{ParseOptions, parse_file, parse_file_with_options};
 use std::num::NonZeroUsize;
+use syntax::{Lint, LintLevel};
+
+/// Resolves a file without reporting unused names.
+fn resolve_quietly(file: &ParsedFile<'_>) -> Resolution {
+    let lints = LintLevels::default().with(Lint::UnusedName, LintLevel::Off);
+    resolve_with_lints(file, lints)
+}
 
 /// Lists each use of a name with the line and column of its definition.
 fn uses(source: &str) -> Vec<String> {
     let file = parse_file(source);
     assert_eq!(file.diagnostics(), [], "{source}");
-    let resolution = resolve(&file);
+    let resolution = resolve_quietly(&file);
     assert_eq!(resolution.diagnostics(), [], "{source}");
     let mut found: Vec<_> = file
         .ast()
@@ -31,7 +38,7 @@ fn uses(source: &str) -> Vec<String> {
 /// Lists the diagnostics with the text that each one marks.
 fn problems(source: &str) -> Vec<(DiagnosticKind, &str)> {
     let file = parse_file(source);
-    resolve(&file)
+    resolve_quietly(&file)
         .diagnostics()
         .iter()
         .map(|diagnostic| {
@@ -198,7 +205,7 @@ fn builtin_names_need_no_definition() {
 fn the_prelude_is_valid_by_itself() {
     let file = prelude();
     assert_eq!(file.diagnostics(), []);
-    let resolution = walk::Resolver::new(file, None).finish();
+    let resolution = walk::Resolver::new(file, None, LintLevels::default()).finish();
     assert_eq!(resolution.diagnostics(), []);
 }
 
@@ -264,6 +271,48 @@ fn repeated_and_reserved_names_are_reported() {
 }
 
 #[test]
+fn unused_local_names_are_a_lint() {
+    let unused = |source| -> Vec<_> {
+        let file = parse_file(source);
+        assert_eq!(file.diagnostics(), [], "{source}");
+        let resolution = resolve(&file);
+        assert!(!resolution.has_errors(), "{source}");
+        resolution
+            .diagnostics()
+            .iter()
+            .map(|diagnostic| {
+                assert_eq!(diagnostic.kind, DiagnosticKind::Lint(Lint::UnusedName));
+                assert_eq!(diagnostic.severity, Severity::Warning);
+                diagnostic.span.byte_start
+            })
+            .collect()
+    };
+    for (source, expected) in [
+        ("const f := x => 1;", vec![11]),
+        ("const f := (_x, _) => { let _y := 1; };", vec![]),
+        ("const f := (a, Option::some(b: U3)) => b;", vec![12]),
+        ("const f := @{ let x <- Option::none(); ret x; };", vec![]),
+        // Hiding a name doesn't use it, but its value can.
+        ("const f := x => { let x := 1; x };", vec![11]),
+        ("const f := x => { let x := x; 1 };", vec![22]),
+        // A pattern name that looks like a constant.
+        ("const f := match { true => 1, false => 0 };", vec![19, 30]),
+        // Only `let` and closures are checked.
+        (
+            "const f: ∀T. (a: U3) -> U3 := _ => { type A := U3; 1 };",
+            vec![],
+        ),
+        ("type P := (x: U3) × (y: U3);", vec![]),
+    ] {
+        assert_eq!(unused(source), expected, "{source}");
+    }
+    let file = parse_file("const f := x => 1;");
+    let lints = LintLevels::default().with(Lint::UnusedName, LintLevel::Error);
+    assert!(resolve_with_lints(&file, lints).has_errors());
+    assert_eq!(resolve_quietly(&file).diagnostics(), []);
+}
+
+#[test]
 fn files_with_syntax_errors_are_still_resolved() {
     for (source, expected) in [
         ("const a := ; const b := a + c", vec!["c"]),
@@ -312,6 +361,7 @@ fn deep_and_long_files_do_not_exhaust_the_stack_or_time() {
         let source = format!("const a := {value};");
         let file = parse_file_with_options(&source, options);
         assert_eq!(file.diagnostics(), []);
-        assert_eq!(resolve(&file).diagnostics(), []);
+        assert_eq!(resolve_quietly(&file).diagnostics(), []);
+        assert!(!resolve(&file).has_errors());
     }
 }

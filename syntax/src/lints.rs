@@ -12,10 +12,13 @@ pub enum Severity {
 pub enum Lint {
     /// Statements after `ret`, which never run.
     StatementAfterReturn,
+    /// A `let` name or closure argument that nothing uses. Names starting with `_` are
+    /// exempt.
+    UnusedName,
 }
 
 impl Lint {
-    pub const ALL: [Self; 1] = [Self::StatementAfterReturn];
+    pub const ALL: [Self; 2] = [Self::StatementAfterReturn, Self::UnusedName];
 }
 
 #[derive(Copy, Clone, Debug, Default, Eq, Hash, PartialEq)]

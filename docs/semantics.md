@@ -17,6 +17,8 @@ for now.
   but syntax such as `if` and `@{ }` still uses the standard one.
 - Two declarations in a file can't share a name, and neither can two parts of one pattern.
   `U24` and similar names can't be defined again.
+- A `let` name or closure argument that nothing uses is a warning, unless it starts with
+  `_`.
 - Values are `snake_case`, types are `TitleCase`, and kinds start with `$`. A function
   is spelled like what it finally returns.
 

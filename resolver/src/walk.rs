@@ -3,7 +3,7 @@ use crate::{Builtin, Definition, Diagnostic, DiagnosticKind, Resolution, is_inte
 use ast::{Ast, Binding, CompoundOp, Declaration, ExprId, ExprKind, StmtId, StmtKind};
 use parser::ParsedFile;
 use std::collections::HashMap;
-use syntax::{Severity, Span};
+use syntax::{Lint, LintLevels, Severity, Span};
 
 /// Runs a recursive step, moving to a new stack when little is left. Operators of the
 /// same precedence nest without counting toward the parser's depth limit.
@@ -19,12 +19,14 @@ pub(crate) struct Resolver<'file, 'src> {
     scopes: Scopes<'src>,
     definitions: HashMap<ExprId, Definition>,
     diagnostics: Vec<Diagnostic>,
+    lints: LintLevels,
 }
 
 impl<'file, 'src> Resolver<'file, 'src> {
     pub(crate) fn new(
         file: &'file ParsedFile<'src>,
         prelude: Option<&'static ParsedFile<'static>>,
+        lints: LintLevels,
     ) -> Self {
         Self {
             ast: file.ast(),
@@ -34,6 +36,7 @@ impl<'file, 'src> Resolver<'file, 'src> {
             scopes: Scopes::default(),
             definitions: HashMap::new(),
             diagnostics: Vec::new(),
+            lints,
         }
     }
     pub(crate) fn finish(mut self) -> Resolution {
@@ -114,14 +117,18 @@ impl<'file, 'src> Resolver<'file, 'src> {
             self.expression(ty);
         }
         self.expression(binding.initializer);
-        self.scopes.leave(mark);
+        self.leave(mark);
     }
     fn statement(&mut self, id: StmtId) {
         match &self.ast.statement(id).expect("statement in this file").kind {
-            StmtKind::Let(binding) | StmtKind::Bind(binding) | StmtKind::Type(binding) => {
+            StmtKind::Let(binding) | StmtKind::Bind(binding) => {
                 self.binding(binding);
                 let start = self.scopes.mark();
                 self.pattern(binding.pattern, start);
+            }
+            StmtKind::Type(binding) => {
+                self.binding(binding);
+                self.introduce(binding.pattern, false);
             }
             StmtKind::Return {
                 value: Some(expression),
@@ -132,15 +139,30 @@ impl<'file, 'src> Resolver<'file, 'src> {
         }
     }
 
+    fn leave(&mut self, mark: Mark) {
+        let unused = self.scopes.leave(mark);
+        let Some(severity) = self.lints.level(Lint::UnusedName).severity() else {
+            return;
+        };
+        for name in unused {
+            self.diagnostics.push(Diagnostic {
+                severity,
+                kind: DiagnosticKind::Lint(Lint::UnusedName),
+                span: self.span(name),
+                earlier: None,
+            });
+        }
+    }
     /// Adds a local name.
-    fn introduce(&mut self, name: ExprId) {
+    fn introduce(&mut self, name: ExprId, report_unused: bool) {
         let ExprKind::Name(text) = self.kind(name) else {
             return;
         };
         if is_integer(text.text) {
             self.report(DiagnosticKind::ReservedInteger, name, None);
         } else {
-            self.scopes.add(text.text, name);
+            let report_unused = report_unused && !text.text.starts_with('_');
+            self.scopes.add(text.text, name, report_unused);
         }
     }
     /// Adds the names in a pattern that began at the mark.
@@ -151,7 +173,7 @@ impl<'file, 'src> Resolver<'file, 'src> {
                     let earlier = self.span(first);
                     self.report(DiagnosticKind::RepeatedInPattern, id, Some(earlier));
                 } else {
-                    self.introduce(id);
+                    self.introduce(id, true);
                 }
             }
             ExprKind::Group { expression, .. } => self.pattern(*expression, start),
@@ -176,7 +198,7 @@ impl<'file, 'src> Resolver<'file, 'src> {
     /// Resolves the binder of a `∀`, and leaves its names in scope.
     fn quantified(&mut self, binder: ExprId) {
         grow(|| match self.kind(binder) {
-            ExprKind::Name(_) => self.introduce(binder),
+            ExprKind::Name(_) => self.introduce(binder, false),
             ExprKind::Where {
                 base, condition, ..
             } => {
@@ -194,7 +216,7 @@ impl<'file, 'src> Resolver<'file, 'src> {
             ExprKind::Group { expression, .. } => {
                 if let ExprKind::Typed { expression, ty, .. } = self.kind(*expression) {
                     self.expression(*ty);
-                    self.introduce(*expression);
+                    self.introduce(*expression, false);
                 } else {
                     self.expression(*expression);
                 }
@@ -256,7 +278,7 @@ impl<'file, 'src> Resolver<'file, 'src> {
                 }
                 kind => self.operands(kind),
             }
-            self.scopes.leave(mark);
+            self.leave(mark);
         });
     }
     fn name(&mut self, id: ExprId, text: &'src str) {

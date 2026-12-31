@@ -1,4 +1,4 @@
-use syntax::{Severity, Span};
+use syntax::{Lint, Severity, Span};
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum DiagnosticKind {
@@ -9,6 +9,8 @@ pub enum DiagnosticKind {
     RepeatedInPattern,
     /// A definition of a name such as `U24`.
     ReservedInteger,
+    /// A lint, whose severity comes from the lint levels.
+    Lint(Lint),
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
