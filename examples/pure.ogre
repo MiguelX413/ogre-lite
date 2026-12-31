@@ -254,6 +254,6 @@ const grouped := 2 * (limit + 1);    # only grouping
 # const wrong := square (limit);          # an error
 
 const test: U32 -> U32 := x => {
-    let n: U32 := 4;
+    let n := 4;
     n * x
 };
