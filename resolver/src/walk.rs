@@ -1,0 +1,351 @@
+use crate::scopes::{Mark, Scopes};
+use crate::{Builtin, Definition, Diagnostic, DiagnosticKind, Resolution, is_integer};
+use ast::{Ast, Binding, CompoundOp, Declaration, ExprId, ExprKind, StmtId, StmtKind};
+use parser::ParsedFile;
+use std::collections::HashMap;
+use syntax::{Severity, Span};
+
+/// Runs a recursive step, moving to a new stack when little is left. Operators of the
+/// same precedence nest without counting toward the parser's depth limit.
+fn grow<T>(step: impl FnOnce() -> T) -> T {
+    stacker::maybe_grow(64 * 1024, 1024 * 1024, step)
+}
+
+pub(crate) struct Resolver<'file, 'src> {
+    ast: &'file Ast<'src>,
+    file: &'file ParsedFile<'src>,
+    declarations: HashMap<&'src str, usize>,
+    scopes: Scopes<'src>,
+    definitions: HashMap<ExprId, Definition>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl<'file, 'src> Resolver<'file, 'src> {
+    pub(crate) fn new(file: &'file ParsedFile<'src>) -> Self {
+        Self {
+            ast: file.ast(),
+            file,
+            declarations: HashMap::new(),
+            scopes: Scopes::default(),
+            definitions: HashMap::new(),
+            diagnostics: Vec::new(),
+        }
+    }
+    pub(crate) fn finish(mut self) -> Resolution {
+        let file = self.file;
+        for (index, declaration) in file.declarations().iter().enumerate() {
+            if let Declaration::Const(binding)
+            | Declaration::Type(binding)
+            | Declaration::Class(binding) = declaration
+            {
+                self.declare(index, binding);
+            }
+        }
+        for declaration in file.declarations() {
+            let (Declaration::Const(binding)
+            | Declaration::Type(binding)
+            | Declaration::Class(binding)
+            | Declaration::Instance(binding)) = declaration;
+            // The head of an instance uses names, while the others introduce one.
+            if matches!(declaration, Declaration::Instance(_)) {
+                self.expression(binding.pattern);
+            }
+            self.binding(binding);
+        }
+        self.diagnostics
+            .sort_by_key(|diagnostic| diagnostic.span.byte_start);
+        Resolution {
+            definitions: self.definitions,
+            diagnostics: self.diagnostics,
+        }
+    }
+
+    fn kind(&self, id: ExprId) -> &'file ExprKind<'src> {
+        &self.ast.get(id).expect("expression in this file").kind
+    }
+    fn span(&self, id: ExprId) -> Span {
+        self.ast.get(id).expect("expression in this file").span
+    }
+    fn report(&mut self, kind: DiagnosticKind, name: ExprId, earlier: Option<Span>) {
+        self.diagnostics.push(Diagnostic {
+            severity: Severity::Error,
+            kind,
+            span: self.span(name),
+            earlier,
+        });
+    }
+
+    fn declare(&mut self, index: usize, binding: &Binding) {
+        let ExprKind::Name(name) = self.kind(binding.pattern) else {
+            return;
+        };
+        if is_integer(name.text) {
+            self.report(DiagnosticKind::ReservedInteger, binding.pattern, None);
+        } else if let Some(first) = self.declarations.get(name.text) {
+            let (Declaration::Const(first)
+            | Declaration::Type(first)
+            | Declaration::Class(first)
+            | Declaration::Instance(first)) = &self.file.declarations()[*first];
+            let earlier = self.span(first.pattern);
+            self.report(
+                DiagnosticKind::AlreadyDeclared,
+                binding.pattern,
+                Some(earlier),
+            );
+        } else {
+            self.declarations.insert(name.text, index);
+        }
+    }
+    /// Resolves the type and the value of a binding, but not what it introduces.
+    fn binding(&mut self, binding: &Binding) {
+        let mark = self.scopes.mark();
+        if let Some(annotation) = &binding.annotation {
+            // The names in a leading `∀T.` are also visible in the value.
+            let mut ty = annotation.ty;
+            while let ExprKind::ForAll { binder, body, .. } = self.kind(ty) {
+                self.quantified(*binder);
+                ty = *body;
+            }
+            self.expression(ty);
+        }
+        self.expression(binding.initializer);
+        self.scopes.leave(mark);
+    }
+    fn statement(&mut self, id: StmtId) {
+        match &self.ast.statement(id).expect("statement in this file").kind {
+            StmtKind::Let(binding) | StmtKind::Bind(binding) | StmtKind::Type(binding) => {
+                self.binding(binding);
+                let start = self.scopes.mark();
+                self.pattern(binding.pattern, start);
+            }
+            StmtKind::Return {
+                value: Some(expression),
+                ..
+            }
+            | StmtKind::Expression { expression, .. } => self.expression(*expression),
+            StmtKind::Return { value: None, .. } | StmtKind::Empty { .. } | StmtKind::Error => {}
+        }
+    }
+
+    /// Adds a local name.
+    fn introduce(&mut self, name: ExprId) {
+        let ExprKind::Name(text) = self.kind(name) else {
+            return;
+        };
+        if is_integer(text.text) {
+            self.report(DiagnosticKind::ReservedInteger, name, None);
+        } else {
+            self.scopes.add(text.text, name);
+        }
+    }
+    /// Adds the names in a pattern that began at the mark.
+    fn pattern(&mut self, id: ExprId, start: Mark) {
+        grow(|| match self.kind(id) {
+            ExprKind::Name(name) => {
+                if let Some(first) = self.scopes.find_since(start, name.text) {
+                    let earlier = self.span(first);
+                    self.report(DiagnosticKind::RepeatedInPattern, id, Some(earlier));
+                } else {
+                    self.introduce(id);
+                }
+            }
+            ExprKind::Group { expression, .. } => self.pattern(*expression, start),
+            ExprKind::Typed { expression, ty, .. } => {
+                self.expression(*ty);
+                self.pattern(*expression, start);
+            }
+            ExprKind::Named { value, .. } => self.pattern(*value, start),
+            ExprKind::Tuple { elements, .. } => {
+                for element in elements {
+                    self.pattern(*element, start);
+                }
+            }
+            ExprKind::Call { callee, argument } => {
+                self.expression(*callee);
+                self.pattern(*argument, start);
+            }
+            // Literals, and expressions that the parser has already reported.
+            _ => self.expression(id),
+        });
+    }
+    /// Resolves the binder of a `∀`, and leaves its names in scope.
+    fn quantified(&mut self, binder: ExprId) {
+        grow(|| match self.kind(binder) {
+            ExprKind::Name(_) => self.introduce(binder),
+            ExprKind::Where {
+                base, condition, ..
+            } => {
+                self.quantified(*base);
+                self.expression(*condition);
+            }
+            _ => self.named_values(binder),
+        });
+    }
+    /// Resolves a type, and leaves the values that it names in scope. These are the `n` in
+    /// `(n: Nat)` and the names of a product's parts, which later parts, a `where`, and the
+    /// result of a function type can use.
+    fn named_values(&mut self, ty: ExprId) {
+        grow(|| match self.kind(ty) {
+            ExprKind::Group { expression, .. } => {
+                if let ExprKind::Typed { expression, ty, .. } = self.kind(*expression) {
+                    self.expression(*ty);
+                    self.introduce(*expression);
+                } else {
+                    self.expression(*expression);
+                }
+            }
+            ExprKind::Compound {
+                op: CompoundOp::Product,
+                parts,
+                ..
+            } => {
+                for part in parts {
+                    self.named_values(*part);
+                }
+            }
+            ExprKind::Where {
+                base, condition, ..
+            } => {
+                self.named_values(*base);
+                self.expression(*condition);
+            }
+            _ => self.expression(ty),
+        });
+    }
+
+    fn expression(&mut self, id: ExprId) {
+        grow(|| {
+            let mark = self.scopes.mark();
+            match self.kind(id) {
+                ExprKind::Name(name) => self.name(id, name.text),
+                ExprKind::Closure {
+                    parameter, body, ..
+                } => {
+                    self.pattern(*parameter, mark);
+                    self.expression(*body);
+                }
+                ExprKind::ForAll { binder, body, .. } => {
+                    self.quantified(*binder);
+                    self.expression(*body);
+                }
+                ExprKind::Arrow {
+                    parameter, result, ..
+                } => {
+                    self.named_values(*parameter);
+                    self.expression(*result);
+                }
+                ExprKind::Where { .. }
+                | ExprKind::Compound {
+                    op: CompoundOp::Product,
+                    ..
+                } => self.named_values(id),
+                ExprKind::Block {
+                    statements, tail, ..
+                } => {
+                    for statement in statements {
+                        self.statement(*statement);
+                    }
+                    if let Some(tail) = tail {
+                        self.expression(*tail);
+                    }
+                }
+                kind => self.operands(kind),
+            }
+            self.scopes.leave(mark);
+        });
+    }
+    fn name(&mut self, id: ExprId, text: &'src str) {
+        let definition = self
+            .scopes
+            .find(text)
+            .map(Definition::Local)
+            .or_else(|| {
+                let index = self.declarations.get(text)?;
+                Some(Definition::Declaration(*index))
+            })
+            .or_else(|| Builtin::named(text).map(Definition::Builtin));
+        if let Some(definition) = definition {
+            self.definitions.insert(id, definition);
+        } else {
+            self.report(DiagnosticKind::UnknownName, id, None);
+        }
+    }
+    /// Resolves the parts of an expression that introduces no names.
+    fn operands(&mut self, kind: &'file ExprKind<'src>) {
+        match kind {
+            ExprKind::Match {
+                closures: items, ..
+            }
+            | ExprKind::Tuple {
+                elements: items, ..
+            }
+            | ExprKind::Compound { parts: items, .. } => {
+                for item in items {
+                    self.expression(*item);
+                }
+            }
+            // The name of a part belongs to its product.
+            ExprKind::Typed { ty: operand, .. }
+            | ExprKind::Named { value: operand, .. }
+            | ExprKind::Group {
+                expression: operand,
+                ..
+            }
+            | ExprKind::Unary { operand, .. }
+            | ExprKind::Member { base: operand, .. }
+            | ExprKind::Associated { base: operand, .. } => self.expression(*operand),
+            ExprKind::Is {
+                ty: first,
+                class: second,
+                ..
+            }
+            | ExprKind::Binary {
+                left: first,
+                right: second,
+                ..
+            }
+            | ExprKind::Call {
+                callee: first,
+                argument: second,
+            }
+            | ExprKind::Index {
+                base: first,
+                index: second,
+                ..
+            } => {
+                self.expression(*first);
+                self.expression(*second);
+            }
+            ExprKind::If {
+                condition,
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                self.expression(*condition);
+                self.expression(*then_branch);
+                if let Some(branch) = else_branch {
+                    self.expression(branch.expression);
+                }
+            }
+            ExprKind::CompareChain { first, links } => {
+                self.expression(*first);
+                for link in links {
+                    self.expression(link.next);
+                }
+            }
+            ExprKind::Closure { .. }
+            | ExprKind::ForAll { .. }
+            | ExprKind::Arrow { .. }
+            | ExprKind::Where { .. }
+            | ExprKind::Block { .. }
+            | ExprKind::Name(_)
+            | ExprKind::Error
+            | ExprKind::Unit { .. }
+            | ExprKind::Discard
+            | ExprKind::Universe { .. }
+            | ExprKind::Operator { .. }
+            | ExprKind::Literal { .. } => {}
+        }
+    }
+}

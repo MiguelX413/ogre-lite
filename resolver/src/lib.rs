@@ -1,0 +1,107 @@
+//! Works out what each name in a file refers to.
+//!
+//! ```
+//! use parser::parse_file;
+//! use resolver::{DiagnosticKind, resolve};
+//!
+//! let file = parse_file("const a: U24 := b; const b: U24 := missing;");
+//! let resolution = resolve(&file);
+//! assert_eq!(resolution.diagnostics()[0].kind, DiagnosticKind::UnknownName);
+//! ```
+
+mod diagnostics;
+mod scopes;
+mod walk;
+
+use ast::ExprId;
+pub use diagnostics::{Diagnostic, DiagnosticKind};
+use parser::ParsedFile;
+use std::collections::HashMap;
+use syntax::Severity;
+
+/// A name that every file can use without defining it.
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub enum Builtin {
+    /// `U`, which makes an unsigned integer type from its width.
+    Unsigned,
+    /// `I`, which makes a signed integer type from its width.
+    Signed,
+    /// A type such as `U24` or `I13`, whose name gives its sign and width.
+    Integer,
+    Unit,
+    Nat,
+    Io,
+}
+
+impl Builtin {
+    fn named(text: &str) -> Option<Self> {
+        Some(match text {
+            "U" => Self::Unsigned,
+            "I" => Self::Signed,
+            "Unit" => Self::Unit,
+            "Nat" => Self::Nat,
+            "IO" => Self::Io,
+            _ if is_integer(text) => Self::Integer,
+            _ => return None,
+        })
+    }
+}
+
+/// Whether a name has the form `U24` or `I13`. Widths are positive and have no leading
+/// zeros.
+fn is_integer(text: &str) -> bool {
+    text.strip_prefix(['U', 'I']).is_some_and(|width| {
+        !width.is_empty()
+            && !width.starts_with('0')
+            && width.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
+/// What a name refers to.
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub enum Definition {
+    Builtin(Builtin),
+    /// An index into the file's declarations.
+    Declaration(usize),
+    /// The Name node that introduces a local name.
+    Local(ExprId),
+}
+
+/// The meaning of the names in one file.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Resolution {
+    definitions: HashMap<ExprId, Definition>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl Resolution {
+    /// What a Name node refers to. This is `None` for a name that doesn't exist, and for a
+    /// name where it is introduced.
+    #[must_use]
+    pub fn definition(&self, name: ExprId) -> Option<Definition> {
+        self.definitions.get(&name).copied()
+    }
+    /// The diagnostics in source order.
+    #[must_use]
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        &self.diagnostics
+    }
+    /// Whether any diagnostic is an error rather than a warning.
+    #[must_use]
+    pub fn has_errors(&self) -> bool {
+        self.diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.severity == Severity::Error)
+    }
+}
+
+/// Resolves the names in a file, including one with syntax errors.
+///
+/// Names after `.` and `::` and the names of parts need types, so they aren't resolved.
+#[must_use]
+pub fn resolve(file: &ParsedFile<'_>) -> Resolution {
+    walk::Resolver::new(file).finish()
+}
+
+#[cfg(test)]
+mod tests;

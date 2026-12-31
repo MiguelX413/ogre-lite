@@ -39,6 +39,7 @@ name = "demo"
 version = "0.1.0"
 dependencies = [
  "parser",
+ "resolver",
  "tokenizer",
 ]
 
@@ -87,6 +88,16 @@ checksum = "4dcd034599e63b970727f70d79e02d62390a4a84f7c6b827c27c46d5ac3fa622"
 dependencies = [
  "ar_archive_writer",
  "cc",
+]
+
+[[package]]
+name = "resolver"
+version = "0.1.0"
+dependencies = [
+ "ast",
+ "parser",
+ "stacker",
+ "syntax",
 ]
 
 [[package]]

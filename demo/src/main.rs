@@ -1,4 +1,5 @@
 use parser::{parse_expression, parse_file};
+use resolver::resolve;
 use tokenizer::split_tokens;
 
 pub fn main() {
@@ -64,4 +65,11 @@ const example: Unit -> IO(U24) := () => @{
         println!("  {id:?}: {statement:?}");
     }
     println!("  Diagnostics: {:?}", parsed.diagnostics());
+    let resolution = resolve(&parsed);
+    for (id, _) in parsed.ast().iter() {
+        if let Some(definition) = resolution.definition(id) {
+            println!("  {id:?} refers to {definition:?}");
+        }
+    }
+    println!("  Name diagnostics: {:?}", resolution.diagnostics());
 }

@@ -9,6 +9,11 @@ for now.
   are interchangeable.
 - `type` makes a new type, different from every other.
 - `(x: A)` names a value of type `A`. Whatever follows can use the name.
+- A name defined at the top of a file is visible in the whole file. A `let` name is visible
+  after its definition, and can hide an earlier name.
+- The names in a leading `∀T.` are also visible in the value of the binding.
+- Two declarations in a file can't share a name, and neither can two parts of one pattern.
+  `U24` and similar names can't be defined again.
 - Values are `snake_case`, types are `TitleCase`, and kinds start with `$`. A function
   is spelled like what it finally returns.
 

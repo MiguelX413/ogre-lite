@@ -16,6 +16,7 @@ The workspace separates shared types from their consumers:
 | `tokenizer` | Borrowed token iteration; re-exports the shared token types |
 | `ast` | Expression nodes, typed IDs, comments, and arena construction |
 | `parser` | Pratt expression parsing, recovery, and structured diagnostics |
+| `resolver` | What each name in a file refers to; see [name resolution](name-resolution.md) |
 
 Expression parsing has four convenience entry points:
 
