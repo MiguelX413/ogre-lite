@@ -48,12 +48,11 @@ impl Builtin {
     }
 }
 
-/// Whether a name has the form `U24` or `I13`. Widths are positive and have no leading
-/// zeros.
+/// Whether a name has the form `U24` or `I13`. Widths have no leading zeros.
 fn is_integer(text: &str) -> bool {
     text.strip_prefix(['U', 'I']).is_some_and(|width| {
         !width.is_empty()
-            && !width.starts_with('0')
+            && (width == "0" || !width.starts_with('0'))
             && width.bytes().all(|byte| byte.is_ascii_digit())
     })
 }

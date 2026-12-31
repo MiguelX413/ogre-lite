@@ -197,7 +197,7 @@ fn builtin_names_need_no_definition() {
             Builtin::Io,
         ]
     );
-    for name in ["U0", "U024", "U2_4", "Ux", "S24", "u24"] {
+    for name in ["U00", "U024", "U2_4", "Ux", "S24", "u24"] {
         let source = format!("const a := {name};");
         assert_eq!(problems(&source), [(DiagnosticKind::UnknownName, name)]);
     }

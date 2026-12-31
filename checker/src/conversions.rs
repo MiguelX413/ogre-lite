@@ -108,8 +108,8 @@ impl Checker<'_> {
             Value::Nat => Some(number.sign() != Sign::Minus),
             Value::Integer { signed, width } => match &*self.force(width) {
                 Value::Number(width) => Some(fits(number, *signed, width)),
-                // Every width is at least 1.
-                _ => fits(number, *signed, &BigInt::from(1_u32)).then_some(true),
+                // Every type has 0, but the width could be 0 as well.
+                _ => (number.sign() == Sign::NoSign).then_some(true),
             },
             _ => None,
         }
@@ -123,6 +123,10 @@ impl Checker<'_> {
             }
             _ => return false,
         };
+        // Only 0 needs no bits, and every type has it.
+        if matches!(&*width, Value::Number(width) if width.sign() == Sign::NoSign) {
+            return true;
+        }
         let (
             Value::Number(width),
             Value::Integer {

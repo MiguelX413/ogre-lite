@@ -42,7 +42,8 @@ class Eq: $ -> $ := T => ((==): T -> T -> Bool);
 /// Types with an order. `<`, `>` and `>=` follow from `<=`.
 class Ord: (T: $) where T is Eq -> $ := T => ((<=): T -> T -> Bool);
 
-# The compiler supplies the operators of integers, so these don't call themselves.
+# The compiler supplies the operators of integers, so these don't call themselves. `U0`, `I0` and `I1`
+# don't have 1, which wraps around to 0 or -1 there.
 instance ∀(n: Nat). Add(U(n)) := (
     (+) := (+),
     zero := 0,
@@ -52,7 +53,7 @@ instance ∀(n: Nat). Sub(U(n)) := (
 );
 instance ∀(n: Nat). Mul(U(n)) := (
     (*) := (*),
-    one := 1,
+    one := U(n)::wrapping_from(1),
 );
 instance ∀(n: Nat). Num(U(n)) := ();
 instance ∀(n: Nat). Eq(U(n)) := (
@@ -69,7 +70,6 @@ instance ∀(n: Nat). Add(I(n)) := (
 instance ∀(n: Nat). Sub(I(n)) := (
     (-) := (-)
 );
-# An `I1` only has 0 and -1, which is what 1 wraps around to.
 instance ∀(n: Nat). Mul(I(n)) := (
     (*) := (*),
     one := I(n)::wrapping_from(1),

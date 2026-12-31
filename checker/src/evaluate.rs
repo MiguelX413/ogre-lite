@@ -8,7 +8,7 @@ use crate::operators::{boolean, truth};
 use crate::patterns::Fit;
 use crate::value::{Environment, Lazy, Location, NewType, Part, Value, ValueRef, Variable};
 use ast::{CompoundOp, Declaration, ExprId, ExprKind};
-use num_bigint::BigInt;
+use num_bigint::Sign;
 use resolver::{Builtin, Definition};
 use std::rc::Rc;
 use syntax::{Base, Literal};
@@ -23,7 +23,6 @@ pub(crate) enum Stop {
     DependsOnItself,
     /// This needs a constant whose value depends on itself, which is reported there.
     Circular,
-    InvalidWidth,
 }
 
 /// The type of an argument, with the names that it gives to the result type.
@@ -447,8 +446,9 @@ impl Checker<'_> {
             Value::Builtin(Builtin::Io) => Value::Io(Rc::clone(argument)),
             Value::Builtin(builtin) => {
                 let width = self.force(argument);
-                if matches!(&*width, Value::Number(width) if *width < BigInt::from(1)) {
-                    return Err(Stop::InvalidWidth);
+                // This isn't a `Nat`, which is reported there.
+                if matches!(&*width, Value::Number(width) if width.sign() == Sign::Minus) {
+                    return Ok(Rc::new(Value::Unknown));
                 }
                 Value::Integer {
                     signed: *builtin == Builtin::Signed,

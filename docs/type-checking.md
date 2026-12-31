@@ -31,7 +31,8 @@ It gives up after a fixed number of steps, which is an error.
 - `type` makes a new type, equal only to itself with equal arguments.
 - Products and sums are equal when their parts have the same names and types in the same
   order.
-- `U24` is `U(24)`. A width can be any computed `Nat` except 0.
+- `U24` is `U(24)`. A width can be any computed `Nat`. The only value of `U0` and
+  `I0` is 0, and a width that isn't known could be 0, so not every `U(n)` has a 1.
 
 ## Working out types
 

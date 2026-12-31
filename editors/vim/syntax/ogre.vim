@@ -11,7 +11,7 @@ syntax match ogreAction "@"
 
 syntax match ogreCall "\<[a-z_][A-Za-z0-9_]*\ze("
 syntax match ogreType "\<[A-Z][A-Za-z0-9_]*\>"
-syntax match ogreBuiltin "\<\%([UI]\%([1-9][0-9]*\)\?\|Unit\|Nat\|IO\|Bool\)\>"
+syntax match ogreBuiltin "\<\%([UI]\%(0\|[1-9][0-9]*\)\?\|Unit\|Nat\|IO\|Bool\)\>"
 syntax match ogreKind "\$\+\%([A-Z][A-Za-z0-9_]*\)\?"
 syntax match ogreQuantifier "[∀∃]"
 

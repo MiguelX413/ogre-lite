@@ -113,8 +113,42 @@ fn numbers_take_their_type_from_their_surroundings() {
         &[("expected `U24`, found `Nat`", "five")],
     );
     assert_problems(
-        "const A := U(0);const a: A := 1;",
-        &[("an integer type needs at least one bit", "A")],
+        "const A := U(-1); const a: A := 1;",
+        &[("this number doesn't fit in `Nat`", "-1")],
+    );
+}
+
+#[test]
+fn types_without_bits_have_only_zero() {
+    assert_eq!(last_type("const a: U0 := 0;"), "U0");
+    assert_eq!(last_type("const A := I(1 - 1); const a: A := 0;"), "I0");
+    for ty in ["U0", "I0"] {
+        assert_computes(ty, "0 - 0 * ~0", "0");
+        assert_computes("U8", &format!("U8::from({ty}::wrapping_from(255))"), "0");
+        assert_problems(&format!("const f: {ty} -> U8 := match {{ 0 => 1 }};"), &[]);
+        assert_problems(
+            &format!(
+                "const f := (n: {ty}) => (I0::from(n), U0::from(n), I1::from(n), U8::from(n));"
+            ),
+            &[],
+        );
+        let source =
+            format!("const a: {ty} := 1; const b: {ty} := -1; const f: {ty} -> U8 := match {{}};");
+        let expected = format!("this number doesn't fit in `{ty}`");
+        assert_problems(
+            &source,
+            &[
+                (&expected, "1"),
+                (&expected, "-1"),
+                ("nothing covers `_`", "match"),
+            ],
+        );
+    }
+    let generic = "const f: ∀(n: Nat). U(n) -> U(n) := x =>";
+    assert_problems(&format!("{generic} x + 0;"), &[]);
+    assert_problems(
+        &format!("{generic} x + 1;"),
+        &[("the types here aren't checked yet", "1")],
     );
 }
 

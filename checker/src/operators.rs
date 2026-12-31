@@ -316,7 +316,7 @@ pub(crate) fn wrapped(number: BigInt, signed: bool, width: &BigInt) -> Option<Va
     let count = BigInt::from(1_u32) << width;
     // Bits of negative numbers are taken as if they went on forever.
     let mut low: BigInt = number & (&count - 1_u32);
-    if signed && low.bits() == width {
+    if signed && width > 0 && low.bits() == width {
         low -= count;
     }
     Some(Value::Number(low))

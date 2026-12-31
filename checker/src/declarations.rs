@@ -329,7 +329,6 @@ impl<'a> Checker<'a> {
                         return Rc::new(Value::Unknown);
                     }
                     Stop::DependsOnItself => DiagnosticKind::DependsOnItself,
-                    Stop::InvalidWidth => DiagnosticKind::InvalidWidth,
                 };
                 self.report(kind, span);
                 Rc::new(Value::Unknown)

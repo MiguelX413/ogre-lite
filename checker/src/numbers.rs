@@ -63,9 +63,10 @@ pub(crate) fn parse(text: &str, base: Base) -> BigInt {
     if is_negative { -number } else { number }
 }
 
-/// Whether an integer type with this many bits has the number.
+/// Whether an integer type with this many bits has the number. Without any, it only has 0.
 pub(crate) fn fits(number: &BigInt, signed: bool, width: &BigInt) -> bool {
     match (number.sign(), signed) {
+        (Sign::NoSign, _) => true,
         (Sign::Minus, false) => false,
         // An `I8` goes from -128 to 127.
         (Sign::Minus, true) => BigInt::from((number + 1_u32).bits()) < *width,
