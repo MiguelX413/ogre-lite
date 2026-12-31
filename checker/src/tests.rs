@@ -1544,5 +1544,180 @@ fn operators_need_an_instance() {
 
 #[test]
 fn the_standard_file_has_no_problems() {
-    assert_eq!(problems(resolver::prelude().source()), []);
+    // Only there does the compiler supply an instance.
+    assert_problems(
+        resolver::prelude().source(),
+        &[(
+            "`IO` isn't a `type`, so it has no contents to take this from",
+            "Monad(IO)",
+        )],
+    );
+}
+
+/// Some actions, and a type whose actions can't be joined.
+const ACTIONS: &str = "type Box: $ -> $ := T => (value: T);
+    const save: U24 -> IO(Unit) := save; const load: IO(U24) := load;
+    const find: U24 -> Option(U24) := n => Option::some(n); const box := Box::new(value := ());";
+
+#[test]
+fn actions_are_joined() {
+    for (action, ty) in [
+        ("@{ save(1); load }", "IO(U24)"),
+        ("@{ save(1); }", "IO(Unit)"),
+        ("@{ let n <- load; ret n == 1; }", "IO(Bool)"),
+        (
+            "@{ let n: U24 <- load; let m := n + 1; save(m) }",
+            "IO(Unit)",
+        ),
+        (
+            "@{ let a <- find(1); let b <- find(a); ret (a, b); }",
+            "Option(U24 × U24)",
+        ),
+        (
+            "@{ let n <- load; if n > 1 then save(n); if n > 2 then save(n) }",
+            "IO(Unit)",
+        ),
+        (
+            "@{ let n <- load; if n > 1 then save(n) else if n > 2 then save(2) }",
+            "IO(Unit)",
+        ),
+        (
+            "@{ let n <- @{ load }; let _ <- load; let () <- save(n); ret; }",
+            "IO(Unit)",
+        ),
+        ("load >>= n => save(n) >>= _ => load", "IO(U24)"),
+        ("(>>=)(find(1))(find)", "Option(U24)"),
+        ("load >>= n => IO::pure(n == 1)", "IO(Bool)"),
+        (
+            "@{ type Id := U24; let id <- find(2); ret Id::new(id); find(3) }",
+            "Option(Id)",
+        ),
+    ] {
+        // The statement after `ret` in the last one never runs.
+        let source = format!("{ACTIONS} const a := {action};");
+        assert_eq!(last_type(&source), ty, "{action}");
+    }
+    for declaration in [
+        "const a: IO(Unit) := @{};",
+        "const a: Option(U8) := @{ ret 1; };",
+        "const a: ∀M where M is Monad. M(Unit) -> M(U8) := step => @{ step; step; ret 5; };",
+        "const a: ∀M where M is Monad. ∀A. ∀B. M(A) -> (A -> M(B)) -> M(B) := (>>=);",
+        "const a: Bool -> IO(Unit) := b => @{ save(1); } if b else @{ ret; };",
+        // The block uses the standard class, whatever this file declares.
+        "class Monad: ($ -> $) -> $ := M => ((>>=): M(Unit)); const a: Option(U24) := @{ find(1) };",
+        "type State: $ -> $ -> $ := S => T => S -> T × S;
+        instance ∀S. Monad(State(S)) := (
+            pure := x => State::new(s => (x, s)),
+            (>>=) := State::new(run) => next => State::new(s => {
+                let (x, rest) := run(s);
+                let State::new(then_run) := next(x);
+                then_run(rest)
+            }),
+        );
+        const tick: State(U8)(U8) := State::new(s => (s, s + 1));
+        const a: State(U8)(U8) := @{ let x <- tick; let y <- tick; ret x + y; };",
+    ] {
+        assert_problems(&format!("{ACTIONS} {declaration}"), &[]);
+    }
+}
+
+#[test]
+fn actions_must_fit_together() {
+    let undecided = "nothing decides the type of this, so it must be stated";
+    for (action, problem) in [
+        (
+            "@{ 1; load }",
+            ("expected an action, found `a number`", "1"),
+        ),
+        (
+            "@{ save; load }",
+            ("expected an action, found `U24 -> IO(Unit)`", "save"),
+        ),
+        (
+            "@{ let n <- U8::from(1); load }",
+            ("expected an action, found `U8`", "U8::from(1)"),
+        ),
+        (
+            "@{ save(1); find(1) }",
+            ("expected `IO(_)`, found `Option(U24)`", "find(1)"),
+        ),
+        (
+            "@{ let n <- load; save(()) }",
+            ("expected `U24`, found `Unit`", "()"),
+        ),
+        ("@{ box; box }", ("`Box` has no instance of `Monad`", "@")),
+        ("@{ ret (); }", (undecided, "@")),
+        ("@{ save(1); ret 1; }", (undecided, "1")),
+        (
+            "@{ load; save(1) }",
+            ("nothing uses the result of this step", "load"),
+        ),
+        (
+            "@{ if true then load; save(1) }",
+            ("expected `IO(Unit)`, found `IO(U24)`", "load"),
+        ),
+        (
+            "@{ let n <- if true then save(1); ret n; }",
+            (
+                "this `if` needs an `else`, since it has to have a value",
+                "if true then save(1)",
+            ),
+        ),
+        (
+            "@{ let Option::some(n) <- IO::pure(find(1)); ret n; }",
+            ("nothing covers `Option::none()`", "Option::some(n)"),
+        ),
+        ("load >>= n => n", ("expected `IO(_)`, found `U24`", "n")),
+        (
+            "load >>= save(1)",
+            ("expected `U24 -> IO(_)`, found `IO(Unit)`", "save(1)"),
+        ),
+        (
+            "U8::from(1) >>= save",
+            ("expected an action, found `U8`", "U8::from(1)"),
+        ),
+    ] {
+        assert_problems(&format!("{ACTIONS} const a := {action};"), &[problem]);
+    }
+    for (ty, block, problem) in [
+        (
+            "U24",
+            "@{ load }",
+            ("expected `U24`, found `an action`", "@{ load }"),
+        ),
+        (
+            "U24 × U24",
+            "@{ load }",
+            ("expected `U24 × U24`, found `an action`", "@{ load }"),
+        ),
+        (
+            "IO(Unit)",
+            "@{ load }",
+            ("expected `IO(Unit)`, found `IO(U24)`", "load"),
+        ),
+        (
+            "IO(U24)",
+            "@{ save(1); }",
+            ("expected `U24`, found `Unit`", "@{ save(1); }"),
+        ),
+        (
+            "IO(U24)",
+            "@{ ret; }",
+            ("expected `U24`, found `Unit`", "ret"),
+        ),
+        (
+            "IO(U24)",
+            "@{ ret (); }",
+            ("expected `U24`, found `Unit`", "()"),
+        ),
+    ] {
+        assert_problems(&format!("{ACTIONS} const a: {ty} := {block};"), &[problem]);
+    }
+    assert_problems(
+        "instance Monad(IO) := (pure := IO::pure, (>>=) := (>>=));",
+        &[(
+            "another instance could be for the same type, and there can only be one",
+            "Monad(IO)",
+        )],
+    );
 }

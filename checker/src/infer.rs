@@ -6,7 +6,7 @@ use crate::evaluate::variable;
 use crate::numbers::{ObligationKind, parse};
 use crate::operators::boolean_type;
 use crate::value::{Lazy, Location, Value, ValueRef};
-use ast::{CompoundOp, Declaration, ExprId, ExprKind, Name, Operator};
+use ast::{BinaryOp, CompoundOp, Declaration, ExprId, ExprKind, Name, Operator};
 use resolver::{Builtin, Definition};
 use std::rc::Rc;
 use syntax::{Literal, Span};
@@ -53,11 +53,16 @@ impl Checker<'_> {
                 }
             }
             ExprKind::Block {
-                marker: None,
+                marker,
                 statements,
                 tail,
                 ..
-            } => self.check_block(id, statements, *tail, expected),
+            } => match marker {
+                Some(marker) => {
+                    self.check_action_block(id, *marker, statements, *tail, expected);
+                }
+                None => self.check_block(id, statements, *tail, expected),
+            },
             _ => {
                 let found = self.infer(id);
                 self.expect(expected, &found, self.span(id));
@@ -104,7 +109,7 @@ impl Checker<'_> {
             ExprKind::Closure { .. }
             | ExprKind::Match { .. }
             | ExprKind::If { .. }
-            | ExprKind::Block { marker: None, .. } => {
+            | ExprKind::Block { .. } => {
                 let ty = self.open_type(span);
                 self.check(id, &ty);
                 ty
@@ -150,6 +155,12 @@ impl Checker<'_> {
             ExprKind::Operator { op, .. } => self.operator_function(id, *op),
             ExprKind::Unary { op, operand, .. } => self.unary(id, *op, *operand),
             ExprKind::Binary {
+                op: BinaryOp::Bind,
+                op_span,
+                left,
+                right,
+            } => self.join(*op_span, *left, *right),
+            ExprKind::Binary {
                 op, left, right, ..
             } => self.binary(id, *op, *left, *right),
             ExprKind::CompareChain { first, links } => {
@@ -169,7 +180,7 @@ impl Checker<'_> {
             }
         }
     }
-    fn condition(&mut self, id: ExprId) {
+    pub(crate) fn condition(&mut self, id: ExprId) {
         self.check(id, &boolean_type());
     }
     fn infer_name(&mut self, id: ExprId, name: &Name<'_>) -> ValueRef {

@@ -26,6 +26,8 @@ pub(crate) enum ObligationKind {
     Supplied(Operator, Rc<Vec<Constraint>>),
     /// The patterns must cover every value of the type.
     Covered(Vec<ExprId>),
+    /// The type of a result that nothing uses.
+    Dropped,
     /// The type must be one that integers can be converted from.
     Converted,
     /// The type must have an instance, given what is known where it is needed.
@@ -101,6 +103,7 @@ impl Checker<'_> {
                     self.check_has_instance(&constraint, span);
                     self.context.assumptions = outer;
                 }
+                ObligationKind::Dropped => self.check_dropped(&ty, span),
                 ObligationKind::Converted => self.check_converted(&ty, span),
                 ObligationKind::Proven(claim, environment) => {
                     claims.push((ty, span, claim, environment));

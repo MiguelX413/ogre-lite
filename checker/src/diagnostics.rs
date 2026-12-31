@@ -23,6 +23,10 @@ pub enum DiagnosticKind {
     ExpectedType {
         found: String,
     },
+    /// A step in `@{ }`, or the left side of `>>=`, that isn't an action.
+    ExpectedAction {
+        found: String,
+    },
     /// A call of something that isn't a function.
     NotAFunction {
         found: String,
@@ -131,6 +135,9 @@ impl Display for DiagnosticKind {
             }
             Self::ExpectedType { found } => {
                 return write!(f, "expected a type, found a value of type `{found}`");
+            }
+            Self::ExpectedAction { found } => {
+                return write!(f, "expected an action, found `{found}`");
             }
             Self::ParameterTypeNeeded { ty: Some(ty) } => {
                 return write!(f, "this must state its type, which seems to be `{ty}`");

@@ -99,6 +99,7 @@ impl Display for Lint {
             Self::UnusedName => "this name is never used",
             Self::NotChecked => "the types here aren't checked yet",
             Self::DiscardedValue => "nothing uses this value",
+            Self::DroppedResult => "nothing uses the result of this step",
             Self::UnreachableClosure => "earlier patterns already cover this one",
         })
     }

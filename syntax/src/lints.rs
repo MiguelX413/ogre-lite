@@ -19,16 +19,19 @@ pub enum Lint {
     NotChecked,
     /// A value that a statement in a plain block computes and nothing uses.
     DiscardedValue,
+    /// A step in `@{ }` with a result that nothing uses, other than `()`.
+    DroppedResult,
     /// A closure in a `match` that is never called, since earlier ones cover its values.
     UnreachableClosure,
 }
 
 impl Lint {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::StatementAfterReturn,
         Self::UnusedName,
         Self::NotChecked,
         Self::DiscardedValue,
+        Self::DroppedResult,
         Self::UnreachableClosure,
     ];
 }

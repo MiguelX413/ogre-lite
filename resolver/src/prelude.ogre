@@ -21,6 +21,9 @@ instance Monad(Option) := (
     }(maybe),
 );
 
+# The compiler joins these.
+instance Monad(IO);
+
 # Types with `+`. Adding `zero` changes nothing.
 class Add: $ -> $ := T => ((+): T -> T -> T) × (zero: T);
 

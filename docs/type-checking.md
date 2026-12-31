@@ -177,11 +177,31 @@ that the type has:
 
 The compiler can't compute the operations of an instance yet.
 
+## Actions
+
+- The steps of an `@{ }` are actions that share one type function, such as `IO`, which needs an
+  instance of the standard `Monad`. The expected type or the first step decides which it is.
+  If nothing does, as in `const a := @{ ret (); };`, the type must be stated.
+- In `let x <- a;`, `x` has the type of the result of `a`. The pattern must cover every result.
+- `ret x;` gives the block's result. Code after it can have any type, since it never runs.
+- A step without `<-` whose result isn't `Unit` gets the warning `DroppedResult`:
+
+  ```ogre
+  const pause: IO(Unit) := @{
+      read_line;             # warning: nothing uses the result of this step
+      let _ <- read_line;    # no warning
+  };
+  ```
+
+- `a >>= f` is checked in the same way, and `(>>=)` works for every type with a `Monad`.
+
+The compiler never runs actions, so their results can't be used in types.
+
 ## Not checked yet
 
 Products and sums will have `Eq` and `Ord` if all their parts do, but for now `==` and `<` only
-work on those with an instance of their own. `@{ }` and other conditions after `where` aren't
-supported, and neither are types that depend on the value of an argument, such as
+work on those with an instance of their own. Conditions after `where` other than classes
+aren't supported, and neither are types that depend on the value of an argument, such as
 `(n: Nat) -> U(n)`, or numbers with a fraction, strings and characters. Proofs only work for
 numbers that the compiler can compute. A declaration that uses one of these gets the warning
 `NotChecked` at the first such place. The rest of it is still checked, unless its stated type

@@ -21,7 +21,7 @@ enum Role {
     Compares,
     /// Another operator decides what it does, or it only works on `Bool`.
     Fixed,
-    /// `>>=`, which works on actions instead of values.
+    /// `>>=`, which always uses the standard `Monad`.
     Joins,
     /// This isn't supported yet.
     Later,

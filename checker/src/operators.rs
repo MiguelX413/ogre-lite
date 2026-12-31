@@ -71,10 +71,6 @@ impl Checker<'_> {
         left: ExprId,
         right: ExprId,
     ) -> ValueRef {
-        if op == BinaryOp::Bind {
-            self.note_later(self.span(id));
-            return Rc::new(Value::Unknown);
-        }
         if matches!(op, BinaryOp::AndAnd | BinaryOp::OrOr) {
             self.check(left, &boolean_type());
             self.check(right, &boolean_type());
@@ -105,10 +101,7 @@ impl Checker<'_> {
     pub(crate) fn operator_function(&mut self, id: ExprId, op: Operator) -> ValueRef {
         let span = self.span(id);
         let (ty, result) = match op {
-            Operator::Binary(BinaryOp::Bind) => {
-                self.note_later(span);
-                return Rc::new(Value::Unknown);
-            }
+            Operator::Binary(BinaryOp::Bind) => return self.join_function(span),
             Operator::Binary(BinaryOp::AndAnd | BinaryOp::OrOr) => (boolean_type(), boolean_type()),
             Operator::Binary(op) => {
                 let ty = self.open_type(span);

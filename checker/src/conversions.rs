@@ -8,7 +8,7 @@ use crate::members::Target;
 use crate::numbers::{ObligationKind, fits};
 use crate::proofs::Claim;
 use crate::value::{Location, Value, ValueRef};
-use ast::{Declaration, ExprId, ExprKind};
+use ast::{Binding, Declaration, ExprId, ExprKind};
 use num_bigint::{BigInt, Sign};
 use std::rc::Rc;
 use syntax::Span;
@@ -70,17 +70,25 @@ impl Checker<'_> {
     }
     /// `Option(ty)`, using the one in the standard file.
     fn option(&mut self, ty: &ValueRef) -> Result<ValueRef, Stop> {
-        let file = self.sources[PRELUDE].file;
-        let index = file.declarations().iter().position(|declaration| {
-            let Declaration::Type(binding) = declaration else {
-                return false;
-            };
-            let name = file.ast().get(binding.pattern).map(|name| &name.kind);
-            matches!(name, Some(ExprKind::Name(name)) if name.text == "Option")
+        let index = self.standard("Option", |declaration| match declaration {
+            Declaration::Type(binding) => Some(binding),
+            _ => None,
         });
-        let index = index.expect("`Option` in the standard file");
         let option = self.declaration_value(PRELUDE, index)?;
         self.apply(&option, ty)
+    }
+    /// The index of a declaration in the standard file.
+    pub(crate) fn standard(
+        &self,
+        name: &str,
+        binding: impl Fn(&Declaration) -> Option<&Binding>,
+    ) -> usize {
+        let file = self.sources[PRELUDE].file;
+        let index = file.declarations().iter().position(|declaration| {
+            let node = binding(declaration).and_then(|binding| file.ast().get(binding.pattern));
+            matches!(node.map(|node| &node.kind), Some(ExprKind::Name(found)) if found.text == name)
+        });
+        index.unwrap_or_else(|| panic!("no `{name}` in the standard file"))
     }
     /// Checks that the argument of a conversion is an integer.
     pub(crate) fn check_converted(&mut self, ty: &ValueRef, span: Span) {

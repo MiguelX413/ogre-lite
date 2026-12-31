@@ -47,6 +47,10 @@ impl Checker<'_> {
                     let types = arguments.iter().rev().cloned();
                     pending.extend(types.map(|ty| (ty, in_parameter)));
                 }
+                Value::Apply { function, argument } => {
+                    pending.push((Rc::clone(argument), in_parameter));
+                    pending.push((Rc::clone(function), in_parameter));
+                }
                 Value::Io(result) => pending.push((Rc::clone(result), in_parameter)),
                 _ => {}
             }

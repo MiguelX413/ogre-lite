@@ -15,6 +15,7 @@
 //! assert_eq!(checked.type_of(1), Some("U24 -> U24"));
 //! ```
 
+mod actions;
 mod blocks;
 mod classes;
 mod conversions;

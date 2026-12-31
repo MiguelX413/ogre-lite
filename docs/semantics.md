@@ -158,6 +158,11 @@ const add_zero: ∀T where T is Add. T -> T := x => T::zero + x;
 | `ret;`, or no final action | `M::pure(())` |
 | `if c then a` as a step or final action | `if c then a else M::pure(())` |
 
+- The branches of an `if` that is a step can leave out `else` too, as in
+  `if a then b else if c then d`.
+- A step other than the last whose result isn't `()` gives a warning, since nothing uses it.
+  `let _ <- a;` drops a result on purpose.
+- `@{ }` and `>>=` always use the standard `Monad`. The compiler supplies its instance for `IO`.
 - `ret` ends only the block directly around it. Statements after it never run, which is a
   warning.
 - A plain block inside `@{ }` is pure and can't use `<-` or `ret`.

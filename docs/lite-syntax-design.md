@@ -241,7 +241,7 @@ it allows:
 
 A final expression without a semicolon is an action that supplies the result.
 Without one, the result is unit. As a step, `if` without `else` does nothing when
-its condition is false.
+its condition is false, and the same goes for its branches.
 
 The marker applies only to the block right after it and doesn't extend to nested
 blocks or conditional branches. Write
@@ -251,8 +251,8 @@ action block, so `<-` and `ret` are errors directly inside it. `ret` ends only t
 action block that directly contains it, never an enclosing block or closure.
 
 The syntax isn't tied to IO: it works for any type with an instance of `Monad`, whose
-`pure` and `>>=` join the steps. See the [semantics](semantics.md#actions). Checking that
-steps are actions is part of type checking. Statements after `ret` are retained with a
+`pure` and `>>=` join the steps. See the [semantics](semantics.md#actions). [Type
+checking](type-checking.md#actions) covers which actions fit together. Statements after `ret` are retained with a
 warning.
 
 ## Conditionals

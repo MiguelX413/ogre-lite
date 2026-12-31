@@ -1,6 +1,6 @@
 //! Checks classes, instances and `T is Class`.
 
-use crate::declarations::Checker;
+use crate::declarations::{Checker, PRELUDE};
 use crate::diagnostics::DiagnosticKind;
 use crate::evaluate::{Stop, variable};
 use crate::infer::function;
@@ -402,6 +402,10 @@ impl Checker<'_> {
             return;
         };
         let ty = self.look(&ty, span);
+        // The compiler joins the actions of `IO`.
+        if self.context.file == PRELUDE && matches!(*ty, Value::Builtin(_)) {
+            return;
+        }
         let Value::New {
             definition,
             arguments,

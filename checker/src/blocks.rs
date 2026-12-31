@@ -8,7 +8,7 @@ use ast::{Binding, ExprId, StmtId, StmtKind};
 use std::rc::Rc;
 
 impl<'a> Checker<'a> {
-    fn statement(&self, file: usize, id: StmtId) -> &'a StmtKind {
+    pub(crate) fn statement(&self, file: usize, id: StmtId) -> &'a StmtKind {
         let ast = self.sources[file].file.ast();
         &ast.statement(id).expect("statement in this file").kind
     }
@@ -30,7 +30,7 @@ impl<'a> Checker<'a> {
         }
         self.context.environment = outer;
     }
-    fn check_statement(&mut self, id: StmtId) {
+    pub(crate) fn check_statement(&mut self, id: StmtId) {
         match self.statement(self.context.file, id) {
             StmtKind::Let(binding) => self.check_let(binding),
             StmtKind::Type(binding) => self.check_local_type(binding),
