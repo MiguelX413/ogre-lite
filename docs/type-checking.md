@@ -170,6 +170,9 @@ const f: Option(U8) -> U8 := match {    # error: nothing covers `Option::none()`
 ```
 
 - Numbers can be covered by listing all of them, so `0` and `1` cover a `Bool`.
+- Values that the condition of a type rules out can be left out, so `1` covers
+  `(n: U1) where n != 0`. A closure for such a value is never called. If the compiler can't prove
+  that a value is impossible, it must be covered.
 - Closures run in order, so one whose values are all covered by earlier ones is never called.
   This is the warning `UnreachableClosure`.
 - The search for missing values has a limit, and reaching it is an error. Very long lists of

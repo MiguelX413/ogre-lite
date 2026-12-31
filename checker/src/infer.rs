@@ -72,6 +72,9 @@ impl Checker<'_> {
                 }
                 None => self.check_block(id, statements, *tail, expected),
             },
+            ExprKind::Call { callee, argument } if self.is_match(*callee) => {
+                self.match_value(*callee, *argument, expected);
+            }
             ExprKind::Call { callee, argument } => {
                 let found = self.call(*callee, *argument, Some(expected));
                 let found = self.inferred(id, found);
@@ -87,6 +90,7 @@ impl Checker<'_> {
     fn passes_type_on(&self, id: ExprId) -> bool {
         match self.kind(self.at(id)) {
             ExprKind::If { .. } | ExprKind::Block { marker: None, .. } => true,
+            ExprKind::Call { callee, .. } => self.is_match(*callee),
             ExprKind::Group { expression, .. } => {
                 !self.is_named(*expression) && self.named_type(self.at(id)).is_none()
             }
@@ -166,6 +170,11 @@ impl Checker<'_> {
                 } else {
                     self.infer(*expression)
                 }
+            }
+            ExprKind::Call { callee, argument } if self.is_match(*callee) => {
+                let result = self.open_type(span);
+                self.match_value(*callee, *argument, &result);
+                result
             }
             ExprKind::Call { callee, argument } => self.call(*callee, *argument, None),
             ExprKind::Arrow {
@@ -284,6 +293,22 @@ impl Checker<'_> {
         }
         let ty = self.signature(file, index);
         self.look_whole(&ty, span)
+    }
+    fn is_match(&self, id: ExprId) -> bool {
+        let id = self.without_parentheses(id);
+        matches!(self.kind(self.at(id)), ExprKind::Match { .. })
+    }
+    /// Checks `match { ... }(value)`. The type of the value comes first, since its conditions
+    /// can rule out some cases.
+    fn match_value(&mut self, callee: ExprId, argument: ExprId, result: &ValueRef) {
+        let ty = self.infer_whole(argument);
+        self.check(callee, &function(ty, Rc::clone(result)));
+    }
+    /// The type of an expression with its conditions.
+    pub(crate) fn infer_whole(&mut self, id: ExprId) -> ValueRef {
+        let ty = self.infer(id);
+        let inner = self.at(self.without_parentheses(id));
+        self.promised.get(&inner).cloned().unwrap_or(ty)
     }
     fn call(&mut self, callee: ExprId, argument: ExprId, expected: Option<&ValueRef>) -> ValueRef {
         self.note_argument(callee, argument);

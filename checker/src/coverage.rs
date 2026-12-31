@@ -4,10 +4,13 @@
 //! columns for what those patterns contain, one kind of value at a time, until no columns
 //! are left. A value that no row fits is then an example of what is missing.
 
+use crate::arithmetic::{Formula, Linear};
+use crate::constraints::Constrained;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
+use crate::facts::Proof;
 use crate::members::Target;
-use crate::value::{Location, Part, Value, ValueRef};
+use crate::value::{Environment, Location, Part, Value, ValueRef};
 use ast::{ExprId, ExprKind};
 use num_bigint::BigInt;
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,6 +20,12 @@ use syntax::{Lint, Span};
 
 /// How many rows can be looked at for one set of patterns.
 const MAX_ROWS: usize = 5_000_000;
+/// If more cases than this aren't listed, they are looked at together.
+const MAX_UNLISTED: usize = 50;
+/// How many numbers to try as an example of a missing value.
+const MAX_EXAMPLES: usize = 40;
+/// How many rows a proof counts as.
+const PROOF_ROWS: usize = 5_000;
 /// Longer examples of missing values are cut off.
 const MAX_EXAMPLE: usize = 100;
 
@@ -30,6 +39,10 @@ enum Shape {
     Parts(Vec<Shape>),
     /// `Type::new(shape)`
     New(Rc<Shape>),
+    /// Any number other than these. This is only in examples.
+    Except(Rc<BTreeSet<BigInt>>),
+    /// One of several cases that no pattern lists. This is only in examples.
+    Unlisted(usize),
 }
 
 /// The kinds of values in the first column.
@@ -48,7 +61,7 @@ type Row = Vec<Shape>;
 fn fits_anything(shape: &Shape) -> bool {
     match shape {
         Shape::Any => true,
-        Shape::Number(_) | Shape::Case(..) => false,
+        Shape::Number(_) | Shape::Case(..) | Shape::Except(_) | Shape::Unlisted(_) => false,
         Shape::Parts(parts) => parts.iter().all(fits_anything),
         Shape::New(contents) => fits_anything(contents),
     }
@@ -102,7 +115,7 @@ fn column(rows: &[Row]) -> Column {
     let mut column = Column::Any;
     for first in rows.iter().filter_map(|row| row.first()) {
         match first {
-            Shape::Any => {}
+            Shape::Any | Shape::Except(_) | Shape::Unlisted(_) => {}
             Shape::New(_) => return Column::New,
             Shape::Parts(parts) => return Column::Parts(parts.len()),
             Shape::Case(index, _) => {
@@ -127,7 +140,10 @@ fn column(rows: &[Row]) -> Column {
 /// The limit on rows was reached.
 struct TooMany;
 
-impl Checker<'_> {
+/// Looks at a missing value, and returns whether to stop searching for others.
+type Visit<'v, 'a> = dyn FnMut(&mut Checker<'a>, Row, &mut usize) -> Result<bool, TooMany> + 'v;
+
+impl<'a> Checker<'a> {
     /// Checks the patterns of a `match`, or the single one of a closure or `let`.
     pub(crate) fn check_coverage(&mut self, ty: &ValueRef, patterns: &[ExprId], span: Span) {
         // An error already leaves the types or the patterns unclear.
@@ -147,7 +163,8 @@ impl Checker<'_> {
             Ok(None) => {}
             Ok(Some(example)) => {
                 let mut text = String::new();
-                self.write_shape(&example[0], ty, true, &mut text);
+                let example = self.example(&example[0], ty);
+                self.write_shape(&example, ty, true, &mut text);
                 self.report(DiagnosticKind::NotCovered { example: text }, span);
             }
             Err(TooMany) => return self.report(DiagnosticKind::TooManySteps, span),
@@ -272,27 +289,48 @@ impl Checker<'_> {
         types: &[ValueRef],
         budget: &mut usize,
     ) -> Result<Option<Row>, TooMany> {
-        *budget = budget.saturating_sub(rows.len() + 1);
-        if *budget == 0 {
-            return Err(TooMany);
-        }
-        crate::grow(|| self.find_missing_inner(rows, wanted, types, budget))
+        let mut example = None;
+        self.visit_missing(rows, wanted, types, budget, &mut |_, row, _| {
+            example = Some(row);
+            Ok(true)
+        })?;
+        Ok(example)
     }
-    fn find_missing_inner(
+    /// Visits the values that fit the wanted patterns and none of the rows.
+    fn visit_missing(
         &mut self,
         rows: &[Row],
         wanted: &[Shape],
         types: &[ValueRef],
         budget: &mut usize,
-    ) -> Result<Option<Row>, TooMany> {
-        if rows.iter().any(|row| row.iter().all(fits_anything)) {
-            return Ok(None);
+        visit: &mut Visit<'_, 'a>,
+    ) -> Result<bool, TooMany> {
+        *budget = budget.saturating_sub(rows.len() + 1);
+        if *budget == 0 {
+            return Err(TooMany);
         }
-        let Some(((first, _), (ty, rest_types))) = wanted.split_first().zip(types.split_first())
+        crate::grow(|| self.visit_missing_inner(rows, wanted, types, budget, visit))
+    }
+    fn visit_missing_inner(
+        &mut self,
+        rows: &[Row],
+        wanted: &[Shape],
+        types: &[ValueRef],
+        budget: &mut usize,
+        visit: &mut Visit<'_, 'a>,
+    ) -> Result<bool, TooMany> {
+        if rows.iter().any(|row| row.iter().all(fits_anything)) {
+            return Ok(false);
+        }
+        let Some(((first, _), (whole, rest_types))) = wanted.split_first().zip(types.split_first())
         else {
-            return Ok(rows.is_empty().then(Vec::new));
+            return if rows.is_empty() {
+                visit(self, Vec::new(), budget)
+            } else {
+                Ok(false)
+            };
         };
-        let ty = self.unconstrained(ty);
+        let ty = self.unconstrained(whole);
         let kinds = self.kinds(rows, first, &ty);
         // The rows for values that aren't listed.
         let general: Vec<Row> = rows
@@ -309,7 +347,7 @@ impl Checker<'_> {
         for kind in kinds {
             let Some(contents) = self.contents_of(&kind, &ty) else {
                 // Without its type, nothing can be said about it.
-                return Ok(None);
+                return Ok(false);
             };
             let count = contents.len();
             let mut types = contents;
@@ -325,26 +363,41 @@ impl Checker<'_> {
                 *budget = budget.saturating_sub(rows.len());
                 narrow(rows, &kind)
             };
-            if let Some(mut found) = self.find_missing(&narrowed, &wanted, &types, budget)? {
-                let rest = found.split_off(count);
-                let first = match kind {
-                    Shape::Case(index, _) => Shape::Case(index, Rc::new(single(found))),
-                    Shape::New(_) => Shape::New(Rc::new(single(found))),
-                    Shape::Parts(_) => Shape::Parts(found),
-                    Shape::Any => self.unlisted(rows, first, &ty),
-                    Shape::Number(_) => kind,
-                };
-                return Ok(Some(std::iter::once(first).chain(rest).collect()));
+            let is_found = self.visit_missing(
+                &narrowed,
+                &wanted,
+                &types,
+                budget,
+                &mut |checker, mut row, budget| {
+                    let rest = row.split_off(count);
+                    let first = match kind {
+                        Shape::Case(index, _) => Shape::Case(index, Rc::new(single(row))),
+                        Shape::New(_) => Shape::New(Rc::new(single(row))),
+                        Shape::Parts(_) => Shape::Parts(row),
+                        Shape::Any => unlisted(rows, first),
+                        _ => kind.clone(),
+                    };
+                    if checker.is_ruled_out(&first, whole, budget) {
+                        return Ok(false);
+                    }
+                    let row = std::iter::once(first).chain(rest).collect();
+                    visit(checker, row, budget)
+                },
+            )?;
+            if is_found {
+                return Ok(true);
             }
         }
-        Ok(None)
+        Ok(false)
     }
     /// The kinds of values to look at separately. `Any` stands for those in no row.
     fn kinds(&self, rows: &[Row], wanted: &Shape, ty: &Value) -> Vec<Shape> {
         let any = || Rc::new(Shape::Any);
         match wanted {
             Shape::Any => {}
-            Shape::Number(_) => return vec![wanted.clone()],
+            Shape::Number(_) | Shape::Except(_) | Shape::Unlisted(_) => {
+                return vec![wanted.clone()];
+            }
             Shape::Case(index, _) => return vec![Shape::Case(*index, any())],
             Shape::Parts(parts) => return vec![Shape::Parts(vec![Shape::Any; parts.len()])],
             Shape::New(_) => return vec![Shape::New(any())],
@@ -359,11 +412,13 @@ impl Checker<'_> {
                 } else {
                     0
                 };
-                let mut kinds: Vec<_> = (0..count)
-                    .filter(|index| listed.contains(index))
-                    .map(|index| Shape::Case(index, any()))
-                    .collect();
-                if listed.len() < count {
+                let (mut kinds, others): (Vec<_>, Vec<_>) =
+                    (0..count).map(|index| Shape::Case(index, any())).partition(
+                        |kind| matches!(kind, Shape::Case(index, _) if listed.contains(index)),
+                    );
+                if others.len() <= MAX_UNLISTED {
+                    kinds.extend(others);
+                } else {
                     kinds.push(Shape::Any);
                 }
                 kinds
@@ -381,7 +436,9 @@ impl Checker<'_> {
     /// The types of what a kind of value contains.
     fn contents_of(&mut self, kind: &Shape, ty: &ValueRef) -> Option<Vec<ValueRef>> {
         match (kind, &**ty) {
-            (Shape::Any | Shape::Number(_), _) => Some(Vec::new()),
+            (Shape::Any | Shape::Number(_) | Shape::Except(_) | Shape::Unlisted(_), _) => {
+                Some(Vec::new())
+            }
             (Shape::Case(index, _), Value::Sum(parts)) => {
                 Some(vec![Rc::clone(&parts.get(*index)?.ty)])
             }
@@ -403,34 +460,123 @@ impl Checker<'_> {
         let width = u32::try_from(width).ok().filter(|width| *width < 64)?;
         Some(BigInt::from(1_u64 << width))
     }
-    /// A value of the first column that no row lists.
-    fn unlisted(&self, rows: &[Row], wanted: &Shape, ty: &Value) -> Shape {
-        if !matches!(wanted, Shape::Any) {
-            return wanted.clone();
+    /// Whether the conditions of a type can't be true for the values of this shape.
+    fn is_ruled_out(&mut self, shape: &Shape, ty: &ValueRef, budget: &mut usize) -> bool {
+        let Value::Where(Constrained { condition, .. }) = &*self.normal(ty) else {
+            return false;
+        };
+        let mut known = Known {
+            at: Some(*condition),
+            ..Known::default()
+        };
+        self.value_of(shape, ty, &mut known);
+        if let Some(result) = self.meets_known(&known) {
+            return !result;
         }
-        match column(rows) {
-            Column::Cases(listed) => (0..=listed.len())
-                .find(|index| !listed.contains(index))
-                .map_or(Shape::Any, |index| Shape::Case(index, Rc::new(Shape::Any))),
-            Column::Numbers(listed) => {
-                let mut number = BigInt::from(0_u32);
-                while listed.contains(&number) {
-                    number += 1_u32;
-                }
-                // An `I8` with every number from 0 up can still be negative.
-                if let Value::Integer { signed: true, .. } = ty
-                    && let Some(count) = self.count(ty)
-                    && &number * 2_u32 >= count
-                {
-                    number = BigInt::from(-1_i32);
-                    while listed.contains(&number) {
-                        number -= 1_u32;
-                    }
-                }
-                Shape::Number(number)
+        *budget = budget.saturating_sub(PROOF_ROWS);
+        let proof = self.find_proof(&Environment::default(), |checker, terms| {
+            let mut all = Vec::new();
+            for (value, ty) in &known.types {
+                all.push(checker.meets(terms, ty, value, true));
             }
-            Column::Any | Column::New | Column::Parts(_) => Shape::Any,
+            for (value, ty, listed) in &known.numbers {
+                let number = checker.number(terms, Ok(Rc::clone(value)), ty, &mut all);
+                all.push(outside_all(&number, listed));
+            }
+            Formula::All(all)
+        });
+        proof == Proof::Found
+    }
+    /// Whether the conditions are true, if they can be computed without looking at which
+    /// numbers are listed.
+    fn meets_known(&mut self, known: &Known) -> Option<bool> {
+        let mut result = known.numbers.is_empty().then_some(true);
+        for (value, ty) in &known.types {
+            match self.meets_directly(ty, value) {
+                Some(true) => {}
+                Some(false) => return Some(false),
+                None => result = None,
+            }
         }
+        result
+    }
+    /// A value of this shape, with an unknown one for each part that can be anything.
+    fn value_of(&mut self, shape: &Shape, whole: &ValueRef, known: &mut Known) -> ValueRef {
+        let ty = self.unconstrained(whole);
+        let value = match (shape, &*ty) {
+            (Shape::Number(number), _) => Rc::new(Value::Number(number.clone())),
+            (Shape::Parts(shapes), Value::Product(parts)) => {
+                let parts = shapes.iter().zip(parts);
+                let values = parts.map(|(shape, part)| self.value_of(shape, &part.ty, known));
+                Rc::new(Value::Tuple(values.collect()))
+            }
+            (Shape::Case(index, contents), Value::Sum(parts)) => Rc::new(Value::Case {
+                index: *index,
+                contents: self.value_of(contents, &parts[*index].ty, known),
+            }),
+            (Shape::New(contents), _) => match self.opened(&ty) {
+                Some(inner) => self.value_of(contents, &inner, known),
+                None => Rc::new(Value::Later),
+            },
+            _ => match known.at {
+                Some(at) => self.fixed(at),
+                None => Rc::new(Value::Later),
+            },
+        };
+        if let Shape::Except(listed) = shape {
+            let listed = Rc::clone(listed);
+            known.numbers.push((Rc::clone(&value), ty, listed));
+        }
+        if let Value::Where(_) = &*self.normal(whole) {
+            known.types.push((Rc::clone(&value), Rc::clone(whole)));
+        }
+        value
+    }
+    /// Picks numbers for an example of a missing value.
+    fn example(&mut self, shape: &Shape, ty: &ValueRef) -> Shape {
+        for index in 0..MAX_EXAMPLES {
+            let Some(example) = self.with_numbers(shape, ty, index) else {
+                break;
+            };
+            let mut known = Known::default();
+            self.value_of(&example, ty, &mut known);
+            if self.meets_known(&known) != Some(false) {
+                return example;
+            }
+        }
+        shape.clone()
+    }
+    /// Uses a certain one of the numbers that aren't listed, or `None` if there are too few.
+    fn with_numbers(&mut self, shape: &Shape, ty: &ValueRef, index: usize) -> Option<Shape> {
+        let ty = self.unconstrained(ty);
+        Some(match (shape, &*ty) {
+            (Shape::Except(listed), _) => {
+                // Some of the first ones may not meet a condition.
+                let last = i64::try_from(listed.len()).ok()? + 9;
+                let near = listed
+                    .iter()
+                    .flat_map(|number| [number + 1_u32, number - 1_u32]);
+                let numbers = (0..=last).chain((-last..0).rev()).map(BigInt::from);
+                let mut numbers = numbers.chain(near).filter(|number| {
+                    !listed.contains(number) && self.holds(&ty, number) != Some(false)
+                });
+                Shape::Number(numbers.nth(index)?)
+            }
+            (Shape::Parts(shapes), Value::Product(parts)) => {
+                let parts = shapes.iter().zip(parts);
+                let shapes = parts.map(|(shape, part)| self.with_numbers(shape, &part.ty, index));
+                Shape::Parts(shapes.collect::<Option<_>>()?)
+            }
+            (Shape::Case(case, contents), Value::Sum(parts)) => {
+                let contents = self.with_numbers(contents, &parts[*case].ty, index)?;
+                Shape::Case(*case, Rc::new(contents))
+            }
+            (Shape::New(contents), _) => {
+                let inner = self.opened(&ty)?;
+                Shape::New(Rc::new(self.with_numbers(contents, &inner, index)?))
+            }
+            _ => shape.clone(),
+        })
     }
 
     /// Writes a missing value as it would look in a pattern.
@@ -471,6 +617,10 @@ impl Checker<'_> {
                     self.write_shape(&contents, &inner, false, text);
                     text.push(')');
                 }
+            }
+            (Shape::Unlisted(index), _) => {
+                let case = Shape::Case(*index, Rc::new(Shape::Any));
+                self.write_shape(&case, &ty, alone, text);
             }
             (Shape::Case(index, contents), Value::Sum(parts)) => {
                 let name = format!("({})", self.show(&ty));
@@ -515,4 +665,49 @@ impl Checker<'_> {
 /// The contents of a value that contains exactly one other.
 fn single(mut row: Row) -> Shape {
     row.pop().unwrap_or(Shape::Any)
+}
+
+/// A value of the first column that no row lists.
+fn unlisted(rows: &[Row], wanted: &Shape) -> Shape {
+    if !matches!(wanted, Shape::Any) {
+        return wanted.clone();
+    }
+    match column(rows) {
+        Column::Cases(listed) => (0..=listed.len())
+            .find(|index| !listed.contains(index))
+            .map_or(Shape::Any, Shape::Unlisted),
+        Column::Numbers(listed) => Shape::Except(Rc::new(listed)),
+        Column::Any | Column::New | Column::Parts(_) => Shape::Any,
+    }
+}
+
+/// What is known about the parts of a value.
+#[derive(Default)]
+struct Known {
+    /// An expression without a type of its own, to tell unknown parts apart.
+    at: Option<Location>,
+    /// Parts whose type has conditions.
+    types: Vec<(ValueRef, ValueRef)>,
+    /// Numbers that aren't any of those listed, with their type.
+    numbers: Vec<(ValueRef, ValueRef, Rc<BTreeSet<BigInt>>)>,
+}
+
+/// The statement that a number is none of those listed.
+fn outside_all(number: &Linear, listed: &BTreeSet<BigInt>) -> Formula {
+    let mut gaps = Vec::new();
+    let mut after: Option<&BigInt> = None;
+    for next in listed {
+        if after.is_none_or(|after| after + 1_u32 != *next) {
+            let below = Formula::less(number.clone(), &next.clone().into());
+            gaps.push(Formula::All(vec![above(number, after), below]));
+        }
+        after = Some(next);
+    }
+    gaps.push(above(number, after));
+    Formula::Any(gaps)
+}
+fn above(number: &Linear, limit: Option<&BigInt>) -> Formula {
+    limit.map_or(Formula::constant(true), |limit| {
+        Formula::less(limit.clone().into(), number)
+    })
 }

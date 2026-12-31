@@ -105,6 +105,19 @@ impl Checker<'_> {
         }
     }
 
+    /// Whether a value meets the conditions of its type, if that can be computed.
+    pub(crate) fn meets_directly(&mut self, ty: &ValueRef, value: &ValueRef) -> Option<bool> {
+        let mut all = Some(true);
+        for condition in self.conditions_for(ty, value) {
+            let result = self.attempt(|checker| checker.compute_lazy(&condition));
+            match result.and_then(|result| truth(&self.force(&result))) {
+                Some(true) => {}
+                Some(false) => return Some(false),
+                None => all = None,
+            }
+        }
+        all
+    }
     /// Requires the value of an expression to meet the conditions of a type.
     pub(crate) fn require_conditions(&mut self, id: ExprId, ty: &ValueRef) {
         let environment = self.context.environment.clone();
@@ -131,12 +144,9 @@ impl Checker<'_> {
         }
         let value = self.attempt(|checker| checker.evaluate(at, environment));
         let value = value.unwrap_or_else(|| Rc::new(Value::Later));
-        for condition in self.conditions_for(ty, &value) {
-            let result = self.attempt(|checker| checker.compute_lazy(&condition));
-            if result.is_some_and(|result| truth(&self.force(&result)) == Some(false)) {
-                let ty = self.show(ty);
-                return self.report(DiagnosticKind::UnmetCondition { ty }, span);
-            }
+        if self.meets_directly(ty, &value) == Some(false) {
+            let ty = self.show(ty);
+            return self.report(DiagnosticKind::UnmetCondition { ty }, span);
         }
         let proof = self.find_proof(environment, |checker, terms| {
             checker.meets(terms, ty, &value, false)

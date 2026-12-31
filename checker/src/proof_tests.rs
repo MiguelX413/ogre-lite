@@ -130,6 +130,61 @@ fn claims_hold_for_the_rest_of_a_block() {
     assert_eq!(problems(source), [("this claim is false".to_owned(), 38)]);
 }
 
+#[test]
+fn impossible_cases_can_be_left_out() {
+    for source in [
+        "const f: (n: U1) where n != 0 -> U8 := match { 1 => 5 };",
+        "const f: Below(3) -> U8 := match { 0 => 5, 2 => 7, 1 => 6 };",
+        "const f: (n: Int) where 5 <= n <= 6 -> U8 := match { 5 => 1, 6 => 2 };",
+        "const f: Option(Below(2)) -> U8 := match { Option::none() => 9, Option::some(0) => 1, Option::some(1) => 2 };",
+        "type Pair := (a: U1) × (b: U1) where a <= b;
+         const f: Pair -> U8 := match { Pair::new((a := 0, b := _)) => 1, Pair::new((a := 1, b := 1)) => 2 };",
+        "const f: (o: U1 ⨿ U1) where match { (U1 ⨿ U1)::0(_) => true, (U1 ⨿ U1)::1(_) => false }(o) -> U8
+            := match { (U1 ⨿ U1)::0(n) => U8::from(n) };",
+        "const f: (a: Positive) × (b: Below(2)) where a <= b -> U8 := match { (a := 1, b := 1) => 2 };",
+        "const one: Below(3) -> U8 := n => if n == 0 then 0 else match { 1 => 5, 2 => 6, 0 => 7 }(n);",
+    ] {
+        assert_constraint_problems(source, &[]);
+    }
+    for (source, example) in [
+        ("const f: NonZero -> U8 := match { 1 => 5 };", "2"),
+        ("const f: Below(3) -> U8 := match { 0 => 5, 1 => 6 };", "2"),
+        // The numbers near 0 don't meet the condition.
+        (
+            "const f: (n: U8) where n > 100 -> U8 := match { 101 => 5 };",
+            "102",
+        ),
+        (
+            "const f: (n: Int) where n < 0 -> U8 := match { -1 => 5 };",
+            "-2",
+        ),
+        (
+            "const f: (a: U1) × (b: U1) where a <= b -> U8 := match { (a := 0, b := 0) => 2, (a := 1, b := _) => 1 };",
+            "(a := 0, b := 1)",
+        ),
+        (
+            "const f: Option(NonZero) -> U8 := match { Option::some(n) => n };",
+            "Option::none()",
+        ),
+        // A condition that can't be decided doesn't rule anything out.
+        (
+            "const f: (n: U8) where n * n != 4 -> U8 := match { 0 => 1, 1 => 2 };",
+            "3",
+        ),
+    ] {
+        assert_constraint_problems(source, &[&format!("nothing covers `{example}`")]);
+    }
+    let source = "const f: (n: U1) where n != 0 -> U8 := match { 1 => 5, 0 => 6 };";
+    let file = parse_file(source);
+    let checked = check(&file, &resolve(&file));
+    let [warning] = checked.diagnostics() else {
+        panic!("{:?}", checked.diagnostics());
+    };
+    let lint = DiagnosticKind::Lint(syntax::Lint::UnreachableClosure);
+    assert_eq!(warning.kind, lint);
+    assert_eq!(&source[warning.span.byte_start..warning.span.byte_end], "0");
+}
+
 /// Makes programs, and works out what they do.
 struct Random {
     state: u64,
@@ -350,6 +405,10 @@ fn conditions_of_types_are_proven_and_used() {
         "const f: Option(NonZero) -> U8 := match { Option::none() => 0, Option::some(n) => 9 / n };",
         "const f: NonZero -> IO(NonZero) := n => @{ ret n; };",
         "const f := (n: U8) => { let m := at_least_one(n); 100 / m };",
+        "const f: Option(U8) -> NonZero := o => match {
+            Option::none() => 1,
+            Option::some(n) => if n == 0 then 1 else n,
+        }(o);",
     ] {
         assert_constraint_problems(source, &[]);
     }
