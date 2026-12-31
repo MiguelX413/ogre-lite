@@ -492,3 +492,58 @@ fn matches_check_their_closures_and_commas() {
     }
     assert!(builder.alloc(function(second, comma), span(0, 14)).is_ok());
 }
+
+#[test]
+fn documentation_offsets_do_not_depend_on_comment_storage() {
+    for newline in ["\n", "\r\n", "\r"] {
+        let cases = [
+            vec![
+                "/// ```error".to_owned(),
+                "/// true".to_owned(),
+                "/// ```".to_owned(),
+            ],
+            vec![["/** é", " * ```error", " * true", " * ```", " */"].join(newline)],
+            vec![["/**", "    ```error", "    true", "    ```", "*/"].join(newline)],
+            vec![["/** ```error", " true", " ```", " */"].join(newline)],
+        ];
+        for comments in cases {
+            let prefix = format!("/* 😀 */{newline}");
+            let source = format!("{prefix}{}", comments.join(newline));
+            let mut builder = AstBuilder::new(&source);
+            let mut offset = prefix.len();
+            for text in &comments {
+                let mut start = LineColumn::default();
+                start.advance(&source[..offset]);
+                let mut end = start;
+                end.advance(text);
+                let kind = if text.starts_with("///") {
+                    syntax::Comment::Line { doc: true }
+                } else {
+                    syntax::Comment::Block {
+                        doc: true,
+                        unterminated: None,
+                    }
+                };
+                builder
+                    .add_comment(AstComment {
+                        text,
+                        kind,
+                        span: Span::new(start, end, offset, offset + text.len()),
+                    })
+                    .unwrap();
+                offset += text.len() + newline.len();
+            }
+            let ast = builder.finish();
+            let examples = ast.examples();
+            assert_eq!(examples.len(), 1, "{source}");
+            let example = &examples[0];
+            let start = source.find("true").unwrap();
+            assert_eq!(example.lines.len(), 1, "{source}");
+            assert_eq!(example.lines[0], start..start + 4, "{source}");
+            assert_eq!(example.start, source.find("```").unwrap());
+            assert!(example.expects_error);
+            let masked = example.source(&source);
+            assert_eq!(&masked[start..], "true");
+        }
+    }
+}

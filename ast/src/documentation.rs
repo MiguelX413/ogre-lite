@@ -10,7 +10,13 @@ const FENCE: &str = "```";
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Documentation<'src> {
     pub span: Span,
-    lines: Vec<&'src str>,
+    lines: Vec<Line<'src>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Line<'src> {
+    text: &'src str,
+    start: usize,
 }
 
 /// What a line has to do with code blocks.
@@ -36,19 +42,20 @@ impl Ast<'_> {
                 Comment::Line { doc: true } => {
                     let text = &comment.text[3..];
                     let text = text.strip_prefix(' ').unwrap_or(text);
+                    let start = comment.span.byte_end - text.len();
                     let line = comment.span.start.line;
                     match found.last_mut() {
                         Some(last)
                             if last_line.is_some_and(|last| last + 1 == line)
                                 && self.is_blank(last.span.byte_end, comment.span.byte_start) =>
                         {
-                            last.lines.push(text);
+                            last.lines.push(Line { text, start });
                             last.span.end = comment.span.end;
                             last.span.byte_end = comment.span.byte_end;
                         }
                         _ => found.push(Documentation {
                             span: comment.span,
-                            lines: vec![text],
+                            lines: vec![Line { text, start }],
                         }),
                     }
                     last_line = Some(line);
@@ -70,7 +77,7 @@ impl Ast<'_> {
     pub fn examples(&self) -> Vec<DocumentationExample> {
         self.documentation()
             .iter()
-            .flat_map(|doc| doc.examples(self.source))
+            .flat_map(Documentation::examples)
             .collect()
     }
     /// Whether there is no code or comment between two places.
@@ -81,49 +88,66 @@ impl Ast<'_> {
 }
 
 /// The lines of a `/** */`. If all of them start with a `*`, that is not part of the text.
-fn block_lines<'src>(comment: &AstComment<'src>) -> Vec<&'src str> {
+fn block_lines<'src>(comment: &AstComment<'src>) -> Vec<Line<'src>> {
     // In `/**/`, the second `*` belongs to the end.
     if comment.text == "/**/" {
         return Vec::new();
     }
     let text = &comment.text[3..];
-    let mut lines = split_lines(text.strip_suffix("*/").unwrap_or(text));
-    lines[0] = lines[0].trim();
+    let mut lines = split_lines(
+        text.strip_suffix("*/").unwrap_or(text),
+        comment.span.byte_start + 3,
+    );
+    let first = &mut lines[0];
+    let trimmed = first.text.trim_start();
+    first.start += first.text.len() - trimmed.len();
+    first.text = trimmed.trim_end();
     let is_starred = lines[1..]
         .iter()
-        .map(|line| line.trim_start())
+        .map(|line| line.text.trim_start())
         .all(|line| line.is_empty() || line.starts_with('*'));
     if is_starred {
         for line in &mut lines[1..] {
-            let text = line.trim_start();
+            let text = line.text.trim_start();
             let text = text.strip_prefix('*').unwrap_or(text);
-            *line = text.strip_prefix(' ').unwrap_or(text);
+            let text = text.strip_prefix(' ').unwrap_or(text);
+            line.start += line.text.len() - text.len();
+            line.text = text;
         }
     }
     // The indent of the comment itself isn't part of the text.
-    let indent = |line: &&str| line.len() - line.trim_start_matches([' ', '\t']).len();
-    let shared = lines[1..].iter().filter(|line| !line.trim().is_empty());
+    let indent =
+        |line: &Line<'_>| line.text.len() - line.text.trim_start_matches([' ', '\t']).len();
+    let shared = lines[1..]
+        .iter()
+        .filter(|line| !line.text.trim().is_empty());
     let shared = shared.map(indent).min().unwrap_or(0);
     for line in &mut lines[1..] {
-        *line = line.get(shared..).unwrap_or_default();
+        let text = line.text.get(shared..).unwrap_or_default();
+        line.start += line.text.len() - text.len();
+        line.text = text;
     }
     lines
 }
 
 /// Splits at every line break of the language.
-fn split_lines(text: &str) -> Vec<&str> {
+fn split_lines(text: &str, mut start: usize) -> Vec<Line<'_>> {
     let mut lines = Vec::new();
     let mut rest = text;
     while let Some(end) = rest.find(['\n', '\r']) {
-        lines.push(&rest[..end]);
+        lines.push(Line {
+            text: &rest[..end],
+            start,
+        });
         let length = if rest[end..].starts_with("\r\n") {
             2
         } else {
             1
         };
         rest = &rest[end + length..];
+        start += end + length;
     }
-    lines.push(rest);
+    lines.push(Line { text: rest, start });
     lines
 }
 
@@ -131,7 +155,7 @@ impl Documentation<'_> {
     fn roles(&self) -> Vec<Role> {
         let mut open = None;
         let roles = self.lines.iter().map(|line| {
-            let line = line.trim();
+            let line = line.text.trim();
             let words = line.trim_start_matches('`');
             let fence = line.len() - words.len();
             match open {
@@ -155,36 +179,24 @@ impl Documentation<'_> {
         roles.collect()
     }
     /// Ogre examples, with source byte ranges for each line after its comment marker.
-    fn examples(&self, source: &str) -> Vec<DocumentationExample> {
+    fn examples(&self) -> Vec<DocumentationExample> {
         let mut examples = Vec::new();
         let mut current = None;
         for (line, role) in self.lines.iter().zip(self.roles()) {
             match role {
                 Role::Start { is_ogre: true } => {
-                    let Some(offset) =
-                        (line.as_ptr() as usize).checked_sub(source.as_ptr() as usize)
-                    else {
-                        continue;
-                    };
                     current = Some(DocumentationExample {
                         lines: Vec::new(),
                         expects_error: line
+                            .text
                             .split([' ', '\t', ','])
                             .any(|word| word.trim_start_matches('`') == "error"),
-                        start: offset,
+                        start: line.start,
                     });
                 }
                 Role::Code => {
                     if let Some(example) = &mut current {
-                        let Some(start) =
-                            (line.as_ptr() as usize).checked_sub(source.as_ptr() as usize)
-                        else {
-                            continue;
-                        };
-                        // Documentation borrows these slices from the original source.
-                        if source.get(start..start + line.len()) == Some(*line) {
-                            example.lines.push(start..start + line.len());
-                        }
+                        example.lines.push(line.start..line.start + line.text.len());
                     }
                 }
                 Role::End => {
@@ -206,7 +218,7 @@ impl Documentation<'_> {
         let mut text = String::new();
         let mut open = None;
         for (line, role) in self.lines.iter().zip(self.roles()) {
-            let line = line.trim_end();
+            let line = line.text.trim_end();
             let words = line.trim_start().trim_start_matches('`');
             let indent = line.len() - line.trim_start().len();
             let length = line.trim_start().len() - words.len();
