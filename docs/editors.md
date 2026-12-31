@@ -1,17 +1,51 @@
 # Editors
 
-`editors/vscode` has the colours for VS Code and the JetBrains IDEs, and `editors/vim` those for
-Vim. They only look at how the code is written, so they work in files with mistakes too.
+There are two parts, and each works without the other:
+
+- Colours, from `editors/vscode` for VS Code and the JetBrains IDEs and `editors/vim` for Vim. They
+  only look at how the code is written, so they work in files with mistakes too.
+- The [language server](#language-server), for everything that needs names and types.
+
+The server is part of the `ogre` command. This installs it, and has to be repeated after an update:
+
+```sh
+cargo install --locked --path ogre
+```
+
+It goes to `~/.cargo/bin`. An editor that was started from a menu may not look there. If it can't
+find `ogre`, use the full path.
 
 ## VS Code
 
-Run "Developer: Install Extension from Location..." from the command palette and choose
-`editors/vscode`.
+The extension needs npm to download a library for the server:
+
+```sh
+cd editors/vscode
+npm ci
+```
+
+Then run "Developer: Install Extension from Location..." from the command palette and choose
+`editors/vscode`. The setting `ogre.server.path` is for the full path of `ogre`, and "Ogre: Restart
+Language Server" starts a newly installed version.
 
 ## IntelliJ IDEA, CLion and other JetBrains IDEs
 
-In the settings, open Editor | TextMate Bundles, click the plus and choose `editors/vscode`. The
-TextMate Bundles plugin has to be on, which it is by default.
+For colours, open Editor | TextMate Bundles in the settings, click the plus and choose
+`editors/vscode`. The TextMate Bundles plugin has to be on, which it is by default.
+
+For the server, version 2026.3 or later is needed. IntelliJ IDEA comes with the plugin
+[LSP Connection Manager](https://plugins.jetbrains.com/plugin/34030-lsp-connection-manager), while
+CLion may need it installed. In the settings, open Languages & Frameworks | Language Servers, add a
+server and fill in:
+
+| Field | Value |
+| --- | --- |
+| Name | `Ogre` |
+| Executable path | The full path of `ogre` |
+| Arguments | `lsp`, instead of `--stdio` |
+| File name patterns | `*.ogre` |
+
+These settings belong to one project.
 
 ## Vim
 
@@ -23,9 +57,20 @@ filetype plugin on
 syntax on
 ```
 
+Vim needs a plugin to use a language server. With [lsp](https://github.com/yegappan/lsp), add this
+after the lines above:
+
+```vim
+packadd lsp
+call LspAddServer([#{name: 'ogre', filetype: ['ogre'], path: '/path/to/ogre', args: ['lsp']}])
+call LspOptionsSet(#{showInlayHints: v:true})
+```
+
+Its commands include `:LspHover`, `:LspGotoDefinition`, `:LspRename` and `:LspFormat`.
+
 ## Language server
 
-`ogre lsp` is a language server: an editor starts it and talks to it over standard input and
+`ogre lsp` is the language server. An editor starts it and talks to it over standard input and
 output. It gives the editor:
 
 - The problems that `ogre check` finds, while you type.

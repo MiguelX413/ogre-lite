@@ -1,7 +1,7 @@
 {
   "name": "ogre-lite",
   "displayName": "Ogre Lite",
-  "description": "Colours for Ogre Lite source files.",
+  "description": "Colours and a language server for Ogre Lite source files.",
   "version": "0.1.0",
   "publisher": "ogre-lite",
   "license": "AGPL-3.0-only",
@@ -11,11 +11,12 @@
     "url": "https://github.com/MiguelX413/ogre-lite.git"
   },
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.91.0"
   },
   "categories": [
     "Programming Languages"
   ],
+  "main": "./extension.js",
   "contributes": {
     "languages": [
       {
@@ -44,6 +45,27 @@
           100
         ]
       }
+    },
+    "commands": [
+      {
+        "command": "ogre.restartServer",
+        "title": "Restart Language Server",
+        "category": "Ogre"
+      }
+    ],
+    "configuration": {
+      "title": "Ogre",
+      "properties": {
+        "ogre.server.path": {
+          "type": "string",
+          "default": "ogre",
+          "scope": "machine",
+          "description": "The `ogre` command, as a name on your PATH or a full path."
+        }
+      }
     }
+  },
+  "dependencies": {
+    "vscode-languageclient": "12.0.0"
   }
 }

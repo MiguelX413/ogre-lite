@@ -53,7 +53,7 @@ cargo test --locked --workspace --all-features
 - [Type checking](docs/type-checking.md): what is checked, and what isn't yet
 - [Name resolution](docs/name-resolution.md)
 - [Formatting](docs/formatting.md): the style of `ogre fmt`
-- [Editors](docs/editors.md): how to get colours in yours
+- [Editors](docs/editors.md): colours and the language server
 - [Tokens](docs/lexical-spec.md) and the [expression parser](docs/expression-spec.md)
 
 ## License
