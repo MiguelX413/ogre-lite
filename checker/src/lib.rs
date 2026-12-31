@@ -16,11 +16,13 @@
 //! ```
 
 mod blocks;
+mod classes;
 mod conversions;
 mod coverage;
 mod declarations;
 mod diagnostics;
 mod display;
+mod entailment;
 mod evaluate;
 mod generics;
 mod infer;
@@ -51,8 +53,8 @@ pub struct Checked {
 }
 
 impl Checked {
-    /// The type of a declaration, by index. This is `None` if it isn't known, and for a
-    /// class or an instance.
+    /// The type of a declaration, by index. This is `None` if it isn't known, and for
+    /// an instance.
     #[must_use]
     pub fn type_of(&self, declaration: usize) -> Option<&str> {
         self.types.get(declaration)?.as_deref()

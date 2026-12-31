@@ -1,3 +1,4 @@
+use crate::classes::{Constraint, DeclarationId};
 use ast::ExprId;
 use num_bigint::BigInt;
 use resolver::Builtin;
@@ -52,6 +53,11 @@ pub(crate) enum Value {
         function: ValueRef,
         argument: ValueRef,
     },
+    /// A class with all its arguments except for the last one.
+    Class {
+        class: DeclarationId,
+        arguments: Vec<ValueRef>,
+    },
     Closure {
         closure: Location,
         environment: Environment,
@@ -86,6 +92,10 @@ pub(crate) struct ForAll {
     pub(crate) name: Location,
     /// The type of the name.
     pub(crate) kind: ValueRef,
+    /// The conditions before the dot, all of them about classes.
+    pub(crate) conditions: Vec<Location>,
+    /// What the conditions ask for, where the name is only a variable.
+    pub(crate) constraints: Vec<Constraint>,
     /// The type after the dot, where the name is only a variable.
     pub(crate) shown: ValueRef,
     /// The same type before it is computed, to compute it for a certain choice.

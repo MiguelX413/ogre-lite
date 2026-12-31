@@ -39,6 +39,35 @@ pub enum DiagnosticKind {
     RecursiveTypeNeeded,
     /// No use of a `∀` type could decide what its name stands for.
     UnusedQuantifier,
+    /// A class whose kind isn't a function to `$`.
+    ClassKind,
+    /// A class requires itself, possibly through another one.
+    CircularClass,
+    /// A class that isn't a function to a product whose parts all have names.
+    ClassContents,
+    /// Something other than a class after `is` or `instance`.
+    NotAClass,
+    /// A type doesn't have an instance that it needs.
+    NoInstance {
+        ty: String,
+        class: String,
+    },
+    /// Another instance could be for some of the same types.
+    OverlappingInstance,
+    /// An instance leaves out something that its class has.
+    MissingOperation {
+        name: String,
+    },
+    /// An instance defines something that its class doesn't have.
+    UnknownOperation {
+        name: String,
+    },
+    /// Several classes of a type have a member with this name.
+    AmbiguousMember {
+        classes: String,
+    },
+    /// Something other than `new` or a case takes a value apart in a pattern.
+    NotAConstructor,
     /// A name doesn't follow the spelling for what it stands for.
     WrongSpelling(Spelling),
     /// Two parts of a product or sum have the same name.
@@ -123,6 +152,26 @@ impl Display for DiagnosticKind {
             Self::RecursiveTypeNeeded => {
                 "this refers to itself, so its declaration must state its type"
             }
+            Self::NoInstance { ty, class } => {
+                return write!(f, "`{ty}` has no instance of `{class}`");
+            }
+            Self::MissingOperation { name } => {
+                return write!(f, "this instance needs a `{name}`");
+            }
+            Self::UnknownOperation { name } => {
+                return write!(f, "the class has no `{name}`");
+            }
+            Self::AmbiguousMember { classes } => {
+                return write!(f, "{classes} both have this, so the class must be named");
+            }
+            Self::ClassKind => "a class takes a type, so it needs a kind such as `$ -> $`",
+            Self::CircularClass => "a class can't require itself, even through another class",
+            Self::ClassContents => "a class must give a product whose parts all have names",
+            Self::NotAClass => "this isn't a class that is only missing its type",
+            Self::OverlappingInstance => {
+                "another instance could be for the same type, and there can only be one"
+            }
+            Self::NotAConstructor => "only `new` or a case can take a value apart",
             Self::UnusedQuantifier => "nothing after the dot uses this, so no use could decide it",
             Self::WrongSpelling(Spelling::Value) => {
                 "this is a value, so it needs a `snake_case` name"

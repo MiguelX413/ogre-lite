@@ -34,7 +34,7 @@ impl Checker<'_> {
             self.arguments.insert(self.at(callee), argument);
         }
     }
-    fn without_parentheses(&self, mut id: ExprId) -> ExprId {
+    pub(crate) fn without_parentheses(&self, mut id: ExprId) -> ExprId {
         while let ExprKind::Group { expression, .. } = self.kind(self.at(id)) {
             id = *expression;
         }

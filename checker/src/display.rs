@@ -1,8 +1,10 @@
+use crate::classes::{Constraint, DeclarationId};
 use crate::declarations::Checker;
-use crate::value::{Part, Value, ValueRef};
-use ast::ExprKind;
+use crate::value::{ForAll, Location, Part, Value, ValueRef};
+use ast::{Declaration, ExprKind};
 use resolver::Builtin;
 use std::fmt::Write;
+use std::rc::Rc;
 
 /// Longer types are cut off.
 const MAX_LENGTH: usize = 160;
@@ -55,17 +57,7 @@ impl Checker<'_> {
             }
             Value::ForAll(for_all) => {
                 parenthesized(place > Place::Whole, text, |text| {
-                    text.push('∀');
-                    let name = self.name_text(for_all.name);
-                    if matches!(*self.force(&for_all.kind), Value::Universe(1)) {
-                        text.push_str(name);
-                    } else {
-                        let _ = write!(text, "({name}: ");
-                        self.write(&for_all.kind, Place::Whole, text);
-                        text.push(')');
-                    }
-                    text.push_str(". ");
-                    self.write(&for_all.shown, Place::Whole, text);
+                    self.write_for_all(for_all, text);
                 });
             }
             Value::Product(parts) if parts.is_empty() => text.push_str("Unit"),
@@ -85,12 +77,10 @@ impl Checker<'_> {
                 definition,
                 arguments,
             } => {
-                text.push_str(self.name_text(definition.name));
-                for argument in arguments {
-                    text.push('(');
-                    self.write(argument, Place::Whole, text);
-                    text.push(')');
-                }
+                self.write_applied(self.name_text(definition.name), arguments, text);
+            }
+            Value::Class { class, arguments } => {
+                self.write_applied(self.class_name(*class), arguments, text);
             }
             Value::Builtin(builtin) => text.push_str(match builtin {
                 Builtin::Unsigned => "U",
@@ -128,6 +118,53 @@ impl Checker<'_> {
                 text.push(')');
             }
         });
+    }
+    /// Writes a type or class with the arguments it has.
+    fn write_applied(&self, name: &str, arguments: &[ValueRef], text: &mut String) {
+        text.push_str(name);
+        for argument in arguments {
+            text.push('(');
+            self.write(argument, Place::Whole, text);
+            text.push(')');
+        }
+    }
+    fn write_for_all(&self, for_all: &ForAll, text: &mut String) {
+        text.push('∀');
+        let name = self.name_text(for_all.name);
+        if matches!(*self.force(&for_all.kind), Value::Universe(1)) {
+            text.push_str(name);
+        } else {
+            let _ = write!(text, "({name}: ");
+            self.write(&for_all.kind, Place::Whole, text);
+            text.push(')');
+        }
+        for (index, constraint) in for_all.constraints.iter().enumerate() {
+            text.push_str(if index == 0 { " where " } else { " && " });
+            self.write_constraint(constraint, text);
+        }
+        text.push_str(". ");
+        self.write(&for_all.shown, Place::Whole, text);
+    }
+    fn write_constraint(&self, constraint: &Constraint, text: &mut String) {
+        if let Some((subject, arguments)) = constraint.arguments.split_last() {
+            self.write(subject, Place::Callee, text);
+            let class = Rc::new(Value::Class {
+                class: constraint.class,
+                arguments: arguments.to_vec(),
+            });
+            text.push_str(" is ");
+            self.write(&class, Place::Callee, text);
+        }
+    }
+    pub(crate) fn class_name(&self, class: DeclarationId) -> &str {
+        let declaration = &self.sources[class.file].file.declarations()[class.index];
+        match declaration {
+            Declaration::Class(binding) => self.name_text(Location {
+                file: class.file,
+                id: binding.pattern,
+            }),
+            _ => "_",
+        }
     }
     fn write_integer(&self, signed: bool, width: &ValueRef, text: &mut String) {
         let letter = if signed { 'I' } else { 'U' };

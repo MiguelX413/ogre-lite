@@ -56,9 +56,13 @@ impl<'file, 'src> Resolver<'file, 'src> {
             | Declaration::Instance(binding)) = declaration;
             // The head of an instance uses names, while the others introduce one.
             if matches!(declaration, Declaration::Instance(_)) {
-                self.expression(binding.pattern);
+                let mark = self.scopes.mark();
+                self.leading_quantifiers(binding.pattern);
+                self.binding(binding);
+                self.leave(mark);
+            } else {
+                self.binding(binding);
             }
-            self.binding(binding);
         }
         self.diagnostics
             .sort_by_key(|diagnostic| diagnostic.span.byte_start);
@@ -108,16 +112,19 @@ impl<'file, 'src> Resolver<'file, 'src> {
     fn binding(&mut self, binding: &Binding) {
         let mark = self.scopes.mark();
         if let Some(annotation) = &binding.annotation {
-            // The names in a leading `∀T.` are also visible in the value.
-            let mut ty = annotation.ty;
-            while let ExprKind::ForAll { binder, body, .. } = self.kind(ty) {
-                self.quantified(*binder);
-                ty = *body;
-            }
-            self.expression(ty);
+            self.leading_quantifiers(annotation.ty);
         }
         self.expression(binding.initializer);
         self.leave(mark);
+    }
+    /// Resolves the type of a binding or the head of an instance. The names in a leading `∀T.`
+    /// stay in scope, since the value can use them too.
+    fn leading_quantifiers(&mut self, mut ty: ExprId) {
+        while let ExprKind::ForAll { binder, body, .. } = self.kind(ty) {
+            self.quantified(*binder);
+            ty = *body;
+        }
+        self.expression(ty);
     }
     fn statement(&mut self, id: StmtId) {
         match &self.ast.statement(id).expect("statement in this file").kind {

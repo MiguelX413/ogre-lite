@@ -1,3 +1,4 @@
+use crate::classes::Constraint;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
 use crate::proofs::Claim;
@@ -27,6 +28,8 @@ pub(crate) enum ObligationKind {
     Covered(Vec<ExprId>),
     /// The type must be one that integers can be converted from.
     Converted,
+    /// The type must have an instance, given what is known where it is needed.
+    HasInstance(Constraint, Rc<Vec<Constraint>>),
     /// This must be true wherever the names in scope have these values.
     Proven(Claim, Environment),
 }
@@ -88,6 +91,11 @@ impl Checker<'_> {
                 ObligationKind::Computed(operator) => self.check_operator(&ty, span, operator),
                 ObligationKind::Compared => self.check_comparison(&ty, span),
                 ObligationKind::Covered(ids) => patterns.push((ty, span, ids)),
+                ObligationKind::HasInstance(constraint, assumptions) => {
+                    let outer = std::mem::replace(&mut self.context.assumptions, assumptions);
+                    self.check_has_instance(&constraint, span);
+                    self.context.assumptions = outer;
+                }
                 ObligationKind::Converted => self.check_converted(&ty, span),
                 ObligationKind::Proven(claim, environment) => {
                     claims.push((ty, span, claim, environment));
@@ -144,7 +152,12 @@ impl Checker<'_> {
             .file
             .declarations()
             .iter()
-            .any(|declaration| matches!(declaration, Declaration::Instance(_)))
+            .any(|declaration| {
+                matches!(
+                    declaration,
+                    Declaration::Class(_) | Declaration::Instance(_)
+                )
+            })
     }
     fn check_number(&mut self, ty: &ValueRef, span: Span, number: &BigInt) {
         let ty = self.look(ty, span);

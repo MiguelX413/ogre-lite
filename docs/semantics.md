@@ -110,7 +110,9 @@ checking](type-checking.md) lists what the compiler checks so far.
 
 - A class is a function from a type to a named product of operations. An instance is a
   value of that product.
-- A type has at most one instance of a class.
+- A type has at most one instance of a class. An instance can cover many types, as in
+  `instance ∀A where A is Num. ∀B where B is Num. Num(A × B) := ...;`.
+- A class can require another one: `class Ord: (T: $) where T is Eq -> $ := ...;`.
 - `T is Num` is a `Bool`, true when `T` has an instance of `Num`. It is known at compile
   time. Where it is known to be true, the class's operations work on `T`, as in
   `∀T where T is Num. T -> T -> T`.

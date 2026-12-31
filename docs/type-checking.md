@@ -134,10 +134,35 @@ const f: Option(U8) -> U8 := match {    # error: nothing covers `Option::none()`
 The compiler can't compute operators on a width that isn't known, so a generic function that
 uses them can't be called where a type or a proof needs its result yet.
 
+## Classes and instances
+
+```ogre
+class Zero: $ -> $ := T => (zero: T);
+class Sum: (T: $) where T is Zero -> $ := T => (add: T -> T -> T);
+
+instance Zero(U8) := (zero := 0);
+instance ∀A where A is Zero. ∀B where B is Zero. Zero(A × B) := (zero := (A::zero, B::zero));
+```
+
+- A class states its kind and gives a product whose parts all have names. After `where`, its
+  kind can require other classes, but not in a circle. Here every type with `Sum` must also
+  have `Zero`.
+- An instance defines exactly the operations of its class, in the same order. One with `∀`
+  covers every type that fits its head and meets its conditions.
+- Two instances of a class whose heads could fit the same type are an error, whatever their
+  conditions are.
+- `T is Sum` holds if some instance covers `T`, or if a condition around it says so. Where that
+  is needed but can't be shown, it's an error. It never decides a type that is still open.
+- `T::zero` looks through the classes that `T` has. `Zero(T)::zero` names the class, which is
+  necessary if several of them have a `zero`. `Option::map` finds operations of `Option` itself.
+
+The compiler can't compute the operations of an instance yet.
+
 ## Not checked yet
 
-Classes, `@{ }` and `where` aren't supported yet, and neither are types that depend on the
-value of an argument, such as `(n: Nat) -> U(n)`, or numbers with a fraction, strings and
-characters. Proofs only work for numbers that the compiler can compute. A declaration that
-uses one of these gets the warning `NotChecked` at the first such place. The rest of it is
-still checked, unless its stated type is what isn't supported.
+Classes don't supply operators yet. `@{ }` and other conditions after `where` aren't
+supported, and neither are types that depend on the value of an argument, such as
+`(n: Nat) -> U(n)`, or numbers with a fraction, strings and characters. Proofs only work for
+numbers that the compiler can compute. A declaration that uses one of these gets the warning
+`NotChecked` at the first such place. The rest of it is still checked, unless its stated type
+is what isn't supported.

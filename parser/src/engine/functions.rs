@@ -124,6 +124,14 @@ impl Parser<'_> {
     }
     /// Parses `∀T. body` or `∀(n: Type). body`, with an optional `where` before the dot.
     pub(super) fn for_all(&mut self, depth: usize) -> Option<ExprId> {
+        self.quantified(depth, |parser| parser.expression(0, depth + 1))
+    }
+    /// Parses a `∀` with the given parser for what comes after the dot.
+    pub(super) fn quantified(
+        &mut self,
+        depth: usize,
+        body: impl FnOnce(&mut Self) -> Option<ExprId>,
+    ) -> Option<ExprId> {
         let keyword = self.take().span;
         let token = self.current();
         let mut binder = if name(token).is_some()
@@ -148,7 +156,7 @@ impl Parser<'_> {
             let location = point(self.current_span());
             self.diagnose(DiagnosticKind::MissingDot, location);
         }
-        let body = self.expression(0, depth + 1)?;
+        let body = body(self)?;
         self.alloc(
             ExprKind::ForAll {
                 keyword,

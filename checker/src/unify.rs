@@ -1,7 +1,7 @@
 //! Compares types and works out the missing ones.
 
 use crate::declarations::Checker;
-use crate::value::{ForAll, Location, Part, Value, ValueRef};
+use crate::value::{Location, Part, Value, ValueRef};
 use resolver::Builtin;
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -11,10 +11,14 @@ use syntax::Span;
 impl Checker<'_> {
     /// A type to be worked out. If nothing decides it, the span is where to state it.
     pub(crate) fn open_type(&mut self, span: Span) -> ValueRef {
+        self.context.open.push((self.metas.len(), span));
+        self.unlisted_type()
+    }
+    /// An open type that isn't reported if nothing decides it.
+    pub(crate) fn unlisted_type(&mut self) -> ValueRef {
         let index = self.metas.len();
         self.metas.push(None);
         self.ranks.push(index);
-        self.context.open.push((index, span));
         Rc::new(Value::Meta(index))
     }
     /// The type of a number, to be worked out.
@@ -108,11 +112,7 @@ impl Checker<'_> {
                 }
                 // A local type can depend on the values around it, which aren't compared.
                 self.saw_later |= !definition.environment.is(&other.environment);
-                arguments.len() == other_arguments.len()
-                    && arguments
-                        .iter()
-                        .zip(other_arguments)
-                        .all(|(left, right)| self.unify(left, right))
+                self.unify_all(arguments, other_arguments)
             }
             (Value::Builtin(left), Value::Builtin(right)) => left == right,
             (Value::Variable(left), Value::Variable(right)) => left == right,
@@ -127,13 +127,7 @@ impl Checker<'_> {
             (_, Value::Apply { function, argument }) => self.unify_call(function, argument, &left),
             (Value::ForAll(left), Value::ForAll(right)) => self.unify_for_all(left, right),
             (Value::Number(left), Value::Number(right)) => left == right,
-            (Value::Tuple(left), Value::Tuple(right)) => {
-                left.len() == right.len()
-                    && left
-                        .iter()
-                        .zip(right)
-                        .all(|(left, right)| self.unify(left, right))
-            }
+            (Value::Tuple(left), Value::Tuple(right)) => self.unify_all(left, right),
             (
                 Value::Case { index, contents },
                 Value::Case {
@@ -141,6 +135,13 @@ impl Checker<'_> {
                     contents: other,
                 },
             ) => index == other_index && self.unify(contents, other),
+            (
+                Value::Class { class, arguments },
+                Value::Class {
+                    class: other,
+                    arguments: other_arguments,
+                },
+            ) => class == other && self.unify_all(arguments, other_arguments),
             // Whether two functions always give the same result can't be decided here.
             (
                 Value::Closure { .. }
@@ -193,6 +194,13 @@ impl Checker<'_> {
         };
         self.unify(function, &Rc::new(maker)) && self.unify(argument, last)
     }
+    fn unify_all(&mut self, left: &[ValueRef], right: &[ValueRef]) -> bool {
+        left.len() == right.len()
+            && left
+                .iter()
+                .zip(right)
+                .all(|(left, right)| self.unify(left, right))
+    }
     fn unify_parts(&mut self, left: &[Part], right: &[Part]) -> bool {
         left.len() == right.len()
             && left
@@ -202,6 +210,10 @@ impl Checker<'_> {
     }
     /// Uses a value for an open type, unless it would contain itself.
     fn solve_checked(&mut self, meta: usize, solution: &ValueRef) -> bool {
+        if self.frozen.is_some_and(|first| meta < first) {
+            self.saw_open = true;
+            return false;
+        }
         let rank = self.ranks[meta];
         let inner = RefCell::new(Vec::new());
         let is_wrong = self.any(solution, &|value| match value {
@@ -274,11 +286,6 @@ impl Checker<'_> {
                     parameter: first,
                     result: second,
                 }
-                | Value::ForAll(ForAll {
-                    kind: first,
-                    shown: second,
-                    ..
-                })
                 | Value::Apply {
                     function: first,
                     argument: second,
@@ -286,10 +293,20 @@ impl Checker<'_> {
                     pending.push(self.force(first));
                     pending.push(self.force(second));
                 }
+                Value::ForAll(for_all) => {
+                    for constraint in &for_all.constraints {
+                        let arguments = constraint.arguments.iter();
+                        pending.extend(arguments.map(|argument| self.force(argument)));
+                    }
+                    pending.push(self.force(&for_all.kind));
+                    pending.push(self.force(&for_all.shown));
+                }
                 Value::Product(parts) | Value::Sum(parts) => {
                     pending.extend(parts.iter().map(|part| self.force(&part.ty)));
                 }
-                Value::New { arguments, .. } | Value::Tuple(arguments) => {
+                Value::New { arguments, .. }
+                | Value::Class { arguments, .. }
+                | Value::Tuple(arguments) => {
                     pending.extend(arguments.iter().map(|argument| self.force(argument)));
                 }
                 _ => {}

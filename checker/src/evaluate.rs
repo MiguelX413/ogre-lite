@@ -1,8 +1,10 @@
 //! Runs expressions at compile time.
 
+use crate::classes::{Constraint, DeclarationId};
 use crate::declarations::{Checker, Progress};
+use crate::entailment::Answer;
 use crate::members::Target;
-use crate::operators::truth;
+use crate::operators::{boolean, truth};
 use crate::patterns::Fit;
 use crate::value::{Environment, Lazy, Location, NewType, Part, Value, ValueRef, Variable};
 use ast::{CompoundOp, Declaration, ExprId, ExprKind};
@@ -119,6 +121,9 @@ impl Checker<'_> {
                 operator: at,
                 first: None,
             },
+            ExprKind::Is { ty, class, .. } => {
+                return self.evaluate_is(inner(*ty), inner(*class), environment);
+            }
             ExprKind::Unary { .. } | ExprKind::Binary { .. } | ExprKind::CompareChain { .. } => {
                 return self.evaluate_operator(at, environment);
             }
@@ -128,13 +133,8 @@ impl Checker<'_> {
                 else_branch: Some(branch),
                 ..
             } => {
-                let condition = self.evaluate(inner(*condition), environment)?;
-                let chosen = match truth(&self.force(&condition)) {
-                    Some(true) => *then_branch,
-                    Some(false) => branch.expression,
-                    None => return Ok(Rc::new(Value::Later)),
-                };
-                return self.evaluate(inner(chosen), environment);
+                let branches = [inner(*then_branch), inner(branch.expression)];
+                return self.evaluate_if(inner(*condition), branches, environment);
             }
             ExprKind::Block {
                 marker: None,
@@ -145,6 +145,30 @@ impl Checker<'_> {
             _ => Value::Later,
         }))
     }
+    /// Whether a type has an instance, unless that depends on what an argument is.
+    fn evaluate_is(
+        &mut self,
+        ty: Location,
+        class: Location,
+        environment: &Environment,
+    ) -> Result<ValueRef, Stop> {
+        let Some(constraint) = self.constraint(class, ty, environment)? else {
+            return Ok(Rc::new(Value::Later));
+        };
+        let answer = self.has_instance(&constraint);
+        let mut arguments = constraint.arguments.iter();
+        let is_fixed = !arguments.any(|argument| {
+            self.any(argument, &|value| {
+                matches!(value, Value::Variable(_) | Value::Meta(_))
+            })
+        });
+        Ok(Rc::new(match answer {
+            Answer::Yes => boolean(true),
+            Answer::No if is_fixed => boolean(false),
+            Answer::TooDeep => return Err(Stop::TooManySteps),
+            _ => Value::Later,
+        }))
+    }
     /// Evaluates `Type::member`.
     fn evaluate_associated(&self, at: Location) -> Value {
         match self.members.get(&at) {
@@ -152,6 +176,19 @@ impl Checker<'_> {
             Some(Target::Case(index)) => Value::Constructor(Some(*index)),
             Some(Target::Convert(_)) => Value::Conversion(at),
             Some(Target::Part(_)) | None => Value::Later,
+        }
+    }
+    fn evaluate_if(
+        &mut self,
+        condition: Location,
+        [then_branch, else_branch]: [Location; 2],
+        environment: &Environment,
+    ) -> Result<ValueRef, Stop> {
+        let condition = self.evaluate(condition, environment)?;
+        match truth(&self.force(&condition)) {
+            Some(true) => self.evaluate(then_branch, environment),
+            Some(false) => self.evaluate(else_branch, environment),
+            None => Ok(Rc::new(Value::Later)),
         }
     }
     fn evaluate_parts(
@@ -323,7 +360,11 @@ impl Checker<'_> {
                 self.values[file][index] = Progress::Done(kept);
                 return value;
             }
-            Declaration::Class(_) | Declaration::Instance(_) => Rc::new(Value::Later),
+            Declaration::Class(_) => Rc::new(Value::Class {
+                class: DeclarationId { file, index },
+                arguments: Vec::new(),
+            }),
+            Declaration::Instance(_) => Rc::new(Value::Unknown),
         };
         self.values[file][index] = Progress::Done(Rc::clone(&value));
         Ok(value)
@@ -380,6 +421,16 @@ impl Checker<'_> {
                     arguments,
                 }
             }
+            Value::Class { class, arguments } => {
+                let mut arguments = arguments.clone();
+                arguments.push(Rc::clone(argument));
+                let class = *class;
+                let arity = self.classes.get(&class).map(|class| class.arity());
+                if arity == Some(arguments.len()) {
+                    return self.operations(&Constraint { class, arguments });
+                }
+                Value::Class { class, arguments }
+            }
             Value::Builtin(Builtin::Io) => Value::Io(Rc::clone(argument)),
             Value::Builtin(builtin) => {
                 let width = self.force(argument);
@@ -432,13 +483,22 @@ impl Checker<'_> {
             Fit::No => return Ok(None),
             Fit::Unclear => return Ok(Some(Rc::new(Value::Later))),
         };
+        let body = closure.sibling(*body);
+        self.nested(|checker| checker.evaluate(body, &environment))
+            .map(Some)
+    }
+    /// Computes something inside a call, unless there are too many around it.
+    pub(crate) fn nested(
+        &mut self,
+        compute: impl FnOnce(&mut Self) -> Result<ValueRef, Stop>,
+    ) -> Result<ValueRef, Stop> {
         if self.calls >= MAX_CALLS {
             return Err(Stop::TooManySteps);
         }
         self.calls += 1;
-        let result = self.evaluate(closure.sibling(*body), &environment);
+        let result = crate::grow(|| compute(self));
         self.calls -= 1;
-        result.map(Some)
+        result
     }
 }
 

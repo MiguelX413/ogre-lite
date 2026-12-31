@@ -6,7 +6,7 @@ use crate::evaluate::variable;
 use crate::numbers::{ObligationKind, parse};
 use crate::operators::boolean_type;
 use crate::value::{Lazy, Location, Value, ValueRef};
-use ast::{CompoundOp, ExprId, ExprKind, Name};
+use ast::{CompoundOp, Declaration, ExprId, ExprKind, Name};
 use resolver::{Builtin, Definition};
 use std::rc::Rc;
 use syntax::{Literal, Span};
@@ -143,6 +143,10 @@ impl Checker<'_> {
                 self.context.environment = outer;
                 universe(level)
             }
+            ExprKind::Is { ty, class, .. } => {
+                self.check_application(*class, *ty);
+                boolean_type()
+            }
             ExprKind::Operator { op, .. } => self.operator_function(id, *op),
             ExprKind::Unary { op, operand, .. } => self.unary(id, *op, *operand),
             ExprKind::Binary {
@@ -192,7 +196,13 @@ impl Checker<'_> {
     }
     fn infer_declaration(&mut self, file: usize, index: usize, span: Span) -> ValueRef {
         if self.is_inferring(file, index) {
-            self.report(DiagnosticKind::RecursiveTypeNeeded, span);
+            let declaration = &self.sources[file].file.declarations()[index];
+            let kind = if matches!(declaration, Declaration::Class(_)) {
+                DiagnosticKind::CircularClass
+            } else {
+                DiagnosticKind::RecursiveTypeNeeded
+            };
+            self.report(kind, span);
             return Rc::new(Value::Unknown);
         }
         let ty = self.signature(file, index);

@@ -1,7 +1,9 @@
 //! Checks `∀`, and picks what it stands for at each use.
 
+use crate::classes::Constraint;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
+use crate::entailment::Answer;
 use crate::evaluate::{Stop, variable};
 use crate::infer::universe;
 use crate::value::{Environment, ForAll, Lazy, Location, Value, ValueRef, Variable};
@@ -13,7 +15,7 @@ use syntax::Span;
 pub(crate) struct Quantified {
     pub(crate) name: Location,
     /// The type after the name, as in `∀(n: Nat).`
-    kind: Option<Location>,
+    pub(crate) kind: Option<Location>,
     pub(crate) conditions: Vec<Location>,
 }
 
@@ -42,34 +44,38 @@ impl Checker<'_> {
     }
     /// Checks a `∀` type and returns the level of its universe.
     pub(crate) fn for_all(&mut self, binder: ExprId, body: ExprId) -> ValueRef {
-        let Some(Quantified {
-            name,
-            kind,
-            conditions,
-        }) = self.quantified(self.at(binder))
-        else {
-            self.note_unknown();
+        let outer = self.context.environment.clone();
+        let Some((quantified, kind)) = self.introduce_quantified(binder) else {
             return Rc::new(Value::Unknown);
         };
-        let outer = self.context.environment.clone();
-        let kind = if let Some(kind) = kind {
-            self.type_value(kind.id).1
-        } else {
-            // `∀M. M(U8)` shows that `M` is a function.
-            self.open_type(self.span(name.id))
-        };
-        self.introduce(name, &kind, variable(name));
-        if let [condition, ..] = conditions[..] {
-            self.note_later(self.span(condition.id));
-        }
         let level = self.level(body);
         self.settle_kind(&kind);
-        self.require_mention(name, body);
+        self.require_mention(quantified.name, body);
         self.context.environment = outer;
         universe(level)
     }
+    /// Checks what comes between `∀` and the dot. This leaves the name in scope, and possibly
+    /// its kind open, since `∀M. M(U8)` only shows later that `M` is a function.
+    pub(crate) fn introduce_quantified(
+        &mut self,
+        binder: ExprId,
+    ) -> Option<(Quantified, ValueRef)> {
+        let Some(quantified) = self.quantified(self.at(binder)) else {
+            self.note_unknown();
+            return None;
+        };
+        let name = quantified.name;
+        let kind = if let Some(kind) = quantified.kind {
+            self.type_value(kind.id).1
+        } else {
+            self.open_type(self.span(name.id))
+        };
+        self.introduce(name, &kind, variable(name));
+        self.check_conditions(&quantified.conditions);
+        Some((quantified, kind))
+    }
     /// Makes whatever a kind leaves open a type, as for the `A` in `∀M. ∀A. M(A)`.
-    fn settle_kind(&mut self, kind: &ValueRef) {
+    pub(crate) fn settle_kind(&mut self, kind: &ValueRef) {
         let mut pending = vec![Rc::clone(kind)];
         while let Some(kind) = pending.pop() {
             match &*self.force(&kind) {
@@ -108,31 +114,52 @@ impl Checker<'_> {
         else {
             return Ok(Rc::new(Value::Unknown));
         };
-        if !conditions.is_empty() {
-            return Ok(Rc::new(Value::Later));
-        }
         let kind = self.locals.get(&name).cloned();
-        let shown = self.evaluate(body, &environment.with(name, variable(name)))?;
+        let inner = environment.with(name, variable(name));
+        let mut constraints = Vec::new();
+        for condition in &conditions {
+            match self.constraints(*condition, &inner)? {
+                Some(found) => constraints.extend(found),
+                None => return Ok(Rc::new(Value::Later)),
+            }
+        }
+        let shown = self.evaluate(body, &inner)?;
         Ok(Rc::new(Value::ForAll(ForAll {
             name,
             kind: kind.unwrap_or_else(|| universe(1)),
+            conditions,
+            constraints,
             shown,
             body,
             environment: environment.clone(),
         })))
     }
-    /// The type after the dot, for a certain value of the name.
-    pub(crate) fn choose(&mut self, for_all: &ForAll, choice: ValueRef, span: Span) -> ValueRef {
-        let environment = for_all.environment.with(for_all.name, Lazy::Ready(choice));
+    /// The type after the dot and the conditions before it, for a certain value of the name.
+    /// Problems were already reported where the type was written, except for too many steps,
+    /// which are reported at the end.
+    fn choose(&mut self, for_all: &ForAll, choice: &ValueRef) -> (ValueRef, Vec<Constraint>) {
+        let choice = Lazy::Ready(Rc::clone(choice));
+        let environment = for_all.environment.with(for_all.name, choice);
         let body = self.evaluate(for_all.body, &environment);
-        self.or_report(body, span)
+        let mut constraints = Vec::new();
+        for condition in &for_all.conditions {
+            if let Ok(Some(found)) = self.constraints(*condition, &environment) {
+                constraints.extend(found);
+            }
+        }
+        let body = body.unwrap_or_else(|_| Rc::new(Value::Unknown));
+        (body, constraints)
     }
     /// Leaves open what each leading `∀` stands for, to be decided by how the value is used.
     pub(crate) fn instantiate(&mut self, ty: ValueRef, span: Span) -> ValueRef {
         let mut ty = ty;
         while let Value::ForAll(for_all) = &*self.normal(&ty) {
             let choice = self.open_type(span);
-            ty = self.choose(for_all, choice, span);
+            let (body, constraints) = self.choose(for_all, &choice);
+            for constraint in constraints {
+                self.require_instance(constraint, span);
+            }
+            ty = body;
         }
         ty
     }
@@ -140,12 +167,15 @@ impl Checker<'_> {
     pub(crate) fn check_for_all(&mut self, id: ExprId, for_all: &ForAll) {
         let outer = self.context.environment.clone();
         let choice = self.fixed(for_all.name);
-        let ty = self.choose(for_all, Rc::clone(&choice), self.span(id));
+        let (ty, constraints) = self.choose(for_all, &choice);
+        let assumptions = Rc::clone(&self.context.assumptions);
+        self.assume(constraints);
         // The value can use the name too.
         self.locals.insert(for_all.name, Rc::clone(&for_all.kind));
         self.context.environment = outer.with(for_all.name, Lazy::Ready(choice));
         self.check(id, &ty);
         self.context.environment = outer;
+        self.context.assumptions = assumptions;
     }
     /// Something that is only equal to itself, for a name that can stand for anything.
     fn fixed(&mut self, name: Location) -> ValueRef {
@@ -162,15 +192,23 @@ impl Checker<'_> {
             return false;
         }
         let choice = self.fixed(left.name);
-        let mut bodies = [left, right].map(|for_all| {
-            let choice = Lazy::Ready(Rc::clone(&choice));
-            let environment = for_all.environment.with(for_all.name, choice);
-            // A width that isn't valid was reported where the type was written, and too many
-            // steps are reported at the end.
-            let body = self.evaluate(for_all.body, &environment);
-            body.unwrap_or_else(|_| Rc::new(Value::Unknown))
-        });
-        let [first, second] = &mut bodies;
-        self.unify(first, second)
+        let (left, left_given) = self.choose(left, &choice);
+        let (right, right_given) = self.choose(right, &choice);
+        self.implies(&left_given, &right_given)
+            && self.implies(&right_given, &left_given)
+            && self.unify(&left, &right)
+    }
+    /// Whether some conditions are enough for others.
+    fn implies(&mut self, given: &[Constraint], needed: &[Constraint]) -> bool {
+        if needed.is_empty() {
+            return true;
+        }
+        let assumptions = Rc::clone(&self.context.assumptions);
+        self.assume(given.to_vec());
+        let holds = needed
+            .iter()
+            .all(|constraint| self.has_instance(constraint) != Answer::No);
+        self.context.assumptions = assumptions;
+        holds
     }
 }

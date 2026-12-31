@@ -1,13 +1,20 @@
 use super::{
-    Delimiter, DiagnosticKind, ExprId, ExprKind, NameKind, POSTFIX, Parser, TokenType, cover, name,
-    point,
+    Delimiter, DiagnosticKind, ExprId, ExprKind, NameKind, POSTFIX, Parser, Punct, TokenType,
+    cover, name, point,
 };
 use ast::Operator;
 
 impl Parser<'_> {
-    /// Parses the `Class(Type)` that an instance defines.
+    /// Parses the `Class(Type)` that an instance defines, after a `∀` for each type that it
+    /// leaves open.
     pub(super) fn instance_head(&mut self, depth: usize) -> Option<ExprId> {
+        self.enter(depth)?;
         let token = self.current();
+        if token.token_type == TokenType::Punct(Punct::ForAll) {
+            return stacker::maybe_grow(64 * 1024, 1024 * 1024, || {
+                self.quantified(depth, |parser| parser.instance_head(depth + 1))
+            });
+        }
         if name(token).is_none() {
             self.diagnose(DiagnosticKind::ExpectedClassHead, point(token.span));
             return self.alloc(ExprKind::Error, point(token.span));

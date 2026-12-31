@@ -1182,3 +1182,220 @@ fn type_functions_can_be_generic() {
         &[("expected `_(U8)`, found `Unit`", "()")],
     );
 }
+
+const CLASSES: &str = "class Zero: $ -> $ := T => (zero: T);
+    class Sum: (T: $) where T is Zero -> $ := T => (add: T -> T -> T);
+    class Map: ($ -> $) -> $ := M => (map: ∀A. ∀B. (A -> B) -> M(A) -> M(B));
+    class Into: $ -> $ -> $ := A => B => (into: B -> A);
+    instance Zero(U8) := (zero := 0);
+    instance Sum(U8) := (add := x => y => x + y);
+    instance ∀A where A is Zero. ∀B where B is Zero. Zero(A × B) := (zero := (A::zero, B::zero));
+    instance ∀A where A is Sum. ∀B where B is Sum. Sum(A × B) := (
+        add := (a, b) => (c, d) => (A::add(a)(c), B::add(b)(d))
+    );
+    instance Map(Option) := (map := f => match {
+        Option::none() => Option::none(), Option::some(x) => Option::some(f(x)),
+    });
+    instance Into(U24)(U8) := (into := U24::from);
+    const total: ∀T where T is Sum. T -> T -> T := x => y => T::add(T::add(x)(y))(T::zero);";
+
+#[test]
+fn classes_give_types_members() {
+    for (value, ty) in [
+        ("U8::zero", "U8"),
+        ("(U8 × U8)::zero", "U8 × U8"),
+        ("Zero(U8)::zero", "U8"),
+        ("total(U8::from(1))(2)", "U8"),
+        ("total((U8::from(1), U8::from(2)))", "U8 × U8 -> U8 × U8"),
+        (
+            "(total: ∀T where T is Sum. T -> T -> T) => total(U8::from(1))(2)",
+            "(∀T where T is Sum. T -> T -> T) -> U8",
+        ),
+        ("Option::map((x: U8) => ())", "Option(U8) -> Option(Unit)"),
+        ("Into(U24)(U8)::into(3)", "U24"),
+        ("U8 is Zero", "Bool"),
+        ("Zero(U8)::zero + 1", "U8"),
+    ] {
+        assert_eq!(
+            last_type(&format!("{CLASSES} const a := {value};")),
+            ty,
+            "{value}"
+        );
+    }
+    assert_eq!(last_type("class Zero: $ -> $ := T => (zero: T);"), "$ -> $");
+    for declaration in [
+        // An alias stands for the class.
+        "const Nil := Zero; instance Nil(Unit) := (zero := ()); const a: Unit := Unit::zero;",
+        "const a: ∀T where T is Zero && T is Into(U24). T -> U24 := T::into;",
+        "const a: ∀M where M is Map. ∀T. M(T) -> M(Unit) := M::map(_ => ());",
+        "const a: Zero(U8) := (zero := 5);",
+        "const a: U24 := U8::into(3);",
+        "class Both: (T: $) where T is Zero && T is Sum -> $ := _ => Unit; instance Both(U8) := ();
+        const a: ∀T where T is Both. T -> T := T::add(T::zero);",
+        "const a: ∀T where T is Zero && T is Sum. T -> T -> T := total;",
+        "const a: (∀T where T is Sum. T) -> U8 := x => x; const b: (∀T where T is Zero && T is Sum. T) -> U8 := a;",
+    ] {
+        let source = format!("{CLASSES} {declaration}");
+        assert_eq!(problems(&source), [], "{declaration}");
+    }
+    // Whether a type has an instance is a number like any other condition.
+    assert_eq!(
+        last_type(&format!(
+            "{CLASSES} const A := U(if (U8 × U8) is Sum then 3 else 4);
+            const B := U(if U3 is Sum then 3 else 4); const c := (A::from(1), B::from(1));"
+        )),
+        "U3 × U4"
+    );
+}
+
+#[track_caller]
+fn assert_class_problem(declaration: &str, problem: (&str, &str)) {
+    assert_problems(&format!("{CLASSES} {declaration}"), &[problem]);
+}
+
+#[test]
+fn types_need_the_instances_that_are_asked_for() {
+    for (declaration, problem) in [
+        ("const a := U3::zero;", ("`U3` has no `zero`", "zero")),
+        (
+            "const a := total(());",
+            ("`Unit` has no instance of `Sum`", "total"),
+        ),
+        (
+            "const a := total((U8::from(1), ()));",
+            ("`U8 × Unit` has no instance of `Sum`", "total"),
+        ),
+        (
+            "const a := Zero(U3)::zero;",
+            ("`U3` has no instance of `Zero`", "Zero(U3)::zero"),
+        ),
+        (
+            "const a := Zero(U8)::add;",
+            ("`Zero(U8)` has no `add`", "add"),
+        ),
+        (
+            "const a: ∀T. T -> T := x => T::zero;",
+            ("`T` has no `zero`", "zero"),
+        ),
+        (
+            "const a: ∀T where T is Zero. T -> T := x => total(x)(x);",
+            ("`T` has no instance of `Sum`", "total"),
+        ),
+        (
+            "const a: ∀T. T -> T -> T := total;",
+            ("`T` has no instance of `Sum`", "total"),
+        ),
+        (
+            "const a: Bool := U8 is U8;",
+            ("this isn't a class that is only missing its type", "U8"),
+        ),
+        (
+            "const a: Bool := U8 is Into;",
+            ("this isn't a class that is only missing its type", "Into"),
+        ),
+        (
+            "const a: Bool := Option is Zero;",
+            ("expected `$`, found `$ -> $`", "Option"),
+        ),
+    ] {
+        assert_class_problem(declaration, problem);
+    }
+}
+
+#[test]
+fn classes_and_instances_must_fit_together() {
+    for (declaration, problem) in [
+        (
+            "instance Sum(Unit) := (add := _ => _ => ());",
+            ("`Unit` has no instance of `Zero`", "Sum(Unit)"),
+        ),
+        (
+            "instance Zero(Unit) := ();",
+            ("this instance needs a `zero`", "Zero(Unit)"),
+        ),
+        (
+            "instance Zero(Unit) := (zero := (), one := ());",
+            ("the class has no `one`", "one"),
+        ),
+        (
+            "instance Zero(Unit) := (zero := 1);",
+            ("expected `Unit`, found `a number`", "1"),
+        ),
+        (
+            "instance ∀A. Zero(Unit) := (zero := ());",
+            (
+                "nothing after the dot uses this, so no use could decide it",
+                "A",
+            ),
+        ),
+        (
+            "instance Zero(U8) := (zero := 1);",
+            (
+                "another instance could be for the same type, and there can only be one",
+                "Zero(U8)",
+            ),
+        ),
+        (
+            "instance ∀A where A is Zero. Zero(A × U8) := (zero := (A::zero, 0));",
+            (
+                "another instance could be for the same type, and there can only be one",
+                "∀A where A is Zero. Zero(A × U8)",
+            ),
+        ),
+        (
+            "instance Option(U8) := ();",
+            ("this isn't a class that is only missing its type", "Option"),
+        ),
+        (
+            "class Bad := Unit;",
+            (
+                "a class takes a type, so it needs a kind such as `$ -> $`",
+                "Bad",
+            ),
+        ),
+        (
+            "class Bad: $ -> $ := T => T × T;",
+            (
+                "a class must give a product whose parts all have names",
+                "T => T × T",
+            ),
+        ),
+        (
+            "class Nil: $ -> $ := T => (zero: T); instance Nil(U8) := (zero := 0); const a := U8::zero;",
+            (
+                "`Zero` and `Nil` both have this, so the class must be named",
+                "zero",
+            ),
+        ),
+        (
+            "const a: U24 -> U8 := U8::into(x) => 1;",
+            ("only `new` or a case can take a value apart", "U8::into"),
+        ),
+    ] {
+        assert_class_problem(declaration, problem);
+    }
+}
+
+#[test]
+fn instances_that_need_themselves_end() {
+    let source = "class Loop: $ -> $ := Loop;";
+    let found = problems(source);
+    assert!(found[0].0.contains("too many steps"), "{found:?}");
+    let source = "type Box: $ -> $ := T => T; class Show: $ -> $ := T => (show: T -> Unit);
+        instance ∀T where Box(T) is Show. Show(T) := (show := _ => ()); const a := U8::show;";
+    let found = problems(source);
+    assert!(
+        found
+            .iter()
+            .any(|(message, _)| message.contains("too many steps")),
+        "{found:?}"
+    );
+    assert_problems(
+        "class A: (T: $) where T is B -> $ := T => (a: T);
+        class B: (T: $) where T is A -> $ := T => (b: T);",
+        &[(
+            "a class can't require itself, even through another class",
+            "A",
+        )],
+    );
+}

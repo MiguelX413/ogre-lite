@@ -1,4 +1,5 @@
 use crate::Checked;
+use crate::classes::{Class, Constraint, DeclarationId, Instance};
 use crate::diagnostics::{Diagnostic, DiagnosticKind, Spelling};
 use crate::evaluate::Stop;
 use crate::members::Target;
@@ -40,6 +41,8 @@ pub(crate) struct Context {
     pub(crate) file: usize,
     pub(crate) environment: Environment,
     pub(crate) obligations: Vec<Obligation>,
+    /// The classes that types are known to have.
+    pub(crate) assumptions: Rc<Vec<Constraint>>,
     /// Types to be worked out, with where to state them.
     pub(crate) open: Vec<(usize, Span)>,
     /// Whether this works out the type of a constant that doesn't state it.
@@ -79,6 +82,17 @@ pub(crate) struct Checker<'a> {
     bodies: [Vec<Progress<()>>; 2],
     pub(crate) values: [Vec<Progress<ValueRef>>; 2],
     pub(crate) context: Context,
+    /// The classes whose kind is known, and the instances without errors in their head.
+    pub(crate) classes: HashMap<DeclarationId, Rc<Class>>,
+    pub(crate) instances: HashMap<DeclarationId, Rc<Instance>>,
+    /// The instances of each class, found the first time any is needed.
+    pub(crate) instances_by_class: Option<HashMap<DeclarationId, Vec<DeclarationId>>>,
+    /// Whether there are instances that can't be used, so that others may only seem missing.
+    pub(crate) has_unclear_instances: bool,
+    /// While this is set, open types before this index can't be decided.
+    pub(crate) frozen: Option<usize>,
+    /// Whether that kept something from being decided.
+    pub(crate) saw_open: bool,
     /// How many calls the evaluator is inside.
     pub(crate) calls: usize,
     /// Whether the last comparison involved something that isn't supported yet.
@@ -106,6 +120,12 @@ impl<'a> Checker<'a> {
             bodies: counts.map(|count| vec![Progress::New; count]),
             values: counts.map(|count| vec![Progress::New; count]),
             context: Context::default(),
+            classes: HashMap::new(),
+            instances: HashMap::new(),
+            instances_by_class: None,
+            has_unclear_instances: false,
+            frozen: None,
+            saw_open: false,
             calls: 0,
             saw_later: false,
             total_steps: 0,
@@ -367,15 +387,14 @@ impl<'a> Checker<'a> {
         }
         self.signatures[file][index] = Progress::Started;
         let (binding, is_type) = self.binding(file, index);
-        let is_class = matches!(
-            self.sources[file].file.declarations()[index],
-            Declaration::Class(_) | Declaration::Instance(_)
-        );
+        let declaration = &self.sources[file].file.declarations()[index];
+        let id = DeclarationId { file, index };
         let (ty, later) = crate::grow(|| {
             self.isolated(file, binding.pattern, |checker| {
-                let ty = if is_class {
-                    let span = checker.span(binding.pattern);
-                    checker.note_later(span);
+                let ty = if matches!(declaration, Declaration::Class(_)) {
+                    checker.class_kind(id, binding)
+                } else if matches!(declaration, Declaration::Instance(_)) {
+                    checker.instance_head(id, binding.pattern);
                     Rc::new(Value::Unknown)
                 } else if let Some(annotation) = &binding.annotation {
                     let (_, ty) = checker.type_value(annotation.ty);
@@ -396,6 +415,7 @@ impl<'a> Checker<'a> {
             })
         });
         let ty = if later {
+            self.instances.remove(&id);
             Rc::new(Value::Later)
         } else if self.depends_on_argument(&ty) {
             // The type of the result depends on an argument.
@@ -404,7 +424,7 @@ impl<'a> Checker<'a> {
         } else {
             self.force(&ty)
         };
-        if binding.annotation.is_none() && !is_type {
+        if binding.annotation.is_none() && matches!(declaration, Declaration::Const(_)) {
             self.bodies[file][index] = Progress::Done(());
         }
         self.signatures[file][index] = Progress::Done(Rc::clone(&ty));
@@ -439,7 +459,13 @@ impl<'a> Checker<'a> {
             let (binding, _) = self.binding(file, index);
             crate::grow(|| {
                 self.isolated(file, binding.pattern, |checker| {
-                    checker.check(binding.initializer, &ty);
+                    let id = DeclarationId { file, index };
+                    let (pattern, value) = (binding.pattern, binding.initializer);
+                    match &checker.sources[file].file.declarations()[index] {
+                        Declaration::Class(_) => checker.check_class(id, value, &ty),
+                        Declaration::Instance(_) => checker.check_instance(id, pattern, value),
+                        _ => checker.check(value, &ty),
+                    }
                 })
             });
         }

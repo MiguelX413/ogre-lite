@@ -1,12 +1,14 @@
 //! Finds what the names and positions after `.` and `::` refer to.
 
+use crate::classes::Constraint;
 use crate::conversions::Conversion;
-use crate::declarations::{Checker, PRELUDE};
+use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
+use crate::entailment::Answer;
 use crate::evaluate::Stop;
 use crate::infer::function;
 use crate::value::{NewType, Part, Value, ValueRef};
-use ast::{ExprId, MemberKind, MemberName};
+use ast::{ExprId, ExprKind, MemberKind, MemberName};
 use std::rc::Rc;
 use syntax::Span;
 
@@ -126,9 +128,17 @@ impl Checker<'_> {
         if matches!(*kind, Value::Unknown) {
             return unknown;
         }
+        if let Some(member) = member
+            && let Some(found) = self.member_of_class(id, base, member)
+        {
+            return found;
+        }
         let mut ty = self.value(base);
+        let (unapplied, unapplied_kind) = (Rc::clone(&ty), Rc::clone(&kind));
+        let mut left_out = Vec::new();
         while let Value::Function { result, .. } = &*kind {
             let argument = self.open_type(span);
+            left_out.push(Rc::clone(&argument));
             let applied = self.apply(&ty, &argument);
             ty = self.or_report(applied, span);
             kind = self.look(result, span);
@@ -168,16 +178,120 @@ impl Checker<'_> {
             }
             _ => {}
         }
-        // An instance could supply it.
-        let from_prelude = matches!(
-            &*ty,
-            Value::New { definition, .. } if definition.name.file == PRELUDE
-        );
-        let is_open = matches!(*ty, Value::Variable(_) | Value::Apply { .. });
-        if self.has_instances() || from_prelude || is_open {
-            self.note_later(self.span(id));
-            return unknown;
+        if !left_out.is_empty()
+            && let Some(found) = self.class_member(id, &unapplied, &unapplied_kind, member)
+        {
+            // `Option::pure` belongs to `Option` itself, for any argument.
+            for argument in left_out {
+                if let Value::Meta(meta) = *self.force(&argument) {
+                    self.solve(meta, Rc::new(Value::Unknown));
+                }
+            }
+            return found;
+        }
+        if let Some(found) = self.class_member(id, &ty, &kind, member) {
+            return found;
         }
         self.no_such_member(&ty, member)
+    }
+    /// Finds `Class(Type)::member`, where the class is named.
+    fn member_of_class(
+        &mut self,
+        id: ExprId,
+        base: ExprId,
+        member: &MemberName<'_>,
+    ) -> Option<ValueRef> {
+        let base = self.without_parentheses(base);
+        let ExprKind::Call { callee, argument } = self.kind(self.at(base)) else {
+            return None;
+        };
+        let environment = self.context.environment.clone();
+        let (callee, argument) = (self.at(*callee), self.at(*argument));
+        let constraint = self.constraint(callee, argument, &environment).ok()??;
+        let arity = self.classes.get(&constraint.class)?.arity();
+        if constraint.arguments.len() != arity {
+            return None;
+        }
+        let span = self.span(id);
+        let Some(ty) = self.operation(&constraint, member, span) else {
+            let class = constraint.class;
+            return Some(self.no_such_member(
+                &Rc::new(Value::Class {
+                    class,
+                    arguments: constraint.arguments,
+                }),
+                member,
+            ));
+        };
+        self.require_instance(constraint, span);
+        Some(ty)
+    }
+    /// The type of an operation of a class.
+    fn operation(
+        &mut self,
+        constraint: &Constraint,
+        member: &MemberName<'_>,
+        span: Span,
+    ) -> Option<ValueRef> {
+        let operations = self.operations(constraint);
+        let operations = self.or_report(operations, span);
+        let Value::Product(parts) = &*operations else {
+            return None;
+        };
+        let index = find(parts, member, true)?;
+        Some(Rc::clone(&parts[index].ty))
+    }
+    /// Finds a member that one of the classes of a type has.
+    fn class_member(
+        &mut self,
+        id: ExprId,
+        ty: &ValueRef,
+        kind: &ValueRef,
+        member: &MemberName<'_>,
+    ) -> Option<ValueRef> {
+        let span = self.span(id);
+        let mut found = Vec::new();
+        for id in self.all_classes() {
+            let Some(class) = self.classes.get(&id).cloned() else {
+                continue;
+            };
+            let Some(expected) = class.subject_kind() else {
+                continue;
+            };
+            if !self.is_same(&[Rc::clone(expected)], &[Rc::clone(kind)]) {
+                continue;
+            }
+            // Only the use can decide the other arguments of a class.
+            let mut arguments: Vec<_> = (1..class.arity()).map(|_| self.unlisted_type()).collect();
+            arguments.push(Rc::clone(ty));
+            let constraint = Constraint {
+                class: id,
+                arguments,
+            };
+            if let Some(ty) = self.operation(&constraint, member, span) {
+                match self.has_instance(&constraint) {
+                    Answer::No => {}
+                    answer => found.push((constraint, answer, ty)),
+                }
+            }
+        }
+        if found.len() > 1 {
+            let classes: Vec<_> = found.iter().map(|(found, ..)| found.class).collect();
+            let classes = self.class_names(&classes);
+            self.report(DiagnosticKind::AmbiguousMember { classes }, member.span);
+            return Some(Rc::new(Value::Unknown));
+        }
+        let (constraint, answer, ty) = found.pop()?;
+        if answer == Answer::Later {
+            self.note_later(span);
+        } else {
+            for argument in &constraint.arguments {
+                if let Value::Meta(meta) = **argument {
+                    self.context.open.push((meta, span));
+                }
+            }
+            self.require_instance(constraint, span);
+        }
+        Some(ty)
     }
 }

@@ -202,7 +202,8 @@ const sum: ∀T where T is Num. T -> T -> T := x => y => x + y;
 Both are file declarations. A class is a function from a type to the product of its
 operations, so its name is a ProperIdent and its kind can be stated or left out. An
 instance is a value of that product; it names the class applied to the type and can't
-state a type of its own.
+state a type of its own. A `∀` with an optional condition can come before the class, to cover
+several types: `instance ∀A where A is Num. Num(Option(A)) := ...;`.
 
 An operator in parentheses is an ordinary function, so `(+)(2)(3)` is `2 + 3`. This
 works for every operator that takes two values. It can also name a part, as in the class

@@ -2387,6 +2387,10 @@ fn classes_and_instances_are_declared_like_other_names() {
             "class Into = closure(A, closure(B, group(typed(into, arrow(A, B)))))",
         ),
         (
+            "instance ∀A where A is Eq. ∀(n: Nat). Eq(Pair(A)(U(n))) := same;",
+            "instance forall(where(A, is(A, Eq)), forall(group(typed(n, Nat)), call(Eq, call(call(Pair, A), call(U, n))))) = same",
+        ),
+        (
             "instance Into(A)(B) := convert;",
             "instance call(call(Into, A), B) = convert",
         ),
@@ -2434,6 +2438,11 @@ fn malformed_classes_keep_their_parts_and_later_declarations() {
         (
             "instance Num := a;",
             "instance Num = a",
+            vec![ExpectedClassHead],
+        ),
+        (
+            "instance ∀T. T := a;",
+            "instance forall(T, T) = a",
             vec![ExpectedClassHead],
         ),
         (

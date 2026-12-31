@@ -63,6 +63,14 @@ impl Checker<'_> {
             ExprKind::Call { callee, argument } => {
                 let constructor = self.infer(*callee);
                 let constructor = self.look(&constructor, self.span(*callee));
+                if !self.has_failed()
+                    && !matches!(
+                        self.members.get(&at.sibling(*callee)),
+                        Some(Target::New | Target::Case(_))
+                    )
+                {
+                    self.report(DiagnosticKind::NotAConstructor, self.span(*callee));
+                }
                 let contents = if let Value::Function { parameter, result } = &*constructor {
                     self.expect(ty, result, span);
                     Rc::clone(parameter)
