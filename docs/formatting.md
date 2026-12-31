@@ -24,6 +24,10 @@ const compose_three: (U24 -> U24) -> (U24 -> U24) -> (U24 -> U24) -> U24 -> U24 
 Blocks and `match` start on the current line instead. So do closures, tuples and calls that
 end with one of these, unless they fit whole on the next line.
 
+There is a space on both sides of an operator between two values, so `n -2` becomes `n - 2`. In
+front of a number, `-` keeps its space or stays without one, since [`- 2` and `-2`
+differ](lite-syntax-design.md#integers).
+
 When operators are split, each one starts a line. Operators of the same precedence are split
 together, and so are the arrows of a function type:
 

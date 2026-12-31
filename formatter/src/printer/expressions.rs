@@ -1,7 +1,7 @@
 use super::Printer;
 use crate::layout::{Body, Region};
 use ast::{BinaryOp, ComparisonLink, ExprId, ExprKind, IfForm, MemberKind, StmtId};
-use syntax::{Base, Literal};
+use syntax::{Base, Literal, TokenType};
 
 /// Operators that share a tier are split together, as in `a + b - c`.
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -25,10 +25,13 @@ impl Printer<'_, '_> {
         let ast = self.ast;
         match &ast.get(id).expect("expression in this file").kind {
             ExprKind::Error => unreachable!("the file has no errors"),
-            ExprKind::Discard
-            | ExprKind::Universe { .. }
-            | ExprKind::Name(_)
-            | ExprKind::Literal { .. } => self.token(),
+            ExprKind::Discard | ExprKind::Universe { .. } | ExprKind::Name(_) => self.token(),
+            ExprKind::Literal { text, .. } => {
+                if text.starts_with('-') {
+                    self.token();
+                }
+                self.token();
+            }
             ExprKind::Operator { .. } => {
                 self.token();
                 self.token();
@@ -87,8 +90,13 @@ impl Printer<'_, '_> {
             ExprKind::Unary { operand, .. } => {
                 let sign = self.next_code().lexeme;
                 self.token();
-                // `- -a` isn't `--a`.
-                if matches!(sign, "+" | "-") && self.next_code().lexeme == sign {
+                let next = self.next_code();
+                // `- -a` isn't `--a`, and `- 1` isn't `-1`.
+                let is_number = matches!(
+                    next.token_type,
+                    TokenType::Literal(Literal::Int { .. } | Literal::Float { .. })
+                );
+                if matches!(sign, "+" | "-") && next.lexeme == sign || sign == "-" && is_number {
                     self.space();
                 }
                 self.expression(*operand);

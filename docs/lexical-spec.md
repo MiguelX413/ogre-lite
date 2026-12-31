@@ -72,7 +72,8 @@ float          = decimal_digits "." decimal_digits exponent?
 The digits of the other bases work like `decimal_digits`. Leading zeros are fine. There can be one
 underscore between two digits, and nowhere else.
 
-A sign before a number is an operator. A sign right after the `e` is part of the number:
+A sign before a number is a token of its own, which can still become [part of a
+negative number](expression-spec.md). A sign right after the `e` is part of the number:
 
 | Source | Token boundaries |
 | --- | --- |

@@ -153,8 +153,13 @@ fn clean(source: &str, expected: &str) {
 #[test]
 fn precedence_and_associativity() {
     for (source, expected) in [
-        ("-2 ** 2", "Power(Minus(2), 2)"),
-        ("2 ** -3 ** 4", "Power(2, Power(Minus(3), 4))"),
+        ("-2 ** 2", "Power(-2, 2)"),
+        ("- 2 ** 2", "Minus(Power(2, 2))"),
+        ("-(2) ** 2", "Minus(Power(group(2), 2))"),
+        ("-a ** 2 * b", "Star(Minus(Power(a, 2)), b)"),
+        ("+a ** ~b ** !c", "Plus(Power(a, Tilde(Power(b, Not(c)))))"),
+        ("2 ** -3 ** 4", "Power(2, Power(-3, 4))"),
+        ("2 ** -a * b", "Star(Power(2, Minus(a)), b)"),
         ("a - b - c", "Minus(Minus(a, b), c)"),
         ("a + b * c ** d", "Plus(a, Star(b, Power(c, d)))"),
         ("a + b << c", "Shl(Plus(a, b), c)"),
@@ -965,19 +970,44 @@ fn malformed_closures_keep_their_parts() {
 }
 
 #[test]
+fn a_touching_minus_belongs_to_a_number() {
+    for (source, expected) in [
+        ("-0x1F", "-0x1F"),
+        ("-1.5e-3", "-1.5e-3"),
+        ("- 1", "Minus(1)"),
+        ("-/**/1", "Minus(1)"),
+        ("-\n1", "Minus(1)"),
+        ("-a", "Minus(a)"),
+        ("+1", "Plus(1)"),
+        ("- -1", "Minus(-1)"),
+        ("~-1", "Tilde(-1)"),
+        ("a-1", "Minus(a, 1)"),
+        ("a -1", "Minus(a, 1)"),
+        ("a - 1", "Minus(a, 1)"),
+        ("a - -1", "Minus(a, -1)"),
+        ("1-1", "Minus(1, 1)"),
+        ("f(a)-1", "Minus(call(f, a), 1)"),
+        ("f(-1)", "call(f, -1)"),
+        ("a <-1", "chain(a, Lt -1)"),
+    ] {
+        clean(source, expected);
+    }
+}
+
+#[test]
 fn literals_are_patterns() {
     for (source, expected) in [
         ("0 => a", "closure(0, a)"),
         ("'x' => a", "closure('x', a)"),
         ("(0, \"s\") => a", "closure(tuple(0, \"s\"), a)"),
-        ("-1 => a", "closure(Minus(1), a)"),
-        ("- /* one */ 1 /* ! */ => a", "closure(Minus(1), a)"),
-        ("(-1, x) => x", "closure(tuple(Minus(1), x), x)"),
+        ("-1 => a", "closure(-1, a)"),
+        ("- 1 => a", "Minus(closure(1, a))"),
+        ("(-1, x) => x", "closure(tuple(-1, x), x)"),
         (
             "Option::some(0) => 1",
             "closure(call(associated(Option, some), 0), 1)",
         ),
-        ("-1 + x => x", "Plus(Minus(1), closure(x, x))"),
+        ("-1 + x => x", "Plus(-1, closure(x, x))"),
         ("a - 1 => b", "Minus(a, closure(1, b))"),
     ] {
         clean(source, expected);

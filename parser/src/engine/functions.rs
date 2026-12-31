@@ -1,6 +1,6 @@
 use super::{
-    Delimiter, DiagnosticKind, ExprId, ExprKind, Keyword, Literal, NameKind, POSTFIX, Parser,
-    Punct, Span, TokenType, UnaryOp, cover, name, point,
+    Delimiter, DiagnosticKind, ExprId, ExprKind, Keyword, NameKind, POSTFIX, Parser, Punct, Span,
+    TokenType, cover, name, point,
 };
 
 /// What a binding or declaration introduces.
@@ -78,17 +78,6 @@ impl Parser<'_> {
                 | ExprKind::Literal { .. }
                 | ExprKind::Unit { .. }
                 | ExprKind::Error => {}
-                ExprKind::Unary {
-                    op: UnaryOp::Minus,
-                    operand,
-                    ..
-                } if matches!(
-                    self.kind(*operand),
-                    ExprKind::Literal {
-                        kind: Literal::Int { .. } | Literal::Float { .. },
-                        ..
-                    }
-                ) => {}
                 ExprKind::Discard => {
                     self.misplaced.remove(&span.byte_start);
                 }
@@ -111,16 +100,6 @@ impl Parser<'_> {
                 _ => self.diagnose(DiagnosticKind::ExpectedPattern, span),
             }
         }
-    }
-    /// Whether the current token is a number directly before `=>`.
-    pub(super) fn at_number_pattern(&mut self) -> bool {
-        matches!(
-            self.current().token_type,
-            TokenType::Literal(Literal::Int { .. } | Literal::Float { .. })
-        ) && self.tokens[self.cursor + 1..]
-            .iter()
-            .find(|token| !matches!(token.token_type, TokenType::Comment(_)))
-            .is_some_and(|token| token.token_type == TokenType::Punct(Punct::FatArrow))
     }
     /// Parses `∀T. body` or `∀(n: Type). body`, with an optional `where` before the dot.
     pub(super) fn for_all(&mut self, depth: usize) -> Option<ExprId> {

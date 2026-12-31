@@ -237,6 +237,7 @@ pub enum ExprKind<'src> {
         op_span: Span,
         close: Span,
     },
+    /// The text of a negative number includes its `-`, but the offsets in `kind` don't count it.
     Literal {
         text: &'src str,
         kind: Literal,

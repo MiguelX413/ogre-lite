@@ -3,13 +3,12 @@
 use crate::declarations::Checker;
 use crate::evaluate::Stop;
 use crate::infer::function;
-use crate::numbers::{NumberOperator, ObligationKind, fits, parse};
+use crate::numbers::{NumberOperator, ObligationKind, fits};
 use crate::proofs::Claim;
 use crate::value::{Environment, Location, Value, ValueRef};
 use ast::{BinaryOp, ComparisonOp, ExprId, ExprKind, Operator, UnaryOp};
 use num_bigint::{BigInt, Sign};
 use std::rc::Rc;
-use syntax::Literal;
 
 /// Numbers with more bits aren't computed.
 const MAX_BITS: u64 = 100_000;
@@ -42,18 +41,6 @@ impl Checker<'_> {
         if op == UnaryOp::Not {
             self.check(operand, &boolean_type());
             return boolean_type();
-        }
-        // `-128` is an `I8`, although `128` isn't.
-        if op == UnaryOp::Minus
-            && let ExprKind::Literal {
-                text,
-                kind: Literal::Int { base, .. },
-            } = self.kind(self.at(operand))
-        {
-            let ty = self.number_type(self.span(id));
-            let number = -parse(text, *base);
-            self.operand(id, &ty, ObligationKind::Holds(number));
-            return ty;
         }
         let ty = self.infer(operand);
         let operator = match op {

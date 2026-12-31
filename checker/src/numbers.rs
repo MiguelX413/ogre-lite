@@ -49,12 +49,18 @@ pub(crate) enum NumberOperator {
 
 /// Reads an integer literal. Invalid digits have already been reported.
 pub(crate) fn parse(text: &str, base: Base) -> BigInt {
+    let (is_negative, text) = match text.strip_prefix('-') {
+        Some(text) => (true, text),
+        None => (false, text),
+    };
     let digits = if base == Base::Decimal {
         text
     } else {
         text.get(2..).unwrap_or_default()
     };
-    BigInt::parse_bytes(digits.replace('_', "").as_bytes(), base.radix()).unwrap_or_default()
+    let digits = digits.replace('_', "");
+    let number = BigInt::parse_bytes(digits.as_bytes(), base.radix()).unwrap_or_default();
+    if is_negative { -number } else { number }
 }
 
 /// Whether an integer type with this many bits has the number.

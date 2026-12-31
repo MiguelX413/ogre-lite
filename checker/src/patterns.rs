@@ -118,7 +118,6 @@ impl Checker<'_> {
                 text,
                 kind: Literal::Int { base, .. },
             } => Some(parse(text, *base)),
-            ExprKind::Unary { operand, .. } => Some(-self.number_in(at.sibling(*operand))?),
             _ => None,
         }
     }

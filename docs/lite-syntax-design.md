@@ -47,6 +47,16 @@ The keywords are `const`, `type`, `class`, `instance`, `where`, `is`, `let`, `re
 `U24` is an unsigned integer with 24 bits and `I13` a signed one with 13. Any width from 1 up
 works, not only powers of two. These names can't be redefined.
 
+`-7` is a single number if nothing separates the `-` from it. Elsewhere `-` is an operator, which is
+applied after `**`:
+
+```ogre
+-2 ** 2   // 4
+- 2 ** 2  // -4
+-n ** 2   // -(n ** 2)
+n -2      // n - 2
+```
+
 ## Local names
 
 `let` works like `const`, but only inside a block:

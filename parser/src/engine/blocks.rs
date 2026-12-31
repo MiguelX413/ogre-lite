@@ -1,7 +1,8 @@
 use super::{
     Annotation, Binding, Declaration, Delimiter, DiagnosticKind, ExprId, ExprKind, Frame,
-    Inherited, Keyword, Lint, PREFIX, ParsedFile, Parser, Punct, Span, StmtId, StmtKind, TokenType,
-    boundary, closing, cover, functions::Target, opening, opens_block, point, starts_file_item,
+    Inherited, Keyword, Lint, POSTFIX, ParsedFile, Parser, Punct, Span, StmtId, StmtKind,
+    TokenType, boundary, closing, cover, functions::Target, opening, opens_block, point,
+    starts_file_item,
 };
 
 /// What directly contains a binding or return.
@@ -178,7 +179,7 @@ impl<'src> Parser<'src> {
         self.diagnose(DiagnosticKind::ExpectedBlock, marker.span);
         // Keep what follows, such as the call in `@print(text)`.
         if self.at_expression() && !self.at_trailing_if() {
-            return self.expression(PREFIX, depth + 1);
+            return self.expression(POSTFIX, depth + 1);
         }
         let span = self.recover_operand(marker);
         self.alloc(ExprKind::Error, span)

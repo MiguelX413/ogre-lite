@@ -69,7 +69,8 @@ reported again further on.
   `Bool`. `!`, `&&` and `||` take `Bool`s.
 - Integers and `Nat` have every operator. Other types get theirs from
   [classes](#classes-and-instances).
-- `-n` needs a signed type. `-1` can't be a `U24`, although `0 - 1` wraps.
+- `-n` needs a signed type. `-1` can't be a `U24`, although `0 - 1` wraps. `-128` is an `I8`, but
+  `-(128)` is an error, since `128` isn't one.
 - `<<` and `>>` also take a distance of the same type. Bits that leave the type are lost, so
   a distance of its width or more gives 0, or -1 for `>>` on a negative number.
 - Both branches of an `if` have the same type. Outside `@{ }` it needs an `else`.

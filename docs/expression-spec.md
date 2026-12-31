@@ -104,8 +104,8 @@ From tightest to loosest:
 | Operators and forms | Association |
 | --- | --- |
 | Postfix calls, members, `::` names, indices | Left |
-| Unary `+ - ! ~` | Prefix |
 | `**` | Right |
+| Unary `+ - ! ~` | Prefix |
 | `* / %` | Left |
 | `+ -` | Left |
 | `<< >>` | Left |
@@ -124,12 +124,16 @@ From tightest to loosest:
 | `->` | Right |
 | Trailing `if … else` | Right |
 
-So `-2 ** 2` is `(-2) ** 2`, `2 ** 3 ** 2` is `2 ** (3 ** 2)`, and `a + b << c` is
-`(a + b) << c`. `2 ** -3` is allowed.
+So `-a ** 2` is `-(a ** 2)`, `2 ** 3 ** 2` is `2 ** (3 ** 2)`, and `a + b << c` is
+`(a + b) << c`. `2 ** -a` is allowed.
+
+A `-` that touches the number after it is part of a negative Literal, wherever an operand can
+start. So `-2 ** 2` is `(-2) ** 2`, while `- 2 ** 2` and `-(2) ** 2` are `-(2 ** 2)`. After an
+operand, a `-` always subtracts: `a-2` and `a -2` are `a - 2`.
 
 [Closures](lite-syntax-design.md#closures-calls-and-currying), `∀T. body` and
 [`if … then`](lite-syntax-design.md#conditionals) can start wherever an operand can, and take
-everything that follows. So `a >>= x => b >>= y => c` nests. Before `=>`, `-1` is one operand.
+everything that follows. So `a >>= x => b >>= y => c` nests.
 
 The dot after a condition, as in `∀T where T is Num. body`, needs a space or a comment after it.
 Without one it reads a member, as in `∀(p: Point) where p.x > 0. body`.

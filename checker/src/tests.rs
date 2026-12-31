@@ -458,6 +458,14 @@ fn operators_need_operands_of_one_type() {
 #[test]
 fn only_signed_types_have_negative_numbers() {
     assert_eq!(last_type("const low: I8 := -128;"), "I8");
+    assert_eq!(last_type("const low: I8 := -0x80;"), "I8");
+    assert_problems(
+        "const a: I8 := - 128; const b: I8 := -(128);",
+        &[
+            ("this number doesn't fit in `I8`", "128"),
+            ("this number doesn't fit in `I8`", "128"),
+        ],
+    );
     assert_problems(
         "const a: I8 := -129; const b: U24 := -1; const c := (n: U24) => -n; const d: Nat := -1;",
         &[
@@ -475,6 +483,10 @@ fn operators_are_computed() {
         ("U8", "250 + 10", "4"),
         ("U8", "0 - 1", "255"),
         ("I8", "127 + 1", "-128"),
+        ("I8", "-2 ** 2", "4"),
+        ("I8", "- 2 ** 2", "-4"),
+        ("I8", "{ let n: I8 := 2; -n ** 2 }", "-4"),
+        ("I8", "-0x1F", "-31"),
         ("I8", "-128 - 1", "127"),
         ("U8", "16 * 16", "0"),
         ("U8", "3 ** 7", "139"),

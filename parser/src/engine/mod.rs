@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use syntax::{Comment, Delimiter, Keyword, Lint, Literal, Punct, Severity, Span, Token, TokenType};
 
 const POSTFIX: u8 = 35;
-const PREFIX: u8 = 33;
+const PREFIX: u8 = 30;
 const RELATIONAL: u8 = 23;
 const PRODUCT: u8 = 9;
 const COPRODUCT: u8 = 7;
@@ -545,18 +545,16 @@ impl<'src> Parser<'src> {
             }
             TokenType::Punct(p @ (Punct::Plus | Punct::Minus | Punct::Not | Punct::Tilde)) => {
                 self.take();
+                if p == Punct::Minus && self.at_touching_number(token.span) {
+                    return self.negative_number(token.span);
+                }
                 let op = match p {
                     Punct::Plus => UnaryOp::Plus,
                     Punct::Minus => UnaryOp::Minus,
                     Punct::Not => UnaryOp::Not,
                     _ => UnaryOp::Tilde,
                 };
-                // In `-1 => body` the pattern is `-1`, not `1`.
-                let operand = if op == UnaryOp::Minus && self.at_number_pattern() {
-                    self.primary(depth + 1)?
-                } else {
-                    self.expression(PREFIX, depth + 1)?
-                };
+                let operand = self.expression(PREFIX, depth + 1)?;
                 self.alloc(
                     ExprKind::Unary {
                         op,
@@ -583,6 +581,23 @@ impl<'src> Parser<'src> {
                 self.alloc(ExprKind::Error, span)
             }
         }
+    }
+    fn at_touching_number(&mut self, sign: Span) -> bool {
+        let token = self.current();
+        token.span.byte_start == sign.byte_end
+            && matches!(
+                token.token_type,
+                TokenType::Literal(Literal::Int { .. } | Literal::Float { .. })
+            )
+    }
+    fn negative_number(&mut self, sign: Span) -> Option<ExprId> {
+        let number = self.take();
+        let TokenType::Literal(kind) = number.token_type else {
+            unreachable!("only called at a number");
+        };
+        let span = cover(sign, number.span);
+        let text = &self.source[span.byte_start..span.byte_end];
+        self.alloc(ExprKind::Literal { text, kind }, span)
     }
     /// Parses `()`, `(a)`, `(a, b)`, or `(+)`, whether grouping or passed to a function.
     fn parenthesized(&mut self, depth: usize) -> Option<ExprId> {
