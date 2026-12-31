@@ -1,7 +1,8 @@
 # Ogre Lite
 
-Ogre Lite is an experimental programming language. The idea is Haskell that looks like Rust:
-pure functions, type classes and monads, with braces and semicolons.
+Ogre Lite is an experimental programming language. The idea is kinda Haskell that looks like Rust:
+pure functions, type classes and monads, with braces and semicolons, but also impure things like
+procedures and mutation if one so wishes!
 
 ```ogre
 const add: U24 -> U24 -> U24 := x => y => x + y;
