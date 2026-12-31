@@ -252,6 +252,10 @@ impl Generator {
         for _ in 0..=self.below(3) {
             let start = self.pick(&["const a", "type Name", "class Name", "instance Num(T)"]);
             self.word(start);
+            if start.starts_with("instance") && self.below(4) == 0 {
+                self.word(";");
+                continue;
+            }
             if !start.starts_with("instance") && self.below(2) == 0 {
                 self.word(":");
                 self.expression(1);

@@ -1,7 +1,7 @@
 use super::{
-    Annotation, Binding, Declaration, Delimiter, DiagnosticKind, ExprId, ExprKind, Frame, Keyword,
-    Lint, PREFIX, ParsedFile, Parser, Punct, Span, StmtId, StmtKind, TokenType, boundary, closing,
-    cover, functions::Target, opening, opens_block, point, starts_file_item,
+    Annotation, Binding, Declaration, Delimiter, DiagnosticKind, ExprId, ExprKind, Frame,
+    Inherited, Keyword, Lint, PREFIX, ParsedFile, Parser, Punct, Span, StmtId, StmtKind, TokenType,
+    boundary, closing, cover, functions::Target, opening, opens_block, point, starts_file_item,
 };
 
 /// What directly contains a binding or return.
@@ -83,6 +83,32 @@ impl<'src> Parser<'src> {
     fn binding(&mut self, depth: usize, target: Target, scope: Scope) -> Option<(Binding, bool)> {
         let keyword = self.take().span;
         let pattern = self.target(target, depth + 1)?;
+        self.binding_of(keyword, pattern, depth, target, scope)
+    }
+    /// Parses an instance, which can end after its head.
+    fn instance(&mut self, depth: usize) -> Option<Declaration> {
+        let keyword = self.take().span;
+        let head = self.target(Target::Instance, depth + 1)?;
+        if let Some(semicolon) = self.eat_punct(Punct::Semi) {
+            return Some(Declaration::Inherited(Inherited {
+                keyword,
+                head,
+                semicolon,
+                span: cover(keyword, semicolon),
+            }));
+        }
+        let (binding, _) = self.binding_of(keyword, head, depth, Target::Instance, Scope::File)?;
+        Some(Declaration::Instance(binding))
+    }
+    /// Parses what comes after the name or pattern of a binding.
+    fn binding_of(
+        &mut self,
+        keyword: Span,
+        pattern: ExprId,
+        depth: usize,
+        target: Target,
+        scope: Scope,
+    ) -> Option<(Binding, bool)> {
         let annotation = self.binding_type(depth).ok()?;
         if target == Target::Instance
             && let Some(annotation) = annotation
@@ -298,16 +324,9 @@ impl<'src> Parser<'src> {
             if self.reserve(token.span).is_none() {
                 break;
             }
-            let (target, declare): (_, fn(Binding) -> Declaration) = match token.token_type {
-                TokenType::Keyword(Keyword::Class) => (Target::Class, Declaration::Class),
-                TokenType::Keyword(Keyword::Instance) => (Target::Instance, Declaration::Instance),
-                TokenType::Keyword(Keyword::Type) => (Target::Type, Declaration::Type),
-                _ => (Target::Const, Declaration::Const),
-            };
-            let Some((binding, _)) = self.binding(1, target, Scope::File) else {
+            let Some(declaration) = self.declaration(token.token_type) else {
                 break;
             };
-            let declaration = declare(binding);
             self.report_misplaced();
             self.builder
                 .validate_declaration(&declaration)
@@ -321,6 +340,16 @@ impl<'src> Parser<'src> {
             tokens: self.tokens,
             diagnostics: self.diagnostics.finish(),
         }
+    }
+    fn declaration(&mut self, keyword: TokenType) -> Option<Declaration> {
+        let (target, declare): (_, fn(Binding) -> Declaration) = match keyword {
+            TokenType::Keyword(Keyword::Instance) => return self.instance(1),
+            TokenType::Keyword(Keyword::Class) => (Target::Class, Declaration::Class),
+            TokenType::Keyword(Keyword::Type) => (Target::Type, Declaration::Type),
+            _ => (Target::Const, Declaration::Const),
+        };
+        let (binding, _) = self.binding(1, target, Scope::File)?;
+        Some(declare(binding))
     }
     fn skip_file_junk(&mut self) {
         let mut nested = Vec::new();

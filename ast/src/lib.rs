@@ -3,7 +3,7 @@
 mod nodes;
 mod validation;
 
-pub use nodes::{Annotation, Binding, Declaration, Stmt, StmtId, StmtKind};
+pub use nodes::{Annotation, Binding, Declaration, Inherited, Stmt, StmtId, StmtKind};
 
 use std::fmt::{Display, Formatter};
 use syntax::{Comment, Literal, Span};

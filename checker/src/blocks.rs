@@ -2,7 +2,7 @@
 
 use crate::declarations::Checker;
 use crate::evaluate::Stop;
-use crate::infer::{unit, universe};
+use crate::infer::unit;
 use crate::value::{Environment, Lazy, Location, NewType, Value, ValueRef};
 use ast::{Binding, ExprId, StmtId, StmtKind};
 use std::rc::Rc;
@@ -58,13 +58,7 @@ impl<'a> Checker<'a> {
         self.context.environment = self.bind(self.at(binding.pattern), value, &outer);
     }
     fn check_local_type(&mut self, binding: &Binding) {
-        let kind = if let Some(annotation) = &binding.annotation {
-            let (_, kind) = self.type_value(annotation.ty);
-            self.require_kind(&kind, annotation.ty);
-            kind
-        } else {
-            universe(1)
-        };
+        let kind = self.kind_of_type(binding);
         self.check(binding.initializer, &kind);
         let name = self.at(binding.pattern);
         let initializer = self.at(binding.initializer);

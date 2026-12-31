@@ -39,12 +39,18 @@ pub(crate) fn print<'src>(file: &ParsedFile<'src>) -> Layout<'src> {
         }
         printer.comments();
         printer.max_blanks = INNER_BLANKS;
-        let (Declaration::Const(binding)
-        | Declaration::Type(binding)
-        | Declaration::Class(binding)
-        | Declaration::Instance(binding)) = declaration;
-        let is_instance = matches!(declaration, Declaration::Instance(_));
-        printer.binding(binding, is_instance);
+        match declaration {
+            Declaration::Const(binding)
+            | Declaration::Type(binding)
+            | Declaration::Class(binding) => printer.binding(binding, false),
+            Declaration::Instance(binding) => printer.binding(binding, true),
+            Declaration::Inherited(inherited) => {
+                printer.token();
+                printer.space();
+                printer.expression(inherited.head);
+                printer.token();
+            }
+        }
         printer.max_blanks = FILE_BLANKS;
     }
     if !file.declarations().is_empty() {

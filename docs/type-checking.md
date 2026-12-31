@@ -56,8 +56,10 @@ reported once.
 
 ## Operators, conditionals and blocks
 
-- Both operands of an operator have the same integer type or are both `Nat`, and so has the
-  result. Comparisons give a `Bool`. `!`, `&&` and `||` take `Bool`s.
+- Both operands of an operator have the same type, and so has the result. Comparisons give a
+  `Bool`. `!`, `&&` and `||` take `Bool`s.
+- Integers and `Nat` have every operator. Other types get theirs from
+  [classes](#classes-and-instances).
 - `-n` needs a signed type. `-1` can't be a `U24`, although `0 - 1` wraps.
 - `<<` and `>>` also take a distance of the same type. Bits that leave the type are lost, so
   a distance of its width or more gives 0, or -1 for `>>` on a negative number.
@@ -137,30 +139,48 @@ uses them can't be called where a type or a proof needs its result yet.
 ## Classes and instances
 
 ```ogre
-class Zero: $ -> $ := T => (zero: T);
-class Sum: (T: $) where T is Zero -> $ := T => (add: T -> T -> T);
+class Empty: $ -> $ := T => (empty: T);
+class Sum: (T: $) where T is Empty -> $ := T => (add: T -> T -> T);
 
-instance Zero(U8) := (zero := 0);
-instance ∀A where A is Zero. ∀B where B is Zero. Zero(A × B) := (zero := (A::zero, B::zero));
+instance Empty(U8) := (empty := 0);
+instance ∀A where A is Empty. ∀B where B is Empty. Empty(A × B) := (
+    empty := (A::empty, B::empty),
+);
 ```
 
 - A class states its kind and gives a product whose parts all have names. After `where`, its
   kind can require other classes, but not in a circle. Here every type with `Sum` must also
-  have `Zero`.
+  have `Empty`.
 - An instance defines exactly the operations of its class, in the same order. One with `∀`
   covers every type that fits its head and meets its conditions.
 - Two instances of a class whose heads could fit the same type are an error, whatever their
   conditions are.
 - `T is Sum` holds if some instance covers `T`, or if a condition around it says so. Where that
   is needed but can't be shown, it's an error. It never decides a type that is still open.
-- `T::zero` looks through the classes that `T` has. `Zero(T)::zero` names the class, which is
-  necessary if several of them have a `zero`. `Option::map` finds operations of `Option` itself.
+- `T::empty` looks through the classes that `T` has. `Empty(T)::empty` names the class, which is
+  necessary if several of them have an `empty`. `Option::map` finds operations of `Option` itself.
+
+- `instance Eq(Meters);` needs `Meters` to be a `type` whose contents have an instance of `Eq`.
+  The classes that `Eq` requires are needed as well, as for any instance.
+
+An operator on something other than an integer looks for a class with that operator among those
+that the type has:
+
+- `+` uses the class with `(+)`, `==` and `!=` the one with `(==)`, and `<`, `<=`, `>` and `>=`
+  the one with `(<=)`. If the type has several, it's an error.
+- In a class for `T`, `(==)` and `(<=)` have the type `T -> T -> Bool`, and other operators
+  `T -> T -> T`. A class can't have `(!=)`, `(<)`, `(>)`, `(>=)`, `(&&)` or `(||)`, and `(/)`
+  and `(%)` aren't checked yet.
+- Integers always use the operators of the compiler. `Nat` has `Add`, `Mul`, `Eq` and `Ord`, but
+  not `Sub` or `Num`.
+- `-x`, `+x` and `~x` only work on integers.
 
 The compiler can't compute the operations of an instance yet.
 
 ## Not checked yet
 
-Classes don't supply operators yet. `@{ }` and other conditions after `where` aren't
+Products and sums will have `Eq` and `Ord` if all their parts do, but for now `==` and `<` only
+work on those with an instance of their own. `@{ }` and other conditions after `where` aren't
 supported, and neither are types that depend on the value of an argument, such as
 `(n: Nat) -> U(n)`, or numbers with a fraction, strings and characters. Proofs only work for
 numbers that the compiler can compute. A declaration that uses one of these gets the warning

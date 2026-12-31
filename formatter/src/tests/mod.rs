@@ -135,6 +135,10 @@ fn instances_have_a_line_for_each_operation() {
         "instance Zero(Bool):=(zero:=false);",
         "instance Zero(Bool) := (\n    zero := false\n);\n",
     );
+    check(
+        "instance   Eq( Meters ) ;instance ∀T . Eq(Box(T));",
+        "instance Eq(Meters);\ninstance ∀T. Eq(Box(T));\n",
+    );
     unchanged("instance Zero(Bool) := other;\nconst point := (x := 1, y := 2);\n");
 }
 

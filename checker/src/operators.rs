@@ -59,7 +59,7 @@ impl Checker<'_> {
         let operator = match op {
             UnaryOp::Minus => NumberOperator::Negate,
             UnaryOp::Tilde => NumberOperator::Invert,
-            UnaryOp::Plus | UnaryOp::Not => NumberOperator::Other,
+            UnaryOp::Plus | UnaryOp::Not => NumberOperator::Keep,
         };
         self.operand(id, &ty, ObligationKind::Computed(operator));
         ty
@@ -82,7 +82,7 @@ impl Checker<'_> {
         }
         let ty = self.infer(left);
         self.check(right, &ty);
-        self.operand(id, &ty, ObligationKind::Computed(NumberOperator::Other));
+        self.operand(id, &ty, self.supplied(Operator::Binary(op)));
         self.claim_safe(id, op, &ty, Some((left, right)));
         ty
     }
@@ -112,13 +112,14 @@ impl Checker<'_> {
             Operator::Binary(BinaryOp::AndAnd | BinaryOp::OrOr) => (boolean_type(), boolean_type()),
             Operator::Binary(op) => {
                 let ty = self.open_type(span);
-                self.operand(id, &ty, ObligationKind::Computed(NumberOperator::Other));
+                self.operand(id, &ty, self.supplied(Operator::Binary(op)));
                 self.claim_safe(id, op, &ty, None);
                 (Rc::clone(&ty), ty)
             }
             Operator::Comparison(_) => {
+                let kind = self.supplied(op);
                 let ty = self.open_type(span);
-                self.operand(id, &ty, ObligationKind::Compared);
+                self.operand(id, &ty, kind);
                 (ty, boolean_type())
             }
         };
@@ -184,7 +185,20 @@ impl Checker<'_> {
         };
         let op = match operator {
             Operator::Binary(op) => op,
-            Operator::Comparison(op) => return Ok(boolean(compare(op, left, right))),
+            Operator::Comparison(op) => {
+                // A `type` around a number can have its own `==`.
+                let is_number = self.operands.get(&at).is_none_or(|ty| {
+                    matches!(
+                        *self.force(ty),
+                        Value::Nat | Value::Integer { .. } | Value::Meta(_)
+                    )
+                });
+                return Ok(if is_number {
+                    boolean(compare(op, left, right))
+                } else {
+                    Value::Later
+                });
+            }
         };
         let result = match op {
             BinaryOp::Plus => left + right,

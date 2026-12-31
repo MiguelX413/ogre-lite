@@ -2410,6 +2410,31 @@ fn classes_and_instances_are_declared_like_other_names() {
 }
 
 #[test]
+fn an_instance_can_end_after_its_head() {
+    let source = "type A := U3; instance ∀T. Eq(Box(T)) ; const x := 1;";
+    let parsed = parse_file(source);
+    assert_eq!(parsed.diagnostics(), []);
+    let [_, ast::Declaration::Inherited(inherited), _] = parsed.declarations() else {
+        panic!("{:?}", parsed.declarations());
+    };
+    assert_eq!(
+        shape_in(parsed.ast(), inherited.head),
+        "forall(T, call(Eq, call(Box, T)))"
+    );
+    let span = inherited.span;
+    assert_eq!(
+        &source[span.byte_start..span.byte_end],
+        "instance ∀T. Eq(Box(T)) ;"
+    );
+    // Its head follows the same rules, and nothing else can end like this.
+    for source in ["instance Eq;", "instance eq(T);", "class Eq;", "type A;"] {
+        let parsed = parse_file(source);
+        assert!(parsed.has_errors(), "{source}");
+        assert_eq!(parsed.declarations().len(), 1, "{source}");
+    }
+}
+
+#[test]
 fn malformed_classes_keep_their_parts_and_later_declarations() {
     use DiagnosticKind::{
         ExpectedClassHead, ExpectedExpression, ExpectedName, ExpectedTypeName, MissingAssignment,

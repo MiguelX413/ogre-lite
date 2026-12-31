@@ -6,7 +6,7 @@ use crate::evaluate::variable;
 use crate::numbers::{ObligationKind, parse};
 use crate::operators::boolean_type;
 use crate::value::{Lazy, Location, Value, ValueRef};
-use ast::{CompoundOp, Declaration, ExprId, ExprKind, Name};
+use ast::{CompoundOp, Declaration, ExprId, ExprKind, Name, Operator};
 use resolver::{Builtin, Definition};
 use std::rc::Rc;
 use syntax::{Literal, Span};
@@ -157,7 +157,10 @@ impl Checker<'_> {
                 for link in links {
                     self.check(link.next, &ty);
                 }
-                self.operand(id, &ty, ObligationKind::Compared);
+                // A chain has either `==` and `!=`, or the others, so they share an operation.
+                if let Some(link) = links.first() {
+                    self.operand(id, &ty, self.supplied(Operator::Comparison(link.op)));
+                }
                 boolean_type()
             }
             _ => {

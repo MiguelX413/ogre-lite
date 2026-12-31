@@ -276,13 +276,18 @@ impl Checker<'_> {
         }
         let arity = self.classes.get(&id).map_or(0, |class| class.arity());
         let mut contents = self.value(initializer);
-        for _ in 0..arity {
-            // Which types these are doesn't matter for the names.
-            let applied = self.apply(&contents, &Rc::new(Value::Unknown));
+        let arguments = self.sample_arguments(self.at(initializer), arity);
+        for argument in &arguments {
+            let applied = self.apply(&contents, argument);
             contents = self.or_report(applied, self.span(initializer));
         }
         let is_named = match &*self.normal(&contents) {
-            Value::Product(parts) => parts.iter().all(|part| part.name.is_some()),
+            Value::Product(parts) => {
+                if let Some(subject) = arguments.last() {
+                    self.check_class_operators(initializer, parts, subject);
+                }
+                parts.iter().all(|part| part.name.is_some())
+            }
             Value::Unknown | Value::Later => true,
             _ => false,
         };
@@ -342,13 +347,22 @@ impl Checker<'_> {
         }
     }
     /// Checks an instance against its class.
-    pub(crate) fn check_instance(&mut self, id: DeclarationId, head: ExprId, initializer: ExprId) {
+    /// Without a value, it takes over the instance of what the type contains.
+    pub(crate) fn check_instance(
+        &mut self,
+        id: DeclarationId,
+        head: ExprId,
+        initializer: Option<ExprId>,
+    ) {
         let Some(instance) = self.instances.get(&id).cloned() else {
             return self.note_unknown();
         };
         let span = self.span(head);
         if self.overlaps(id, &instance) {
             self.report(DiagnosticKind::OverlappingInstance, span);
+            if initializer.is_none() {
+                return;
+            }
         }
         let mut environment = Environment::default();
         for name in &instance.names {
@@ -369,6 +383,9 @@ impl Checker<'_> {
         for required in self.requirements(&constraint) {
             self.require_instance(required, span);
         }
+        let Some(initializer) = initializer else {
+            return self.check_inherited(constraint, span);
+        };
         let operations = self.operations(&constraint);
         let operations = self.or_report(operations, span);
         let operations = self.look(&operations, span);
@@ -378,6 +395,32 @@ impl Checker<'_> {
             return;
         }
         self.check(initializer, &operations);
+    }
+    /// Requires the contents of a type to have the class that the type takes over.
+    fn check_inherited(&mut self, mut constraint: Constraint, span: Span) {
+        let Some(ty) = constraint.arguments.pop() else {
+            return;
+        };
+        let ty = self.look(&ty, span);
+        let Value::New {
+            definition,
+            arguments,
+        } = &*ty
+        else {
+            if !matches!(*ty, Value::Unknown) {
+                let ty = self.show(&ty);
+                self.report(DiagnosticKind::NothingToInherit { ty }, span);
+            }
+            return;
+        };
+        let contents = self.contents(definition, arguments);
+        let contents = self.or_report(contents, span);
+        // A type function, such as `Box` for a class like `Monad`.
+        if matches!(*contents, Value::Closure { .. } | Value::Match { .. }) {
+            return self.note_later(span);
+        }
+        constraint.arguments.push(contents);
+        self.require_instance(constraint, span);
     }
     /// Reports the operations that an instance leaves out, and those that its class doesn't
     /// have.
@@ -451,7 +494,10 @@ impl Checker<'_> {
             // Whatever needs this while it is made finds none.
             self.instances_by_class = Some(std::collections::HashMap::new());
             let found = self.declarations_where(|declaration| {
-                matches!(declaration, ast::Declaration::Instance(_))
+                matches!(
+                    declaration,
+                    ast::Declaration::Instance(_) | ast::Declaration::Inherited(_)
+                )
             });
             let mut by_class = std::collections::HashMap::<_, Vec<_>>::new();
             for id in found {

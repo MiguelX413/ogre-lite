@@ -364,7 +364,7 @@ impl Checker<'_> {
                 class: DeclarationId { file, index },
                 arguments: Vec::new(),
             }),
-            Declaration::Instance(_) => Rc::new(Value::Unknown),
+            Declaration::Instance(_) | Declaration::Inherited(_) => Rc::new(Value::Unknown),
         };
         self.values[file][index] = Progress::Done(Rc::clone(&value));
         Ok(value)

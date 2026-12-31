@@ -178,7 +178,7 @@ impl Checker<'_> {
         self.context.assumptions = assumptions;
     }
     /// Something that is only equal to itself, for a name that can stand for anything.
-    fn fixed(&mut self, name: Location) -> ValueRef {
+    pub(crate) fn fixed(&mut self, name: Location) -> ValueRef {
         self.variables += 1;
         Rc::new(Value::Variable(Variable {
             name,

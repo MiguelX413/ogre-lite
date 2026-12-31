@@ -33,6 +33,7 @@ mod operators;
 mod patterns;
 mod proofs;
 mod stated;
+mod supplied;
 mod unify;
 mod value;
 

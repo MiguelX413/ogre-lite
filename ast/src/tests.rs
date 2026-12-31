@@ -265,6 +265,19 @@ fn inline_declarations_reject_invalid_initializers_and_types() {
         builder.validate_declaration(&Declaration::Type(missing)),
         Err(BuildError::InvalidChild)
     );
+    let inherited = |head| {
+        Declaration::Inherited(Inherited {
+            keyword: span(0, 0),
+            head,
+            semicolon: span(1, 1),
+            span: span(0, 1),
+        })
+    };
+    assert_eq!(builder.validate_declaration(&inherited(ExprId(0))), Ok(()));
+    assert_eq!(
+        builder.validate_declaration(&inherited(ExprId(1))),
+        Err(BuildError::InvalidChild)
+    );
 }
 
 #[test]

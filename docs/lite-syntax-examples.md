@@ -99,16 +99,17 @@ const divide_or_zero: U24 -> U24 -> U24 := a => b =>
 # Naming an argument lets the rest of the type refer to it.
 const monus: (a: U24) -> (b: U24) where b <= a -> U24 := a => b => a - b;
 
-# A class names operations, and an instance supplies them for a type.
-class Num: $ -> $ := T => ((+): T -> T -> T) × (zero: T);
-instance Num(U24 × U24) := (
+# An instance supplies the operations of a class for a type. `Add` has `+` and `zero`.
+instance Add(U24 × U24) := (
     (+) := (a, b) => (c, d) => (a + c, b + d),
     zero := (0, 0),
 );
-const add_zero: ∀T where T is Num. T -> T := x => T::zero + x;
+const add_zero: ∀T where T is Add. T -> T := x => T::zero + x;
+# This one takes them over from `U24`.
+instance Eq(UserId);
 class Default: $ -> $ := T => (default: T);
 instance Default(U24) := (default := 0);
-const sum: ∀T where T is Num. T -> T -> T := x => y => x + y;
+const sum: ∀T where T is Add. T -> T -> T := x => y => x + y;
 const moved: U24 × U24 := (1, 2) + (3, 4);
 
 # An operator in parentheses is an ordinary function.

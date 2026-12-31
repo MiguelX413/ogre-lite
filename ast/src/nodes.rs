@@ -41,6 +41,17 @@ pub enum Declaration {
     Class(Binding),
     /// `instance Class(Type) := ...;`, whose pattern is the class applied to the type.
     Instance(Binding),
+    /// `instance Class(Type);`, which takes over the instance of what the type contains.
+    Inherited(Inherited),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Inherited {
+    pub keyword: Span,
+    /// The class applied to the type.
+    pub head: ExprId,
+    pub semicolon: Span,
+    pub span: Span,
 }
 
 impl Declaration {
@@ -51,6 +62,7 @@ impl Declaration {
             | Self::Type(binding)
             | Self::Class(binding)
             | Self::Instance(binding) => binding.span,
+            Self::Inherited(inherited) => inherited.span,
         }
     }
 }

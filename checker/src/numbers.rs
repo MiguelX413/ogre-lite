@@ -3,7 +3,7 @@ use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
 use crate::proofs::Claim;
 use crate::value::{Environment, Value, ValueRef};
-use ast::{Declaration, ExprId};
+use ast::{ExprId, Operator};
 use num_bigint::{BigInt, Sign};
 use std::rc::Rc;
 use syntax::{Base, Span};
@@ -20,10 +20,10 @@ pub(crate) struct Obligation {
 pub(crate) enum ObligationKind {
     /// The type must have this number, and is `Nat` if nothing else decides it.
     Holds(BigInt),
-    /// The type must have an arithmetic or bit operator.
+    /// The type must have an operator that only integers have.
     Computed(NumberOperator),
-    /// The type must have `==` and `<`.
-    Compared,
+    /// The type must have an operator, given the classes that are known where it is used.
+    Supplied(Operator, Rc<Vec<Constraint>>),
     /// The patterns must cover every value of the type.
     Covered(Vec<ExprId>),
     /// The type must be one that integers can be converted from.
@@ -34,14 +34,15 @@ pub(crate) enum ObligationKind {
     Proven(Claim, Environment),
 }
 
-/// Operators that not every integer type has, and the rest.
+/// Operators before a number. Not every integer type has the first two.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum NumberOperator {
     /// `-n`
     Negate,
     /// `~n`, which needs a width.
     Invert,
-    Other,
+    /// `+n`
+    Keep,
 }
 
 /// Reads an integer literal. Invalid digits have already been reported.
@@ -89,7 +90,11 @@ impl Checker<'_> {
             match kind {
                 ObligationKind::Holds(number) => self.check_number(&ty, span, &number),
                 ObligationKind::Computed(operator) => self.check_operator(&ty, span, operator),
-                ObligationKind::Compared => self.check_comparison(&ty, span),
+                ObligationKind::Supplied(operator, assumptions) => {
+                    let outer = std::mem::replace(&mut self.context.assumptions, assumptions);
+                    self.check_supplied(&ty, span, operator);
+                    self.context.assumptions = outer;
+                }
                 ObligationKind::Covered(ids) => patterns.push((ty, span, ids)),
                 ObligationKind::HasInstance(constraint, assumptions) => {
                     let outer = std::mem::replace(&mut self.context.assumptions, assumptions);
@@ -123,41 +128,12 @@ impl Checker<'_> {
                 let ty = self.show(&ty);
                 self.report(DiagnosticKind::NoNegatives { ty }, span);
             }
-            (Value::Integer { .. }, _) | (Value::Nat, NumberOperator::Other) => {}
-            // An instance could supply the operator.
-            _ if self.has_instances() => self.note_later(span),
+            (Value::Integer { .. }, _) | (Value::Nat, NumberOperator::Keep) => {}
             _ => {
                 let ty = self.show(&ty);
                 self.report(DiagnosticKind::UnsupportedOperand { ty }, span);
             }
         }
-    }
-    fn check_comparison(&mut self, ty: &ValueRef, span: Span) {
-        let ty = self.look(ty, span);
-        match &*ty {
-            Value::Unknown | Value::Meta(_) | Value::Nat | Value::Integer { .. } => {}
-            Value::Product(_)
-            | Value::Sum(_)
-            | Value::New { .. }
-            | Value::Variable(_)
-            | Value::Apply { .. } => self.note_later(span),
-            _ => {
-                let ty = self.show(&ty);
-                self.report(DiagnosticKind::UnsupportedOperand { ty }, span);
-            }
-        }
-    }
-    pub(crate) fn has_instances(&self) -> bool {
-        self.sources[self.context.file]
-            .file
-            .declarations()
-            .iter()
-            .any(|declaration| {
-                matches!(
-                    declaration,
-                    Declaration::Class(_) | Declaration::Instance(_)
-                )
-            })
     }
     fn check_number(&mut self, ty: &ValueRef, span: Span, number: &BigInt) {
         let ty = self.look(ty, span);

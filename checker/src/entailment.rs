@@ -122,7 +122,12 @@ impl Checker<'_> {
                 unclear => answer = answer.max(unclear),
             }
         }
-        if answer == Answer::No && self.has_unclear_instances {
+        let subject = constraint.arguments.last().map(|ty| self.force(ty));
+        let is_automatic = matches!(
+            subject.as_deref(),
+            Some(Value::Product(parts) | Value::Sum(parts)) if !parts.is_empty()
+        ) && self.is_automatic(constraint.class);
+        if answer == Answer::No && (is_automatic || self.has_unclear_instances) {
             answer = Answer::Later;
         }
         answer

@@ -50,19 +50,19 @@ impl<'file, 'src> Resolver<'file, 'src> {
             }
         }
         for declaration in file.declarations() {
-            let (Declaration::Const(binding)
-            | Declaration::Type(binding)
-            | Declaration::Class(binding)
-            | Declaration::Instance(binding)) = declaration;
-            // The head of an instance uses names, while the others introduce one.
-            if matches!(declaration, Declaration::Instance(_)) {
-                let mark = self.scopes.mark();
-                self.leading_quantifiers(binding.pattern);
-                self.binding(binding);
-                self.leave(mark);
-            } else {
-                self.binding(binding);
+            let mark = self.scopes.mark();
+            match declaration {
+                Declaration::Const(binding)
+                | Declaration::Type(binding)
+                | Declaration::Class(binding) => self.binding(binding),
+                // The head of an instance uses names, while the others introduce one.
+                Declaration::Instance(binding) => {
+                    self.leading_quantifiers(binding.pattern);
+                    self.binding(binding);
+                }
+                Declaration::Inherited(inherited) => self.leading_quantifiers(inherited.head),
             }
+            self.leave(mark);
         }
         self.diagnostics
             .sort_by_key(|diagnostic| diagnostic.span.byte_start);
@@ -94,16 +94,14 @@ impl<'file, 'src> Resolver<'file, 'src> {
         if is_integer(name.text) {
             self.report(DiagnosticKind::ReservedInteger, binding.pattern, None);
         } else if let Some(first) = self.declarations.get(name.text) {
-            let (Declaration::Const(first)
-            | Declaration::Type(first)
-            | Declaration::Class(first)
-            | Declaration::Instance(first)) = &self.file.declarations()[*first];
-            let earlier = self.span(first.pattern);
-            self.report(
-                DiagnosticKind::AlreadyDeclared,
-                binding.pattern,
-                Some(earlier),
-            );
+            let earlier = match &self.file.declarations()[*first] {
+                Declaration::Const(first)
+                | Declaration::Type(first)
+                | Declaration::Class(first) => Some(self.span(first.pattern)),
+                // These have no name.
+                Declaration::Instance(_) | Declaration::Inherited(_) => None,
+            };
+            self.report(DiagnosticKind::AlreadyDeclared, binding.pattern, earlier);
         } else {
             self.declarations.insert(name.text, index);
         }
@@ -337,7 +335,7 @@ impl<'file, 'src> Resolver<'file, 'src> {
                 | Declaration::Class(binding) => prelude.ast().get(binding.pattern).is_some_and(
                     |node| matches!(node.kind, ExprKind::Name(name) if name.text == text),
                 ),
-                Declaration::Instance(_) => false,
+                Declaration::Instance(_) | Declaration::Inherited(_) => false,
             })
     }
     /// Resolves the parts of an expression that introduces no names.

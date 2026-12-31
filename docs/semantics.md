@@ -119,15 +119,24 @@ checking](type-checking.md) lists what the compiler checks so far.
 - `T::zero` reaches a member. If several classes of `T` have one, name the class:
   `Num(T)::zero`.
 
-```ogre
-class Num: $ -> $ := T => ((+): T -> T -> T) × (zero: T);
+- The standard file has the classes `Add`, `Sub`, `Mul`, `Num`, `Eq` and `Ord`, with instances
+  for integers. `+` on any other type uses the instance of a class that has `(+)`, and so on
+  for the other operators. `&&`, `||` and `!` only work on `Bool`.
+- `a != b` means `!(a == b)`, `a > b` means `!(a <= b)`, `a >= b` means `b <= a`, and `a < b`
+  means `!(b <= a)`, for every type.
+- `instance Eq(Meters);` takes over the instance of what the `type` contains. It works for
+  every class. A new type has no other instances than the ones written for it.
 
-instance Num(U24 × U24) := (
+```ogre
+type Meters := U24;
+instance Eq(Meters);
+
+instance Add(U24 × U24) := (
     (+) := (a, b) => (c, d) => (a + c, b + d),
     zero := (0, 0),
 );
 
-const add_zero: ∀T where T is Num. T -> T := x => T::zero + x;
+const add_zero: ∀T where T is Add. T -> T := x => T::zero + x;
 ```
 
 ## Actions

@@ -200,15 +200,18 @@ const sum: ∀T where T is Num. T -> T -> T := x => y => x + y;
 ```
 
 Both are file declarations. A class is a function from a type to the product of its
-operations, so its name is a ProperIdent and its kind can be stated or left out. An
+operations, so its name is a ProperIdent and it states its kind. An
 instance is a value of that product; it names the class applied to the type and can't
 state a type of its own. A `∀` with an optional condition can come before the class, to cover
 several types: `instance ∀A where A is Num. Num(Option(A)) := ...;`.
 
+An instance can end after its head, as in `instance Eq(Meters);`. It then takes over the
+instance of what the `type` contains.
+
 An operator in parentheses is an ordinary function, so `(+)(2)(3)` is `2 + 3`. This
 works for every operator that takes two values. It can also name a part, as in the class
-and instance above; whether an operator can be declared, and whether an instance is complete,
-are later checks.
+and instance above. [Type checking](type-checking.md) covers which operators a class can
+have.
 
 ## Blocks
 

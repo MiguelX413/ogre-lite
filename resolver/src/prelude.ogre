@@ -20,3 +20,84 @@ instance Monad(Option) := (
         Option::some(x) => next(x),
     }(maybe),
 );
+
+# Types with `+`. Adding `zero` changes nothing.
+class Add: $ -> $ := T => ((+): T -> T -> T) × (zero: T);
+
+# Types with `-`.
+class Sub: $ -> $ := T => ((-): T -> T -> T);
+
+# Types with `*`. Multiplying by `one` changes nothing.
+class Mul: $ -> $ := T => ((*): T -> T -> T) × (one: T);
+
+# Types that work like numbers.
+class Num: (T: $) where T is Add && T is Sub && T is Mul -> $ := _ => Unit;
+
+# Types with `==`. `a != b` always means `!(a == b)`.
+class Eq: $ -> $ := T => ((==): T -> T -> Bool);
+
+# Types with an order. `<`, `>` and `>=` follow from `<=`.
+class Ord: (T: $) where T is Eq -> $ := T => ((<=): T -> T -> Bool);
+
+# The compiler supplies the operators of integers, so these don't call themselves.
+instance ∀(n: Nat). Add(U(n)) := (
+    (+) := (+),
+    zero := 0,
+);
+instance ∀(n: Nat). Sub(U(n)) := (
+    (-) := (-)
+);
+instance ∀(n: Nat). Mul(U(n)) := (
+    (*) := (*),
+    one := 1,
+);
+instance ∀(n: Nat). Num(U(n)) := ();
+instance ∀(n: Nat). Eq(U(n)) := (
+    (==) := (==)
+);
+instance ∀(n: Nat). Ord(U(n)) := (
+    (<=) := (<=)
+);
+
+instance ∀(n: Nat). Add(I(n)) := (
+    (+) := (+),
+    zero := 0,
+);
+instance ∀(n: Nat). Sub(I(n)) := (
+    (-) := (-)
+);
+# An `I1` only has 0 and -1, which is what 1 wraps around to.
+instance ∀(n: Nat). Mul(I(n)) := (
+    (*) := (*),
+    one := I(n)::wrapping_from(1),
+);
+instance ∀(n: Nat). Num(I(n)) := ();
+instance ∀(n: Nat). Eq(I(n)) := (
+    (==) := (==)
+);
+instance ∀(n: Nat). Ord(I(n)) := (
+    (<=) := (<=)
+);
+
+# `Nat` has no `Sub`, since it has no negative numbers.
+instance Add(Nat) := (
+    (+) := (+),
+    zero := 0,
+);
+instance Mul(Nat) := (
+    (*) := (*),
+    one := 1,
+);
+instance Eq(Nat) := (
+    (==) := (==)
+);
+instance Ord(Nat) := (
+    (<=) := (<=)
+);
+
+instance Eq(Unit) := (
+    (==) := _ => _ => true
+);
+instance Ord(Unit) := (
+    (<=) := _ => _ => true
+);

@@ -1,0 +1,217 @@
+//! Finds the classes that supply the operators of types other than integers.
+
+use crate::classes::{Constraint, DeclarationId};
+use crate::declarations::{Checker, PRELUDE};
+use crate::diagnostics::DiagnosticKind;
+use crate::entailment::Answer;
+use crate::infer::{function, universe};
+use crate::numbers::ObligationKind;
+use crate::operators::boolean_type;
+use crate::value::{Location, Part, Value, ValueRef};
+use ast::{BinaryOp, ComparisonOp, ExprId, ExprKind, Operator};
+use std::rc::Rc;
+use syntax::Span;
+
+/// What a class can say about an operator.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+enum Role {
+    /// `T -> T -> T`
+    Computes,
+    /// `T -> T -> Bool`
+    Compares,
+    /// Another operator decides what it does, or it only works on `Bool`.
+    Fixed,
+    /// `>>=`, which works on actions instead of values.
+    Joins,
+    /// This isn't supported yet.
+    Later,
+}
+
+const OPERATORS: [(Operator, &str); 20] = [
+    (Operator::Binary(BinaryOp::Plus), "(+)"),
+    (Operator::Binary(BinaryOp::Minus), "(-)"),
+    (Operator::Binary(BinaryOp::Star), "(*)"),
+    (Operator::Binary(BinaryOp::Slash), "(/)"),
+    (Operator::Binary(BinaryOp::Percent), "(%)"),
+    (Operator::Binary(BinaryOp::Power), "(**)"),
+    (Operator::Binary(BinaryOp::And), "(&)"),
+    (Operator::Binary(BinaryOp::AndAnd), "(&&)"),
+    (Operator::Binary(BinaryOp::Or), "(|)"),
+    (Operator::Binary(BinaryOp::OrOr), "(||)"),
+    (Operator::Binary(BinaryOp::Caret), "(^)"),
+    (Operator::Binary(BinaryOp::Shl), "(<<)"),
+    (Operator::Binary(BinaryOp::Shr), "(>>)"),
+    (Operator::Binary(BinaryOp::Bind), "(>>=)"),
+    (Operator::Comparison(ComparisonOp::Lt), "(<)"),
+    (Operator::Comparison(ComparisonOp::Le), "(<=)"),
+    (Operator::Comparison(ComparisonOp::Gt), "(>)"),
+    (Operator::Comparison(ComparisonOp::Ge), "(>=)"),
+    (Operator::Comparison(ComparisonOp::Eq), "(==)"),
+    (Operator::Comparison(ComparisonOp::Ne), "(!=)"),
+];
+
+/// The name of a part that is an operator, however it was written. `≤` is `<=`.
+pub(crate) fn operator_name(operator: Operator) -> &'static str {
+    let mut operators = OPERATORS.iter();
+    operators
+        .find(|(other, _)| *other == operator)
+        .map_or("_", |(_, name)| name)
+}
+/// The operation that an operator uses. Every comparison comes from `==` or `<=`.
+fn operation(operator: Operator) -> &'static str {
+    operator_name(match operator {
+        Operator::Comparison(ComparisonOp::Ne) => Operator::Comparison(ComparisonOp::Eq),
+        Operator::Comparison(ComparisonOp::Lt | ComparisonOp::Gt | ComparisonOp::Ge) => {
+            Operator::Comparison(ComparisonOp::Le)
+        }
+        other => other,
+    })
+}
+
+fn role(operator: Operator) -> Role {
+    match operator {
+        Operator::Comparison(ComparisonOp::Eq | ComparisonOp::Le) => Role::Compares,
+        Operator::Comparison(_) | Operator::Binary(BinaryOp::AndAnd | BinaryOp::OrOr) => {
+            Role::Fixed
+        }
+        Operator::Binary(BinaryOp::Slash | BinaryOp::Percent) => Role::Later,
+        Operator::Binary(BinaryOp::Bind) => Role::Joins,
+        Operator::Binary(_) => Role::Computes,
+    }
+}
+
+impl Checker<'_> {
+    /// Requires a type to have an operator, given what is known here.
+    pub(crate) fn supplied(&self, operator: Operator) -> ObligationKind {
+        ObligationKind::Supplied(operator, Rc::clone(&self.context.assumptions))
+    }
+    pub(crate) fn check_supplied(&mut self, ty: &ValueRef, span: Span, operator: Operator) {
+        let ty = self.look(ty, span);
+        match &*ty {
+            Value::Unknown | Value::Meta(_) | Value::Nat | Value::Integer { .. } => return,
+            // Classes are about the types of values.
+            Value::Universe(_) => {
+                let ty = self.show(&ty);
+                return self.report(DiagnosticKind::UnsupportedOperand { ty }, span);
+            }
+            _ => {}
+        }
+        let name = operation(operator);
+        let mut found = self.classes_with(&ty, &universe(1), name, span);
+        if found.len() > 1 {
+            let classes: Vec<_> = found.iter().map(|(found, ..)| found.class).collect();
+            let classes = self.class_names(&classes);
+            return self.report(DiagnosticKind::AmbiguousMember { classes }, span);
+        }
+        match found.pop() {
+            Some((_, Answer::Later, _)) => self.note_later(span),
+            Some((_, Answer::TooDeep, _)) => self.report(DiagnosticKind::TooManySteps, span),
+            // An operator says nothing about the other arguments of its class.
+            Some((constraint, Answer::Open, _)) if constraint.arguments.len() > 1 => {
+                self.report(DiagnosticKind::TypeNeeded, span);
+            }
+            Some(_) => {}
+            None => {
+                let ty = self.show(&ty);
+                let kind = match self.standard_class(name, span) {
+                    Some(class) => DiagnosticKind::NoInstance { ty, class },
+                    None => DiagnosticKind::UnsupportedOperand { ty },
+                };
+                self.report(kind, span);
+            }
+        }
+    }
+    /// The name of the class in the standard file that has an operation.
+    fn standard_class(&mut self, name: &str, span: Span) -> Option<String> {
+        let classes = self.all_classes();
+        let class = classes.into_iter().find(|class| {
+            let constraint = Constraint {
+                class: *class,
+                arguments: vec![Rc::new(Value::Unknown)],
+            };
+            class.file == PRELUDE && self.operation(&constraint, name, span).is_some()
+        })?;
+        Some(self.class_name(class).to_owned())
+    }
+    /// Whether this is `Eq` or `Ord`, which the standard file will define for products and
+    /// sums.
+    pub(crate) fn is_automatic(&self, class: DeclarationId) -> bool {
+        class.file == PRELUDE && matches!(self.class_name(class), "Eq" | "Ord")
+    }
+
+    /// A type for each argument of a class, called what the class calls it.
+    pub(crate) fn sample_arguments(&mut self, mut class: Location, arity: usize) -> Vec<ValueRef> {
+        let mut arguments = Vec::new();
+        for _ in 0..arity {
+            let mut name = class;
+            if let ExprKind::Closure {
+                parameter, body, ..
+            } = self.kind(self.inside(class))
+            {
+                name = class.sibling(*parameter);
+                class = class.sibling(*body);
+            }
+            arguments.push(self.fixed(name));
+        }
+        arguments
+    }
+    fn inside(&self, mut at: Location) -> Location {
+        while let ExprKind::Group { expression, .. } = self.kind(at)
+            && self.named_type(at).is_none()
+        {
+            at = at.sibling(*expression);
+        }
+        at
+    }
+    /// Checks the operators of a class, whose contents these are for `subject`.
+    pub(crate) fn check_class_operators(
+        &mut self,
+        class: ExprId,
+        parts: &[Part],
+        subject: &ValueRef,
+    ) {
+        for (index, part) in parts.iter().enumerate() {
+            let mut operators = OPERATORS.iter();
+            let operator = operators.find(|(_, name)| part.name.as_deref() == Some(name));
+            let Some((operator, name)) = operator else {
+                continue;
+            };
+            let span = self.class_part(class, index);
+            let result = match role(*operator) {
+                Role::Computes => Rc::clone(subject),
+                Role::Compares => boolean_type(),
+                Role::Fixed => {
+                    let name = (*name).to_owned();
+                    self.report(DiagnosticKind::FixedOperator { name }, span);
+                    continue;
+                }
+                Role::Joins => continue,
+                Role::Later => {
+                    self.note_later(span);
+                    continue;
+                }
+            };
+            let expected = function(Rc::clone(subject), function(Rc::clone(subject), result));
+            if !self.is_same(&[Rc::clone(&expected)], &[Rc::clone(&part.ty)]) {
+                let kind = DiagnosticKind::Mismatch {
+                    expected: self.show(&expected),
+                    found: self.show(&part.ty),
+                };
+                self.report(kind, span);
+            }
+        }
+    }
+    /// Where a part of a class is, or the whole class if that is written in another way.
+    fn class_part(&self, class: ExprId, index: usize) -> Span {
+        let mut at = self.inside(self.at(class));
+        while let ExprKind::Closure { body, .. } = self.kind(at) {
+            at = self.inside(at.sibling(*body));
+        }
+        let part = match self.kind(at) {
+            ExprKind::Compound { parts, .. } => parts.get(index).map(|part| at.sibling(*part)),
+            _ => Some(at),
+        };
+        let named = part.and_then(|part| self.named_type(part));
+        self.span(named.map_or(class, |(name, _)| name.id))
+    }
+}

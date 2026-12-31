@@ -62,6 +62,14 @@ pub enum DiagnosticKind {
     UnknownOperation {
         name: String,
     },
+    /// `instance Class(Type);` for something that no `type` made.
+    NothingToInherit {
+        ty: String,
+    },
+    /// A class has an operator that no class can define.
+    FixedOperator {
+        name: String,
+    },
     /// Several classes of a type have a member with this name.
     AmbiguousMember {
         classes: String,
@@ -157,6 +165,23 @@ impl Display for DiagnosticKind {
             }
             Self::MissingOperation { name } => {
                 return write!(f, "this instance needs a `{name}`");
+            }
+            Self::NothingToInherit { ty } => {
+                return write!(
+                    f,
+                    "`{ty}` isn't a `type`, so it has no contents to take this from"
+                );
+            }
+            Self::FixedOperator { name } => {
+                return write!(
+                    f,
+                    "no class can have `{name}`: {}",
+                    match name.as_str() {
+                        "(&&)" | "(||)" => "it only works on `Bool`",
+                        "(!=)" => "it is always the opposite of `==`",
+                        _ => "it always follows from `<=`",
+                    }
+                );
             }
             Self::UnknownOperation { name } => {
                 return write!(f, "the class has no `{name}`");

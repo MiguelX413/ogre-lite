@@ -60,6 +60,10 @@ fn file_names_are_visible_everywhere() {
         uses("type A := B; class B := T => T; instance B(A) := 1;"),
         ["B: file 1", "T: 24", "B: file 1", "A: file 0"]
     );
+    assert_eq!(
+        uses("type A := T => T; class B := A; instance ∀T. B(A(T));"),
+        ["T: 10", "A: file 0", "B: file 1", "A: file 0", "T: 44"]
+    );
 }
 
 #[test]

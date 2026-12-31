@@ -32,8 +32,8 @@ An inner name hides an outer one.
 ## The standard file
 
 [`prelude.ogre`](../resolver/src/prelude.ogre) is part of the compiler. Every file can use
-its names: `Bool`, `true`, `false`, `Option`, and `Monad`, which has an instance for
-`Option`. A file that defines one of these names uses its own definition. Functions such as
+its names: `Bool`, `true`, `false`, `Option`, and the classes `Monad`, `Add`, `Sub`, `Mul`,
+`Num`, `Eq` and `Ord`. A file that defines one of these names uses its own definition. Functions such as
 `print` aren't included, since nothing can define them yet.
 
 `@{ }` always uses the standard `Monad`, and `if`, `&&`, `||`, and comparisons the standard

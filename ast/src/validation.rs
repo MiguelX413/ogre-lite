@@ -62,6 +62,13 @@ impl<'src> AstBuilder<'src> {
             | Declaration::Type(binding)
             | Declaration::Class(binding)
             | Declaration::Instance(binding) => self.validate_binding(binding),
+            Declaration::Inherited(inherited) => {
+                let span = inherited.span;
+                self.check_span(span, span)?;
+                self.check_span(span, inherited.keyword)?;
+                self.check_expression(span, inherited.head)?;
+                self.check_span(span, inherited.semicolon)
+            }
         }
     }
 

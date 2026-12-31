@@ -213,7 +213,7 @@ impl Checker<'_> {
             return None;
         }
         let span = self.span(id);
-        let Some(ty) = self.operation(&constraint, member, span) else {
+        let Some(ty) = self.operation(&constraint, member.text, span) else {
             let class = constraint.class;
             return Some(self.no_such_member(
                 &Rc::new(Value::Class {
@@ -227,10 +227,10 @@ impl Checker<'_> {
         Some(ty)
     }
     /// The type of an operation of a class.
-    fn operation(
+    pub(crate) fn operation(
         &mut self,
         constraint: &Constraint,
-        member: &MemberName<'_>,
+        name: &str,
         span: Span,
     ) -> Option<ValueRef> {
         let operations = self.operations(constraint);
@@ -238,8 +238,10 @@ impl Checker<'_> {
         let Value::Product(parts) = &*operations else {
             return None;
         };
-        let index = find(parts, member, true)?;
-        Some(Rc::clone(&parts[index].ty))
+        let part = parts
+            .iter()
+            .find(|part| part.name.as_deref() == Some(name))?;
+        Some(Rc::clone(&part.ty))
     }
     /// Finds a member that one of the classes of a type has.
     fn class_member(
@@ -250,31 +252,7 @@ impl Checker<'_> {
         member: &MemberName<'_>,
     ) -> Option<ValueRef> {
         let span = self.span(id);
-        let mut found = Vec::new();
-        for id in self.all_classes() {
-            let Some(class) = self.classes.get(&id).cloned() else {
-                continue;
-            };
-            let Some(expected) = class.subject_kind() else {
-                continue;
-            };
-            if !self.is_same(&[Rc::clone(expected)], &[Rc::clone(kind)]) {
-                continue;
-            }
-            // Only the use can decide the other arguments of a class.
-            let mut arguments: Vec<_> = (1..class.arity()).map(|_| self.unlisted_type()).collect();
-            arguments.push(Rc::clone(ty));
-            let constraint = Constraint {
-                class: id,
-                arguments,
-            };
-            if let Some(ty) = self.operation(&constraint, member, span) {
-                match self.has_instance(&constraint) {
-                    Answer::No => {}
-                    answer => found.push((constraint, answer, ty)),
-                }
-            }
-        }
+        let mut found = self.classes_with(ty, kind, member.text, span);
         if found.len() > 1 {
             let classes: Vec<_> = found.iter().map(|(found, ..)| found.class).collect();
             let classes = self.class_names(&classes);
@@ -293,5 +271,41 @@ impl Checker<'_> {
             self.require_instance(constraint, span);
         }
         Some(ty)
+    }
+    /// The classes with an operation that a type of some kind has an instance of, with the
+    /// type of the operation.
+    pub(crate) fn classes_with(
+        &mut self,
+        ty: &ValueRef,
+        kind: &ValueRef,
+        name: &str,
+        span: Span,
+    ) -> Vec<(Constraint, Answer, ValueRef)> {
+        let mut found = Vec::new();
+        for id in self.all_classes() {
+            let Some(class) = self.classes.get(&id).cloned() else {
+                continue;
+            };
+            let Some(expected) = class.subject_kind() else {
+                continue;
+            };
+            if !self.is_same(&[Rc::clone(expected)], &[Rc::clone(kind)]) {
+                continue;
+            }
+            // Only the use can decide the other arguments of a class.
+            let mut arguments: Vec<_> = (1..class.arity()).map(|_| self.unlisted_type()).collect();
+            arguments.push(Rc::clone(ty));
+            let constraint = Constraint {
+                class: id,
+                arguments,
+            };
+            if let Some(ty) = self.operation(&constraint, name, span) {
+                match self.has_instance(&constraint) {
+                    Answer::No => {}
+                    answer => found.push((constraint, answer, ty)),
+                }
+            }
+        }
+        found
     }
 }

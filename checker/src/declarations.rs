@@ -4,6 +4,7 @@ use crate::diagnostics::{Diagnostic, DiagnosticKind, Spelling};
 use crate::evaluate::Stop;
 use crate::members::Target;
 use crate::numbers::Obligation;
+use crate::supplied::operator_name;
 use crate::value::{Environment, ForAll, Location, Value, ValueRef};
 use ast::{Binding, Declaration, ExprId, ExprKind, NameKind};
 use parser::ParsedFile;
@@ -182,10 +183,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn part_name(&self, name: Location) -> Rc<str> {
         match self.kind(name) {
             ExprKind::Name(name) => name.text.into(),
-            ExprKind::Operator { op_span, .. } => {
-                let source = self.sources[name.file].file.source();
-                format!("({})", &source[op_span.byte_start..op_span.byte_end]).into()
-            }
+            ExprKind::Operator { op, .. } => operator_name(*op).into(),
             _ => "_".into(),
         }
     }
@@ -290,13 +288,8 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn binding(&self, file: usize, index: usize) -> (&'a Binding, bool) {
-        match &self.sources[file].file.declarations()[index] {
-            Declaration::Type(binding) => (binding, true),
-            Declaration::Const(binding)
-            | Declaration::Class(binding)
-            | Declaration::Instance(binding) => (binding, false),
-        }
+    fn declaration(&self, file: usize, index: usize) -> &'a Declaration {
+        &self.sources[file].file.declarations()[index]
     }
     /// Runs a check in a new context, and returns whether it used anything that isn't
     /// supported yet.
@@ -386,31 +379,21 @@ impl<'a> Checker<'a> {
             Progress::New => {}
         }
         self.signatures[file][index] = Progress::Started;
-        let (binding, is_type) = self.binding(file, index);
-        let declaration = &self.sources[file].file.declarations()[index];
+        let declaration = self.declaration(file, index);
+        let name = head(declaration);
         let id = DeclarationId { file, index };
         let (ty, later) = crate::grow(|| {
-            self.isolated(file, binding.pattern, |checker| {
-                let ty = if matches!(declaration, Declaration::Class(_)) {
-                    checker.class_kind(id, binding)
-                } else if matches!(declaration, Declaration::Instance(_)) {
-                    checker.instance_head(id, binding.pattern);
-                    Rc::new(Value::Unknown)
-                } else if let Some(annotation) = &binding.annotation {
-                    let (_, ty) = checker.type_value(annotation.ty);
-                    if is_type {
-                        checker.require_kind(&ty, annotation.ty);
+            self.isolated(file, name, |checker| {
+                let ty = match declaration {
+                    Declaration::Const(binding) => checker.constant_type(binding),
+                    Declaration::Type(binding) => checker.kind_of_type(binding),
+                    Declaration::Class(binding) => checker.class_kind(id, binding),
+                    Declaration::Instance(_) | Declaration::Inherited(_) => {
+                        checker.instance_head(id, name);
+                        Rc::new(Value::Unknown)
                     }
-                    ty
-                } else if is_type {
-                    Rc::new(Value::Universe(1))
-                } else {
-                    checker.context.is_unstated = true;
-                    let ty = checker.infer(binding.initializer);
-                    checker.require_clear(&ty);
-                    ty
                 };
-                checker.name(checker.at(binding.pattern), &ty);
+                checker.name(checker.at(name), &ty);
                 ty
             })
         });
@@ -419,16 +402,34 @@ impl<'a> Checker<'a> {
             Rc::new(Value::Later)
         } else if self.depends_on_argument(&ty) {
             // The type of the result depends on an argument.
-            self.lint(Lint::NotChecked, self.sources[file].span(binding.pattern));
+            self.lint(Lint::NotChecked, self.sources[file].span(name));
             Rc::new(Value::Later)
         } else {
             self.force(&ty)
         };
-        if binding.annotation.is_none() && matches!(declaration, Declaration::Const(_)) {
+        if matches!(declaration, Declaration::Const(binding) if binding.annotation.is_none()) {
             self.bodies[file][index] = Progress::Done(());
         }
         self.signatures[file][index] = Progress::Done(Rc::clone(&ty));
         ty
+    }
+    fn constant_type(&mut self, binding: &Binding) -> ValueRef {
+        if let Some(annotation) = &binding.annotation {
+            return self.type_value(annotation.ty).1;
+        }
+        self.context.is_unstated = true;
+        let ty = self.infer(binding.initializer);
+        self.require_clear(&ty);
+        ty
+    }
+    /// The stated kind of a new type, or `$`.
+    pub(crate) fn kind_of_type(&mut self, binding: &Binding) -> ValueRef {
+        let Some(annotation) = &binding.annotation else {
+            return Rc::new(Value::Universe(1));
+        };
+        let (_, kind) = self.type_value(annotation.ty);
+        self.require_kind(&kind, annotation.ty);
+        kind
     }
     /// Requires the type of a new type to be `$`, after any arguments.
     pub(crate) fn require_kind(&mut self, ty: &ValueRef, at: ExprId) {
@@ -456,15 +457,21 @@ impl<'a> Checker<'a> {
         // Nothing in it could be checked against an unsupported type.
         if !matches!(*ty, Value::Later) {
             self.bodies[file][index] = Progress::Started;
-            let (binding, _) = self.binding(file, index);
+            let declaration = self.declaration(file, index);
+            let id = DeclarationId { file, index };
             crate::grow(|| {
-                self.isolated(file, binding.pattern, |checker| {
-                    let id = DeclarationId { file, index };
-                    let (pattern, value) = (binding.pattern, binding.initializer);
-                    match &checker.sources[file].file.declarations()[index] {
-                        Declaration::Class(_) => checker.check_class(id, value, &ty),
-                        Declaration::Instance(_) => checker.check_instance(id, pattern, value),
-                        _ => checker.check(value, &ty),
+                self.isolated(file, head(declaration), |checker| match declaration {
+                    Declaration::Const(binding) | Declaration::Type(binding) => {
+                        checker.check(binding.initializer, &ty);
+                    }
+                    Declaration::Class(binding) => {
+                        checker.check_class(id, binding.initializer, &ty);
+                    }
+                    Declaration::Instance(binding) => {
+                        checker.check_instance(id, binding.pattern, Some(binding.initializer));
+                    }
+                    Declaration::Inherited(inherited) => {
+                        checker.check_instance(id, inherited.head, None);
                     }
                 })
             });
@@ -475,6 +482,17 @@ impl<'a> Checker<'a> {
     /// Whether the type of a declaration is still being worked out.
     pub(crate) fn is_inferring(&self, file: usize, index: usize) -> bool {
         matches!(self.signatures[file][index], Progress::Started)
+    }
+}
+
+/// The name of a declaration, or the class and type of an instance.
+fn head(declaration: &Declaration) -> ExprId {
+    match declaration {
+        Declaration::Const(binding)
+        | Declaration::Type(binding)
+        | Declaration::Class(binding)
+        | Declaration::Instance(binding) => binding.pattern,
+        Declaration::Inherited(inherited) => inherited.head,
     }
 }
 

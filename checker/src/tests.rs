@@ -406,8 +406,8 @@ fn operators_need_operands_of_one_type() {
     assert_problems(
         "const f := (x: Unit) => x + x; const g := (x: U24 -> U24) => x == x;",
         &[
-            ("this operator can't be used on `Unit`", "x + x"),
-            ("this operator can't be used on `U24 -> U24`", "x == x"),
+            ("`Unit` has no instance of `Add`", "x + x"),
+            ("`U24 -> U24` has no instance of `Eq`", "x == x"),
         ],
     );
     assert_problems(
@@ -1064,7 +1064,7 @@ fn generic_values_work_for_every_type() {
         ),
         (
             "const a: ∀T. T -> T := x => x + x;",
-            ("this operator can't be used on `T`", "x + x"),
+            ("`T` has no instance of `Add`", "x + x"),
         ),
         (
             "const a: ∀T. U8 := 1;",
@@ -1183,13 +1183,13 @@ fn type_functions_can_be_generic() {
     );
 }
 
-const CLASSES: &str = "class Zero: $ -> $ := T => (zero: T);
+const CLASSES: &str = "class Zero: $ -> $ := T => (empty: T);
     class Sum: (T: $) where T is Zero -> $ := T => (add: T -> T -> T);
     class Map: ($ -> $) -> $ := M => (map: ∀A. ∀B. (A -> B) -> M(A) -> M(B));
     class Into: $ -> $ -> $ := A => B => (into: B -> A);
-    instance Zero(U8) := (zero := 0);
+    instance Zero(U8) := (empty := 0);
     instance Sum(U8) := (add := x => y => x + y);
-    instance ∀A where A is Zero. ∀B where B is Zero. Zero(A × B) := (zero := (A::zero, B::zero));
+    instance ∀A where A is Zero. ∀B where B is Zero. Zero(A × B) := (empty := (A::empty, B::empty));
     instance ∀A where A is Sum. ∀B where B is Sum. Sum(A × B) := (
         add := (a, b) => (c, d) => (A::add(a)(c), B::add(b)(d))
     );
@@ -1197,14 +1197,14 @@ const CLASSES: &str = "class Zero: $ -> $ := T => (zero: T);
         Option::none() => Option::none(), Option::some(x) => Option::some(f(x)),
     });
     instance Into(U24)(U8) := (into := U24::from);
-    const total: ∀T where T is Sum. T -> T -> T := x => y => T::add(T::add(x)(y))(T::zero);";
+    const total: ∀T where T is Sum. T -> T -> T := x => y => T::add(T::add(x)(y))(T::empty);";
 
 #[test]
 fn classes_give_types_members() {
     for (value, ty) in [
-        ("U8::zero", "U8"),
-        ("(U8 × U8)::zero", "U8 × U8"),
-        ("Zero(U8)::zero", "U8"),
+        ("U8::empty", "U8"),
+        ("(U8 × U8)::empty", "U8 × U8"),
+        ("Zero(U8)::empty", "U8"),
         ("total(U8::from(1))(2)", "U8"),
         ("total((U8::from(1), U8::from(2)))", "U8 × U8 -> U8 × U8"),
         (
@@ -1214,7 +1214,7 @@ fn classes_give_types_members() {
         ("Option::map((x: U8) => ())", "Option(U8) -> Option(Unit)"),
         ("Into(U24)(U8)::into(3)", "U24"),
         ("U8 is Zero", "Bool"),
-        ("Zero(U8)::zero + 1", "U8"),
+        ("Zero(U8)::empty + 1", "U8"),
     ] {
         assert_eq!(
             last_type(&format!("{CLASSES} const a := {value};")),
@@ -1222,16 +1222,19 @@ fn classes_give_types_members() {
             "{value}"
         );
     }
-    assert_eq!(last_type("class Zero: $ -> $ := T => (zero: T);"), "$ -> $");
+    assert_eq!(
+        last_type("class Zero: $ -> $ := T => (empty: T);"),
+        "$ -> $"
+    );
     for declaration in [
         // An alias stands for the class.
-        "const Nil := Zero; instance Nil(Unit) := (zero := ()); const a: Unit := Unit::zero;",
+        "const Nil := Zero; instance Nil(Unit) := (empty := ()); const a: Unit := Unit::empty;",
         "const a: ∀T where T is Zero && T is Into(U24). T -> U24 := T::into;",
         "const a: ∀M where M is Map. ∀T. M(T) -> M(Unit) := M::map(_ => ());",
-        "const a: Zero(U8) := (zero := 5);",
+        "const a: Zero(U8) := (empty := 5);",
         "const a: U24 := U8::into(3);",
         "class Both: (T: $) where T is Zero && T is Sum -> $ := _ => Unit; instance Both(U8) := ();
-        const a: ∀T where T is Both. T -> T := T::add(T::zero);",
+        const a: ∀T where T is Both. T -> T := T::add(T::empty);",
         "const a: ∀T where T is Zero && T is Sum. T -> T -> T := total;",
         "const a: (∀T where T is Sum. T) -> U8 := x => x; const b: (∀T where T is Zero && T is Sum. T) -> U8 := a;",
     ] {
@@ -1256,7 +1259,7 @@ fn assert_class_problem(declaration: &str, problem: (&str, &str)) {
 #[test]
 fn types_need_the_instances_that_are_asked_for() {
     for (declaration, problem) in [
-        ("const a := U3::zero;", ("`U3` has no `zero`", "zero")),
+        ("const a := U3::empty;", ("`U3` has no `empty`", "empty")),
         (
             "const a := total(());",
             ("`Unit` has no instance of `Sum`", "total"),
@@ -1266,16 +1269,16 @@ fn types_need_the_instances_that_are_asked_for() {
             ("`U8 × Unit` has no instance of `Sum`", "total"),
         ),
         (
-            "const a := Zero(U3)::zero;",
-            ("`U3` has no instance of `Zero`", "Zero(U3)::zero"),
+            "const a := Zero(U3)::empty;",
+            ("`U3` has no instance of `Zero`", "Zero(U3)::empty"),
         ),
         (
             "const a := Zero(U8)::add;",
             ("`Zero(U8)` has no `add`", "add"),
         ),
         (
-            "const a: ∀T. T -> T := x => T::zero;",
-            ("`T` has no `zero`", "zero"),
+            "const a: ∀T. T -> T := x => T::empty;",
+            ("`T` has no `empty`", "empty"),
         ),
         (
             "const a: ∀T where T is Zero. T -> T := x => total(x)(x);",
@@ -1311,32 +1314,32 @@ fn classes_and_instances_must_fit_together() {
         ),
         (
             "instance Zero(Unit) := ();",
-            ("this instance needs a `zero`", "Zero(Unit)"),
+            ("this instance needs a `empty`", "Zero(Unit)"),
         ),
         (
-            "instance Zero(Unit) := (zero := (), one := ());",
+            "instance Zero(Unit) := (empty := (), one := ());",
             ("the class has no `one`", "one"),
         ),
         (
-            "instance Zero(Unit) := (zero := 1);",
+            "instance Zero(Unit) := (empty := 1);",
             ("expected `Unit`, found `a number`", "1"),
         ),
         (
-            "instance ∀A. Zero(Unit) := (zero := ());",
+            "instance ∀A. Zero(Unit) := (empty := ());",
             (
                 "nothing after the dot uses this, so no use could decide it",
                 "A",
             ),
         ),
         (
-            "instance Zero(U8) := (zero := 1);",
+            "instance Zero(U8) := (empty := 1);",
             (
                 "another instance could be for the same type, and there can only be one",
                 "Zero(U8)",
             ),
         ),
         (
-            "instance ∀A where A is Zero. Zero(A × U8) := (zero := (A::zero, 0));",
+            "instance ∀A where A is Zero. Zero(A × U8) := (empty := (A::empty, 0));",
             (
                 "another instance could be for the same type, and there can only be one",
                 "∀A where A is Zero. Zero(A × U8)",
@@ -1361,10 +1364,10 @@ fn classes_and_instances_must_fit_together() {
             ),
         ),
         (
-            "class Nil: $ -> $ := T => (zero: T); instance Nil(U8) := (zero := 0); const a := U8::zero;",
+            "class Nil: $ -> $ := T => (empty: T); instance Nil(U8) := (empty := 0); const a := U8::empty;",
             (
                 "`Zero` and `Nil` both have this, so the class must be named",
-                "zero",
+                "empty",
             ),
         ),
         (
@@ -1398,4 +1401,148 @@ fn instances_that_need_themselves_end() {
             "A",
         )],
     );
+}
+
+const METERS: &str = "type Meters := U24; const m := Meters::new(3);
+    type Pair := (a: U24) × (b: U24); const p := Pair::new(a := 1, b := 2);
+    instance Add(Meters) := (
+        (+) := Meters::new(a) => Meters::new(b) => Meters::new(a + b), zero := Meters::new(0),
+    );
+    instance Eq(Meters); instance Ord(Meters);";
+
+#[test]
+fn classes_supply_operators() {
+    for declaration in [
+        "const a: Meters := m + m + Meters::zero;",
+        "const a: Bool := m == m && m != m && m < m && m <= m && m > m && m >= m;",
+        "const a: Meters -> Meters -> Meters := (+); const b: Meters -> Meters -> Bool := (>);",
+        "const double: ∀T where T is Num. T -> T := x => x * (T::one + T::one) - T::zero;
+        const a := (double(U8::from(3)), double(I24::from(3)));",
+        "const max: ∀T where T is Ord. T -> T -> T := a => b => if a >= b && a != b then a else b;
+        const a: Meters := max(m)(m);",
+        "const same: ∀T where T is Eq. T -> Bool := x => x == x; const a := same(());",
+        "const f: ∀(n: Nat). U(n) -> U(n) := x => x + U(n)::one;",
+        "const a: I1 := I1::one; const b: Nat := Nat::one + Nat::zero;",
+        // The other operators can come from any class.
+        "class Bits: $ -> $ := T => ((&): T -> T -> T) × ((<<): T -> T -> T);
+        instance Bits(Pair) := ((&) := a => _ => a, (<<) := _ => b => b); const a: Pair := p & p << p;",
+        // It doesn't matter how an operator is written.
+        "class Same: $ -> $ := T => ((≤): T -> T -> Bool);
+        instance Same(Pair) := ((<=) := _ => _ => true); const a := p >= p;",
+        "instance Mul(Meters); instance Sub(Meters); instance Num(Meters); const a := m * m - m;",
+        "type Box: $ -> $ := T => (value: T); instance ∀T where T is Eq. Eq(Box(T)) := (
+            (==) := a => b => a.value == b.value
+        ); const a := Box::new(value := m) == Box::new(value := m);",
+        "type Wrap: $ -> $ := T => T; instance ∀T where T is Eq. Eq(Wrap(T));
+        const a := Wrap::new(m) == Wrap::new(m);",
+        "type Far := Meters; instance Eq(Far); const a := Far::new(m) == Far::new(m);",
+    ] {
+        let source = format!("{METERS} {declaration}");
+        assert_eq!(problems(&source), [], "{declaration}");
+    }
+}
+
+#[test]
+fn operators_need_an_instance() {
+    for (declaration, problem) in [
+        (
+            "const a := m - m;",
+            ("`Meters` has no instance of `Sub`", "m - m"),
+        ),
+        (
+            "const a := p < p;",
+            ("`Pair` has no instance of `Ord`", "p < p"),
+        ),
+        (
+            "const a := U8 == U8;",
+            ("this operator can't be used on `$`", "U8 == U8"),
+        ),
+        (
+            "const a := m ^ m;",
+            ("this operator can't be used on `Meters`", "m ^ m"),
+        ),
+        (
+            "const a := -m;",
+            ("this operator can't be used on `Meters`", "-m"),
+        ),
+        (
+            "const f: ∀T where T is Eq. T -> Bool := x => x < x;",
+            ("`T` has no instance of `Ord`", "x < x"),
+        ),
+        (
+            "class Plus: $ -> $ := T => ((+): T -> T -> T); instance Plus(Meters);",
+            ("`U24` has no instance of `Plus`", "Plus(Meters)"),
+        ),
+        (
+            "class Plus: $ -> $ := T => ((+): T -> T -> T); instance Plus(Meters) := ((+) := a => _ => a);
+            const a := m + m;",
+            (
+                "`Add` and `Plus` both have this, so the class must be named",
+                "m + m",
+            ),
+        ),
+        (
+            "class Two: $ -> $ -> $ := A => T => ((-): T -> T -> T) × (x: A);
+            instance Two(U8)(Meters) := ((-) := a => _ => a, x := 1); const a := m - m;",
+            (
+                "nothing decides the type of this, so it must be stated",
+                "m - m",
+            ),
+        ),
+        (
+            "instance Sub(Meters); instance Num(Meters);",
+            ("`Meters` has no instance of `Mul`", "Num(Meters)"),
+        ),
+        (
+            "instance Eq(U8 × U8);",
+            (
+                "`U8 × U8` isn't a `type`, so it has no contents to take this from",
+                "Eq(U8 × U8)",
+            ),
+        ),
+        (
+            "instance Eq(U8) := ((==) := _ => _ => true);",
+            (
+                "another instance could be for the same type, and there can only be one",
+                "Eq(U8)",
+            ),
+        ),
+        (
+            "type Go := U8 -> U8; instance Eq(Go);",
+            ("`U8 -> U8` has no instance of `Eq`", "Eq(Go)"),
+        ),
+        (
+            "class Bad: $ -> $ := T => ((+): T -> T);",
+            ("expected `T -> T -> T`, found `T -> T`", "(+)"),
+        ),
+        (
+            "class Bad: $ -> $ := T => (x: T) × ((==): T -> T -> T);",
+            ("expected `T -> T -> Bool`, found `T -> T -> T`", "(==)"),
+        ),
+        (
+            "class Bad: $ -> $ := T => ((!=): T -> T -> Bool);",
+            (
+                "no class can have `(!=)`: it is always the opposite of `==`",
+                "(!=)",
+            ),
+        ),
+        (
+            "class Bad: $ -> $ := T => ((>): T -> T -> Bool);",
+            (
+                "no class can have `(>)`: it always follows from `<=`",
+                "(>)",
+            ),
+        ),
+        (
+            "class Bad: $ -> $ := T => ((&&): T -> T -> T);",
+            ("no class can have `(&&)`: it only works on `Bool`", "(&&)"),
+        ),
+    ] {
+        assert_problems(&format!("{METERS} {declaration}"), &[problem]);
+    }
+}
+
+#[test]
+fn the_standard_file_has_no_problems() {
+    assert_eq!(problems(resolver::prelude().source()), []);
 }
