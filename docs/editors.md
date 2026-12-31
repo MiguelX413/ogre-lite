@@ -3,6 +3,8 @@
 The colours are in `editors/vscode`, for VS Code and the JetBrains IDEs, and `editors/vim`. They
 only look at how the code is written, so they work in files with mistakes too. That includes the
 examples in [documentation comments](lite-syntax-design.md#documentation-comments).
+Documentation uses the editor's documentation-comment style; code inside examples keeps its
+usual colours. The appearance follows your colour scheme.
 
 Types, errors and renaming come from the [language server](#language-server), which is part of the
 `ogre` command. To install or update it:
@@ -92,5 +94,9 @@ Editors start `ogre lsp` and talk to it over standard input and output. It gives
 ## Changing the colours
 
 The grammar is `editors/vscode/syntaxes/ogre.tmLanguage.json`, and the Vim rules are in
-`editors/vim/syntax/ogre.vim`. A new keyword has to go in both, which the tests check. Other tokens
-aren't checked.
+`editors/vim/syntax/ogre.vim`. A new keyword has to go in both. The tests check keyword coverage
+and documentation scopes.
+
+Documentation also has the `comment.documentation.ogre` scope, which JetBrains maps to its
+Documentation comment setting. The existing line/block documentation scopes remain available
+for VS Code themes. In Vim, `ogreDocumentation` links to `SpecialComment`.

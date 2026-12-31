@@ -32,6 +32,43 @@ mod tests {
     }
 
     #[test]
+    fn documentation_uses_the_editor_style() {
+        let grammar: serde_json::Value = serde_json::from_str(include_str!(
+            "../../editors/vscode/syntaxes/ogre.tmLanguage.json"
+        ))
+        .unwrap();
+        let repository = &grammar["repository"];
+        for rule in ["documentation", "block-documentation"] {
+            let scopes = repository[rule]["name"].as_str().unwrap();
+            assert!(
+                scopes
+                    .split_whitespace()
+                    .any(|scope| scope == "comment.documentation.ogre"),
+                "{rule}"
+            );
+        }
+        let comments = repository["comments"]["patterns"].as_array().unwrap();
+        let empty = comments
+            .iter()
+            .find(|rule| rule["match"] == r"/\*\*/")
+            .unwrap();
+        assert!(
+            empty["name"]
+                .as_str()
+                .unwrap()
+                .split_whitespace()
+                .any(|scope| scope == "comment.documentation.ogre")
+        );
+        for ordinary in [
+            "comment.line.double-slash.ogre",
+            "comment.line.number-sign.ogre",
+        ] {
+            assert!(comments.iter().any(|rule| rule["name"] == ordinary));
+        }
+        assert_eq!(repository["block-comment"]["name"], "comment.block.ogre");
+    }
+
+    #[test]
     fn the_vim_file_has_every_keyword() {
         let found: BTreeSet<_> = include_str!("../../editors/vim/syntax/ogre.vim")
             .lines()

@@ -22,13 +22,28 @@ for length in [3, 4, 5]
     for language in ['', 'ogre', 'error', 'text']
       let expected = language ==# 'text' ? 'ogreText' : 'ogreDeclaration'
       call s:check(['/// ' . fence . language, '/// ' . shorter, '/// const a := 1;',
-            \ '/// ' . ending, '/// const b := 1;'], expected, 'ogreComment')
+            \ '/// ' . ending, '/// const b := 1;'], expected, 'ogreDocumentation')
       let expected = language ==# 'text' ? 'ogreBlockText' : 'ogreDeclaration'
       call s:check(['/**', ' * ' . fence . language, ' * ' . shorter, ' * const a := 1;',
             \ ' * ' . ending, ' * const b := 1;', ' */'], expected, 'ogreDocumentation')
     endfor
   endfor
 endfor
+
+enew!
+call setline(1, ['// Ordinary.', '# Ordinary.', '/* Ordinary. */', '/// Documentation.',
+      \ '/** Documentation. */', '/**/', 'const a := 1;'])
+unlet! b:current_syntax
+execute 'source ' . fnameescape(s:grammar)
+syntax sync fromstart
+for line in [1, 2, 3]
+  call assert_equal('ogreComment', synIDattr(synID(line, 1, 1), 'name'))
+endfor
+for line in [4, 5, 6]
+  call assert_equal('ogreDocumentation', synIDattr(synID(line, 1, 1), 'name'))
+endfor
+call assert_equal('ogreDeclaration', synIDattr(synID(7, 1, 1), 'name'))
+call assert_equal(synIDtrans(hlID('SpecialComment')), synIDtrans(hlID('ogreDocumentation')))
 
 if !empty(v:errors)
   call writefile(v:errors, '/dev/stderr')

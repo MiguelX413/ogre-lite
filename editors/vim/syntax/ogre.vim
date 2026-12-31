@@ -43,20 +43,23 @@ syntax region ogreComment start="/\*" end="\*/" contains=ogreComment,@Spell
 " Code blocks in documentation. One without a language, or with `ogre` or `error`, is Ogre code.
 syntax cluster ogreCode contains=ogreOperator,ogreArrow,ogreAction,ogreCall,ogreType,ogreBuiltin,
       \ogreKind,ogreQuantifier,ogreNumber,ogreFloat,ogreConstant,ogreDeclaration,ogreConditional,
-      \ogreStatement,ogreKeyword,ogreBoolean,ogreString,ogreCharacter,ogreComment
+      \ogreStatement,ogreKeyword,ogreBoolean,ogreString,ogreCharacter,ogreComment,ogreDocumentation
+syntax match ogreDocumentation "///.*$" contains=@Spell
+syntax match ogreDocumentation "/\*\*/"
 syntax match ogreMargin "^\s*///" contained
 syntax match ogreBlockMargin "^\s*\*/\@!" contained
-syntax region ogreText matchgroup=ogreComment start="^\s*///\s*\z(```\+\).*$"
+syntax region ogreText matchgroup=ogreDocumentation start="^\s*///\s*\z(```\+\).*$"
       \ end="^\s*///\s*\z1`*\s*$" end="^\ze\%(\s*///\)\@!"
-syntax region ogreExample matchgroup=ogreComment
+syntax region ogreExample matchgroup=ogreDocumentation
       \ start="^\s*///\s*\z(```\+\)\s*\%(\%(ogre\|error\)\>[ ,]*\)*$"
       \ end="^\s*///\s*\z1`*\s*$" end="^\ze\%(\s*///\)\@!"
       \ contains=@ogreCode,ogreMargin
-syntax region ogreDocumentation matchgroup=ogreComment start="/\*\*/\@!" end="\*/"
+" Keep the opening delimiter out of the nested comment rule.
+syntax region ogreDocumentation matchgroup=ogreDocumentation start="/\*\*/\@!" end="\*/"
       \ contains=ogreComment,ogreBlockText,ogreBlockExample,@Spell
-syntax region ogreBlockText contained matchgroup=ogreComment start="^\s*\*\?\s*\z(```\+\).*$"
+syntax region ogreBlockText contained matchgroup=ogreDocumentation start="^\s*\*\?\s*\z(```\+\).*$"
       \ end="^\s*\*\?\s*\z1`*\s*$" end="\ze\*/"
-syntax region ogreBlockExample contained matchgroup=ogreComment
+syntax region ogreBlockExample contained matchgroup=ogreDocumentation
       \ start="^\s*\*\?\s*\z(```\+\)\s*\%(\%(ogre\|error\)\>[ ,]*\)*$"
       \ end="^\s*\*\?\s*\z1`*\s*$" end="\ze\*/"
       \ contains=@ogreCode,ogreBlockMargin
@@ -83,10 +86,10 @@ highlight default link ogreEscape SpecialChar
 highlight default link ogreString String
 highlight default link ogreCharacter Character
 highlight default link ogreComment Comment
-highlight default link ogreMargin Comment
-highlight default link ogreBlockMargin Comment
-highlight default link ogreText Comment
-highlight default link ogreBlockText Comment
-highlight default link ogreDocumentation Comment
+highlight default link ogreMargin ogreDocumentation
+highlight default link ogreBlockMargin ogreDocumentation
+highlight default link ogreText ogreDocumentation
+highlight default link ogreBlockText ogreDocumentation
+highlight default link ogreDocumentation SpecialComment
 
 let b:current_syntax = 'ogre'

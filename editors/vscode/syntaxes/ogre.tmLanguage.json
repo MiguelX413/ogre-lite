@@ -49,6 +49,10 @@
           "match": "#.*$"
         },
         {
+          "name": "comment.block.documentation.ogre comment.documentation.ogre",
+          "match": "/\\*\\*/"
+        },
+        {
           "include": "#block-documentation"
         },
         {
@@ -57,7 +61,7 @@
       ]
     },
     "documentation": {
-      "name": "comment.line.documentation.ogre",
+      "name": "comment.line.documentation.ogre comment.documentation.ogre",
       "begin": "///",
       "while": "^\\s*///",
       "patterns": [
@@ -79,7 +83,7 @@
       ]
     },
     "block-documentation": {
-      "name": "comment.block.documentation.ogre",
+      "name": "comment.block.documentation.ogre comment.documentation.ogre",
       "begin": "/\\*\\*(?!/)",
       "end": "\\*/",
       "patterns": [
@@ -91,7 +95,7 @@
           "patterns": [
             {
               "match": "^\\s*\\*(?!/)",
-              "name": "comment.block.documentation.ogre"
+              "name": "comment.block.documentation.ogre comment.documentation.ogre"
             },
             {
               "include": "$self"
