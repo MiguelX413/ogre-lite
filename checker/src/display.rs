@@ -84,7 +84,7 @@ impl Checker<'_> {
                 self.write(argument, Place::Whole, text);
                 text.push(')');
             }
-            Value::Closure { .. } => text.push_str("(… => …)"),
+            Value::Closure { .. } | Value::Operator { .. } => text.push_str("(… => …)"),
             Value::Number(number) => {
                 let _ = write!(text, "{number}");
             }

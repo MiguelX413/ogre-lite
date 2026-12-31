@@ -1,6 +1,7 @@
 //! Runs expressions at compile time.
 
 use crate::declarations::{Checker, Progress};
+use crate::operators::truth;
 use crate::value::{Environment, Lazy, Location, NewType, Part, Value, ValueRef};
 use ast::{CompoundOp, Declaration, ExprId, ExprKind};
 use num_bigint::BigInt;
@@ -83,28 +84,64 @@ impl Checker<'_> {
                 }
             }
             ExprKind::Compound { op, parts, .. } => {
-                let mut environment = environment.clone();
-                let mut names = Vec::new();
-                let mut values = Vec::with_capacity(parts.len());
-                for part in parts {
-                    let (part, name) = self.evaluate_part(inner(*part), &environment)?;
-                    if self.mentions(&part.ty, &names) {
-                        return Ok(Rc::new(Value::Later));
-                    }
-                    if let Some(name) = name
-                        && *op == CompoundOp::Product
-                    {
-                        environment = environment.with(name, variable(name));
-                        names.push(name);
-                    }
-                    values.push(part);
-                }
-                match op {
-                    CompoundOp::Product => Value::Product(values),
-                    CompoundOp::Coproduct => Value::Sum(values),
-                }
+                return self.evaluate_parts(at, *op, parts, environment);
             }
+            ExprKind::Operator { .. } => Value::Operator {
+                operator: at,
+                first: None,
+            },
+            ExprKind::Unary { .. } | ExprKind::Binary { .. } | ExprKind::CompareChain { .. } => {
+                return self.evaluate_operator(at, environment);
+            }
+            ExprKind::If {
+                condition,
+                then_branch,
+                else_branch: Some(branch),
+                ..
+            } => {
+                let condition = self.evaluate(inner(*condition), environment)?;
+                let chosen = match truth(&self.force(&condition)) {
+                    Some(true) => *then_branch,
+                    Some(false) => branch.expression,
+                    None => return Ok(Rc::new(Value::Later)),
+                };
+                return self.evaluate(inner(chosen), environment);
+            }
+            ExprKind::Block {
+                marker: None,
+                statements,
+                tail,
+                ..
+            } => return self.evaluate_block(at, statements, *tail, environment),
             _ => Value::Later,
+        }))
+    }
+    fn evaluate_parts(
+        &mut self,
+        at: Location,
+        op: CompoundOp,
+        parts: &[ExprId],
+        environment: &Environment,
+    ) -> Result<ValueRef, Stop> {
+        let mut environment = environment.clone();
+        let mut names = Vec::new();
+        let mut values = Vec::with_capacity(parts.len());
+        for part in parts {
+            let (part, name) = self.evaluate_part(at.sibling(*part), &environment)?;
+            if self.mentions(&part.ty, &names) {
+                return Ok(Rc::new(Value::Later));
+            }
+            if let Some(name) = name
+                && op == CompoundOp::Product
+            {
+                environment = environment.with(name, variable(name));
+                names.push(name);
+            }
+            values.push(part);
+        }
+        Ok(Rc::new(match op {
+            CompoundOp::Product => Value::Product(values),
+            CompoundOp::Coproduct => Value::Sum(values),
         }))
     }
     /// Evaluates a part of a product or sum, and returns the node that names it.
@@ -211,6 +248,7 @@ impl Checker<'_> {
                         file,
                         id: binding.pattern,
                     },
+                    environment: Environment::default(),
                 }),
                 arguments: Vec::new(),
             }),
@@ -259,6 +297,7 @@ impl Checker<'_> {
                 else {
                     return Ok(Rc::new(Value::Later));
                 };
+                let argument = Lazy::Ready(Rc::clone(argument));
                 let environment = self.bind(closure.sibling(*parameter), argument, environment);
                 if self.calls >= MAX_CALLS {
                     return Err(Stop::TooManySteps);
@@ -290,6 +329,22 @@ impl Checker<'_> {
                     width,
                 }
             }
+            Value::Operator {
+                operator,
+                first: None,
+            } => Value::Operator {
+                operator: *operator,
+                first: Some(Rc::clone(argument)),
+            },
+            Value::Operator {
+                operator,
+                first: Some(first),
+            } => {
+                let ExprKind::Operator { op, .. } = self.kind(*operator) else {
+                    return Ok(Rc::new(Value::Later));
+                };
+                self.compute(*operator, *op, first, argument)?
+            }
             Value::Variable(_) | Value::Apply { .. } => Value::Apply {
                 function: Rc::clone(&function),
                 argument: Rc::clone(argument),
@@ -297,13 +352,18 @@ impl Checker<'_> {
             _ => Value::Later,
         }))
     }
-    /// Gives the names in a closure's pattern their values.
-    fn bind(&self, pattern: Location, value: &ValueRef, environment: &Environment) -> Environment {
+    /// Gives the names in a pattern their values.
+    pub(crate) fn bind(
+        &self,
+        pattern: Location,
+        value: Lazy,
+        environment: &Environment,
+    ) -> Environment {
         let mut pattern = pattern;
         loop {
             match self.kind(pattern) {
                 ExprKind::Name(_) => {
-                    return environment.with(pattern, Lazy::Ready(Rc::clone(value)));
+                    return environment.with(pattern, value);
                 }
                 ExprKind::Group { expression, .. } | ExprKind::Typed { expression, .. } => {
                     pattern.id = *expression;

@@ -15,12 +15,14 @@
 //! assert_eq!(checked.type_of(1), Some("U24 -> U24"));
 //! ```
 
+mod blocks;
 mod declarations;
 mod diagnostics;
 mod display;
 mod evaluate;
 mod infer;
 mod numbers;
+mod operators;
 mod unify;
 mod value;
 

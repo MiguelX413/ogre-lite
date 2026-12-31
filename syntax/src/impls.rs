@@ -98,6 +98,7 @@ impl Display for Lint {
             Self::StatementAfterReturn => "nothing after `ret` runs",
             Self::UnusedName => "this name is never used",
             Self::NotChecked => "the types here aren't checked yet",
+            Self::DiscardedValue => "nothing uses this value",
         })
     }
 }

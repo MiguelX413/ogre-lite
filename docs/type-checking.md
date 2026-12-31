@@ -33,10 +33,24 @@ Names of values are `snake_case`, names of types `TitleCase`, and names of kinds
 An error leaves a type unknown, and an unknown type fits everything, so one mistake is
 reported once.
 
+## Operators, conditionals and blocks
+
+- Both operands of an operator have the same integer type or are both `Nat`, and so has the
+  result. Comparisons give a `Bool`. `!`, `&&` and `||` take `Bool`s.
+- `-n` needs a signed type. `-1` can't be a `U24`, although `0 - 1` wraps.
+- `<<` and `>>` also take a distance of the same type. Bits that leave the type are lost, so
+  a distance of its width or more gives 0, or -1 for `>>` on a negative number.
+- Both branches of an `if` have the same type. Outside `@{ }` it needs an `else`.
+- A block has the type of the expression at its end, or `Unit` without one. A statement
+  such as `f(x);` in a plain block does nothing, which is the warning `DiscardedValue`.
+
+The compiler computes these with the same wrapping as at run time. It doesn't compute numbers
+with more than 100,000 bits.
+
 ## Not checked yet
 
 Generics, classes, `@{ }` and `where` aren't supported yet, and neither are types that depend
 on the value of an argument, such as `(n: Nat) -> U(n)`, or numbers with a fraction, strings
-and characters. A declaration that uses one of these gets the warning `NotChecked` at the
+and characters. `/`, `%` and `Nat` subtraction need proofs. A declaration that uses one of these gets the warning `NotChecked` at the
 first such place. The rest of it is still checked, unless its stated type is what isn't
 supported.

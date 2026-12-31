@@ -276,3 +276,184 @@ fn long_inputs_do_not_overflow_the_stack() {
     );
     assert!(!check_source(&backwards).has_errors());
 }
+
+/// The value of a constant expression, as the width of an integer type.
+#[track_caller]
+fn assert_computes(ty: &str, expression: &str, expected: &str) {
+    // A number is only equal to itself, so a wrong width is a mismatch.
+    let source = format!(
+        "const number: {ty} := {expression};
+        const Holds: {ty} -> $ := n => if n == {expected} then U8 else U9;
+        const f: U8 -> Holds(number) := x => x;"
+    );
+    assert_problems(&source, &[]);
+}
+
+#[test]
+fn operators_need_operands_of_one_type() {
+    assert_eq!(
+        last_type("const add := (x: U24) => y => x + y * 2;"),
+        "U24 -> U24 -> U24"
+    );
+    assert_eq!(last_type("const next := x => x + 1;"), "Nat -> Nat");
+    assert_eq!(
+        last_type("const less := (x: I8) => y => -1 < x && x <= y;"),
+        "I8 -> I8 -> Bool"
+    );
+    assert_eq!(
+        last_type("const add: U24 -> U24 -> U24 := (+);"),
+        "U24 -> U24 -> U24"
+    );
+    assert_eq!(
+        last_type("const same: U24 -> U24 -> Bool := (==);"),
+        "U24 -> U24 -> Bool"
+    );
+    assert_problems(
+        "const f := (x: U8) => (y: U24) => x + y;",
+        &[("expected `U8`, found `U24`", "y")],
+    );
+    assert_problems(
+        "const f := (x: Unit) => x + x; const g := (x: U24 -> U24) => x == x;",
+        &[
+            ("this operator can't be used on `Unit`", "x + x"),
+            ("this operator can't be used on `U24 -> U24`", "x == x"),
+        ],
+    );
+    assert_problems(
+        "const f := (x: U24) => !x;",
+        &[("expected `Bool`, found `U24`", "x")],
+    );
+}
+
+#[test]
+fn only_signed_types_have_negative_numbers() {
+    assert_eq!(last_type("const low: I8 := -128;"), "I8");
+    assert_problems(
+        "const a: I8 := -129; const b: U24 := -1; const c := (n: U24) => -n; const d := -1;",
+        &[
+            ("this number doesn't fit in `I8`", "-129"),
+            ("this number doesn't fit in `U24`", "-1"),
+            ("`U24` has no negative numbers", "-n"),
+            ("this number doesn't fit in `Nat`", "-1"),
+        ],
+    );
+}
+
+#[test]
+fn operators_are_computed() {
+    for (ty, expression, expected) in [
+        ("U8", "250 + 10", "4"),
+        ("U8", "0 - 1", "255"),
+        ("I8", "127 + 1", "-128"),
+        ("I8", "-128 - 1", "127"),
+        ("U8", "16 * 16", "0"),
+        ("U8", "3 ** 7", "139"),
+        ("Nat", "2 ** 100", "1267650600228229401496703205376"),
+        ("U8", "~1", "254"),
+        ("I8", "~1", "-2"),
+        ("U8", "129 << 1", "2"),
+        ("U8", "1 << 200", "0"),
+        ("I8", "-3 >> 1", "-2"),
+        ("U8", "12 & 10 | 1 ^ 1", "8"),
+        ("Bool", "1 < 2 && 2 < 2 || !(3 == 3)", "0"),
+        ("Bool", "1 < 2 < 3", "1"),
+        ("U8", "(+)(2)(3)", "5"),
+        ("U8", "{ let a := 2; let f := n => n * a; f(4) + a }", "10"),
+        ("U8", "if 1 == 2 then 3 else 4", "4"),
+        ("U8", "3 if 1 == 1 else 4", "3"),
+    ] {
+        assert_computes(ty, expression, expected);
+    }
+}
+
+#[test]
+fn conditionals_have_one_type() {
+    assert_eq!(
+        last_type("const max: U24 -> U24 -> U24 := a => b => a if a > b else b;"),
+        "U24 -> U24 -> U24"
+    );
+    assert_eq!(
+        last_type("const Pick := (b: Bool) => if b then U8 else U24;"),
+        "Bool -> $"
+    );
+    assert_problems(
+        "const f := (n: U24) => if n then n else ();
+        const g := (b: Bool) => if b then 1;",
+        &[
+            ("expected `Bool`, found `U24`", "n"),
+            ("expected `U24`, found `Unit`", "()"),
+            (
+                "this `if` needs an `else`, since it has to have a value",
+                "if b then 1",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn recursion_can_be_computed() {
+    let source = "const count: U24 -> U24 := n => if n == 0 then 0 else count(n - 1);
+        const Tower: U24 -> $ := n => if n == 0 then U8 else Tower(n - 1) -> U8;";
+    assert_problems(
+        &format!("{source} const f: Tower(2) := (x: U8 -> U8) => x(1);"),
+        &[],
+    );
+    assert_problems(
+        &format!("{source} const f: Tower(0 - 1) := 1;"),
+        &[(
+            "computing this at compile time takes too many steps",
+            "Tower(0 - 1)",
+        )],
+    );
+}
+
+#[test]
+fn blocks_have_the_type_of_their_end() {
+    assert_eq!(last_type("const a := { let b: U8 := 1; b };"), "U8");
+    assert_eq!(last_type("const a := { let b := 1; };"), "Unit");
+    assert_eq!(
+        last_type("const a := { let Small := U3; let b: Small := 7; b };"),
+        "U3"
+    );
+    // A later use decides the type of `b`.
+    assert_eq!(
+        last_type("const a := (f: U8 -> U8) => { let b := 1; let c := f(b); b };"),
+        "(U8 -> U8) -> U8"
+    );
+    assert_problems(
+        "const a := { let b: U8 := 1; b + 1; b };",
+        &[("nothing uses this value", "b + 1")],
+    );
+    assert_problems(
+        "const f := (x: U8) => { type A := U8; type B := U8; let g: A -> A := a => a;
+        let h: B -> A := g; x };",
+        &[("expected `B -> A`, found `A -> A`", "g")],
+    );
+    assert_problems(
+        "const f := { let g := x => x; 5 };",
+        &[(
+            "nothing decides the type of this, so it must be stated",
+            "x",
+        )],
+    );
+}
+
+#[test]
+fn division_waits_for_proofs() {
+    let message = "the types here aren't checked yet";
+    assert_problems(
+        "const f := (n: U24) => n / 2; const g := (n: Nat) => n - 1;",
+        &[(message, "n / 2"), (message, "n - 1")],
+    );
+}
+
+#[test]
+fn large_results_are_not_computed() {
+    let message = "computing this at compile time takes too many steps";
+    assert_problems(
+        "const big: Nat := 2 ** 2 ** 40; const a: U(big) := 1;",
+        &[(message, "U(big)")],
+    );
+    // The width is large, but the number isn't.
+    assert_problems("const a: U(2 ** 80) := 7 + 1;", &[]);
+}

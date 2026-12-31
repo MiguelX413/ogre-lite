@@ -55,6 +55,11 @@ pub(crate) enum Value {
         environment: Environment,
     },
     Number(BigInt),
+    /// `(+)`, with the argument it has so far.
+    Operator {
+        operator: Location,
+        first: Option<ValueRef>,
+    },
     /// The value `()`.
     Empty,
 }
@@ -63,6 +68,8 @@ pub(crate) enum Value {
 #[derive(Debug)]
 pub(crate) struct NewType {
     pub(crate) name: Location,
+    /// What it can use, which is nothing unless it is local.
+    pub(crate) environment: Environment,
 }
 
 #[derive(Clone, Debug)]
@@ -86,11 +93,18 @@ pub(crate) struct Entry {
 #[derive(Clone, Debug)]
 pub(crate) enum Lazy {
     Ready(ValueRef),
-    #[expect(dead_code, reason = "used once `let` is checked")]
     Waiting(Location, Environment),
 }
 
 impl Environment {
+    /// Whether both are the same scope, not just scopes with equal values.
+    pub(crate) fn is(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (None, None) => true,
+            (Some(entry), Some(other)) => Rc::ptr_eq(entry, other),
+            _ => false,
+        }
+    }
     pub(crate) fn with(&self, name: Location, value: Lazy) -> Self {
         Self(Some(Rc::new(Entry {
             name,

@@ -75,8 +75,12 @@ impl Checker<'_> {
                     arguments: other_arguments,
                 },
             ) => {
-                definition.name == other.name
-                    && arguments.len() == other_arguments.len()
+                if definition.name != other.name {
+                    return false;
+                }
+                // A local type can depend on the values around it, which aren't compared.
+                self.saw_later |= !definition.environment.is(&other.environment);
+                arguments.len() == other_arguments.len()
                     && arguments
                         .iter()
                         .zip(other_arguments)
@@ -93,7 +97,8 @@ impl Checker<'_> {
             ) => self.unify(function, other) && self.unify(argument, other_argument),
             (Value::Number(left), Value::Number(right)) => left == right,
             // Whether two functions always give the same result can't be decided here.
-            (Value::Closure { .. }, _) | (_, Value::Closure { .. }) => {
+            (Value::Closure { .. } | Value::Operator { .. }, _)
+            | (_, Value::Closure { .. } | Value::Operator { .. }) => {
                 self.saw_later = true;
                 true
             }

@@ -57,6 +57,8 @@ pub(crate) struct Checker<'a> {
     pub(crate) metas: Vec<Option<ValueRef>>,
     /// The types of local names.
     pub(crate) locals: HashMap<Location, ValueRef>,
+    /// The types that operators work on, by the expression with the operator.
+    pub(crate) operands: HashMap<Location, ValueRef>,
     signatures: [Vec<Progress<ValueRef>>; 2],
     bodies: [Vec<Progress<()>>; 2],
     pub(crate) values: [Vec<Progress<ValueRef>>; 2],
@@ -77,6 +79,7 @@ impl<'a> Checker<'a> {
             diagnostics: Vec::new(),
             metas: Vec::new(),
             locals: HashMap::new(),
+            operands: HashMap::new(),
             signatures: counts.map(|count| vec![Progress::New; count]),
             bodies: counts.map(|count| vec![Progress::New; count]),
             values: counts.map(|count| vec![Progress::New; count]),
@@ -360,7 +363,7 @@ impl<'a> Checker<'a> {
         ty
     }
     /// Requires the type of a new type to be `$`, after any arguments.
-    fn require_kind(&mut self, ty: &ValueRef, at: ExprId) {
+    pub(crate) fn require_kind(&mut self, ty: &ValueRef, at: ExprId) {
         let mut result = self.force(ty);
         while let Value::Function { result: inner, .. } = &*result {
             result = self.force(inner);

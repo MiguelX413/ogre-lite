@@ -1,0 +1,110 @@
+//! Checks and runs the statements in `{ }`.
+
+use crate::declarations::Checker;
+use crate::evaluate::Stop;
+use crate::infer::{unit, universe};
+use crate::value::{Environment, Lazy, Location, NewType, Value, ValueRef};
+use ast::{Binding, ExprId, StmtId, StmtKind};
+use std::rc::Rc;
+use syntax::Lint;
+
+impl<'a> Checker<'a> {
+    fn statement(&self, file: usize, id: StmtId) -> &'a StmtKind {
+        let ast = self.sources[file].file.ast();
+        &ast.statement(id).expect("statement in this file").kind
+    }
+    pub(crate) fn check_block(
+        &mut self,
+        id: ExprId,
+        statements: &[StmtId],
+        tail: Option<ExprId>,
+        expected: &ValueRef,
+    ) {
+        let outer = self.context.environment.clone();
+        for statement in statements {
+            self.check_statement(*statement);
+        }
+        if let Some(tail) = tail {
+            self.check(tail, expected);
+        } else {
+            self.expect(expected, &unit(), self.span(id));
+        }
+        self.context.environment = outer;
+    }
+    fn check_statement(&mut self, id: StmtId) {
+        match self.statement(self.context.file, id) {
+            StmtKind::Let(binding) => self.check_let(binding),
+            StmtKind::Type(binding) => self.check_local_type(binding),
+            StmtKind::Expression { expression, .. } => {
+                self.infer(*expression);
+                self.lint(Lint::DiscardedValue, self.span(*expression));
+            }
+            StmtKind::Empty { .. } => {}
+            // The parser reports these outside `@{ }`.
+            StmtKind::Bind(_) | StmtKind::Return { .. } | StmtKind::Error => self.note_unknown(),
+        }
+    }
+    fn check_let(&mut self, binding: &Binding) {
+        let outer = self.context.environment.clone();
+        let ty = if let Some(annotation) = &binding.annotation {
+            let (_, ty) = self.type_value(annotation.ty);
+            self.check(binding.initializer, &ty);
+            ty
+        } else {
+            self.infer(binding.initializer)
+        };
+        // The names have a type first, and then the values that the pattern gives them.
+        self.pattern(binding.pattern, &ty);
+        let value = Lazy::Waiting(self.at(binding.initializer), outer.clone());
+        self.context.environment = self.bind(self.at(binding.pattern), value, &outer);
+    }
+    fn check_local_type(&mut self, binding: &Binding) {
+        let kind = if let Some(annotation) = &binding.annotation {
+            let (_, kind) = self.type_value(annotation.ty);
+            self.require_kind(&kind, annotation.ty);
+            kind
+        } else {
+            universe(1)
+        };
+        self.check(binding.initializer, &kind);
+        let name = self.at(binding.pattern);
+        let value = local_type(name, &self.context.environment);
+        self.introduce(name, &kind, value);
+    }
+    pub(crate) fn evaluate_block(
+        &mut self,
+        at: Location,
+        statements: &[StmtId],
+        tail: Option<ExprId>,
+        environment: &Environment,
+    ) -> Result<ValueRef, Stop> {
+        let Some(tail) = tail else {
+            return Ok(Rc::new(Value::Empty));
+        };
+        let mut environment = environment.clone();
+        for statement in statements {
+            match self.statement(at.file, *statement) {
+                StmtKind::Let(binding) => {
+                    let value = Lazy::Waiting(at.sibling(binding.initializer), environment.clone());
+                    environment = self.bind(at.sibling(binding.pattern), value, &environment);
+                }
+                StmtKind::Type(binding) => {
+                    let name = at.sibling(binding.pattern);
+                    environment = environment.with(name, local_type(name, &environment));
+                }
+                _ => {}
+            }
+        }
+        self.evaluate(at.sibling(tail), &environment)
+    }
+}
+
+fn local_type(name: Location, environment: &Environment) -> Lazy {
+    Lazy::Ready(Rc::new(Value::New {
+        definition: Rc::new(NewType {
+            name,
+            environment: environment.clone(),
+        }),
+        arguments: Vec::new(),
+    }))
+}

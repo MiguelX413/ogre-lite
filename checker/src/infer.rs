@@ -4,16 +4,17 @@ use crate::declarations::{Checker, PRELUDE};
 use crate::diagnostics::DiagnosticKind;
 use crate::evaluate::variable;
 use crate::numbers::{ObligationKind, parse};
-use crate::value::{Location, Value, ValueRef};
+use crate::operators::boolean_type;
+use crate::value::{Lazy, Location, Value, ValueRef};
 use ast::{CompoundOp, ExprId, ExprKind, Name};
 use resolver::{Builtin, Definition};
 use std::rc::Rc;
 use syntax::{Literal, Span};
 
-fn function(parameter: ValueRef, result: ValueRef) -> ValueRef {
+pub(crate) fn function(parameter: ValueRef, result: ValueRef) -> ValueRef {
     Rc::new(Value::Function { parameter, result })
 }
-fn universe(level: usize) -> ValueRef {
+pub(crate) fn universe(level: usize) -> ValueRef {
     Rc::new(Value::Universe(level))
 }
 pub(crate) fn unit() -> ValueRef {
@@ -30,6 +31,26 @@ impl Checker<'_> {
             ExprKind::Group { expression, .. } if self.named_type(self.at(id)).is_none() => {
                 self.check(*expression, expected);
             }
+            ExprKind::If {
+                condition,
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                self.condition(*condition);
+                self.check(*then_branch, expected);
+                if let Some(branch) = else_branch {
+                    self.check(branch.expression, expected);
+                } else {
+                    self.report(DiagnosticKind::MissingElse, self.span(id));
+                }
+            }
+            ExprKind::Block {
+                marker: None,
+                statements,
+                tail,
+                ..
+            } => self.check_block(id, statements, *tail, expected),
             _ => {
                 let found = self.infer(id);
                 self.expect(expected, &found, self.span(id));
@@ -102,11 +123,32 @@ impl Checker<'_> {
                 self.context.environment = outer;
                 universe(level)
             }
+            ExprKind::If { .. } | ExprKind::Block { marker: None, .. } => {
+                let ty = self.open_type(span);
+                self.check(id, &ty);
+                ty
+            }
+            ExprKind::Operator { op, .. } => self.operator_function(id, *op),
+            ExprKind::Unary { op, operand, .. } => self.unary(id, *op, *operand),
+            ExprKind::Binary {
+                op, left, right, ..
+            } => self.binary(id, *op, *left, *right),
+            ExprKind::CompareChain { first, links } => {
+                let ty = self.infer(*first);
+                for link in links {
+                    self.check(link.next, &ty);
+                }
+                self.operand(id, &ty, ObligationKind::Compared);
+                boolean_type()
+            }
             _ => {
                 self.note_later(span);
                 Rc::new(Value::Unknown)
             }
         }
+    }
+    fn condition(&mut self, id: ExprId) {
+        self.check(id, &boolean_type());
     }
     fn infer_name(&mut self, id: ExprId, name: &Name<'_>) -> ValueRef {
         let at = self.at(id);
@@ -192,10 +234,10 @@ impl Checker<'_> {
         self.context.environment = outer;
     }
     /// Checks a pattern and introduces its names, whose values aren't known.
-    fn pattern(&mut self, id: ExprId, ty: &ValueRef) {
+    pub(crate) fn pattern(&mut self, id: ExprId, ty: &ValueRef) {
         let at = self.at(id);
         match self.kind(at) {
-            ExprKind::Name(_) => self.introduce(at, ty),
+            ExprKind::Name(_) => self.introduce(at, ty, variable(at)),
             ExprKind::Discard | ExprKind::Error => {}
             ExprKind::Unit { .. } => self.expect(ty, &unit(), self.span(id)),
             ExprKind::Group { expression, .. } => self.pattern(*expression, ty),
@@ -211,10 +253,10 @@ impl Checker<'_> {
             _ => self.note_later(self.span(id)),
         }
     }
-    fn introduce(&mut self, name: Location, ty: &ValueRef) {
+    pub(crate) fn introduce(&mut self, name: Location, ty: &ValueRef, value: Lazy) {
         self.locals.insert(name, Rc::clone(ty));
         self.name(name, ty);
-        self.context.environment = self.context.environment.with(name, variable(name));
+        self.context.environment = self.context.environment.with(name, value);
     }
     /// The level of the universe of a type, and the type.
     pub(crate) fn type_value(&mut self, id: ExprId) -> (usize, ValueRef) {
@@ -254,7 +296,7 @@ impl Checker<'_> {
         let at = self.at(id);
         if let Some((name, ty)) = self.named_type(at) {
             let (level, ty) = self.type_value(ty.id);
-            self.introduce(name, &ty);
+            self.introduce(name, &ty, variable(name));
             return level;
         }
         if let ExprKind::Compound {
@@ -283,7 +325,7 @@ impl Checker<'_> {
             let (level, ty) = self.type_value(ty.id);
             highest = highest.max(level);
             if op == CompoundOp::Product {
-                self.introduce(name, &ty);
+                self.introduce(name, &ty, variable(name));
             } else {
                 self.name(name, &ty);
             }

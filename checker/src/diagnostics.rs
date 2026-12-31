@@ -39,6 +39,16 @@ pub enum DiagnosticKind {
     NumberOutOfRange {
         ty: String,
     },
+    /// `-n`, where the type of `n` has no negative numbers.
+    NoNegatives {
+        ty: String,
+    },
+    /// An operator that a type doesn't have.
+    UnsupportedOperand {
+        ty: String,
+    },
+    /// An `if` without `else` outside `@{ }`.
+    MissingElse,
     /// An integer type without bits, as in `U(0)`.
     InvalidWidth,
     /// Computing something at compile time needs its own result.
@@ -64,6 +74,13 @@ impl Display for DiagnosticKind {
             Self::NumberOutOfRange { ty } => {
                 return write!(f, "this number doesn't fit in `{ty}`");
             }
+            Self::NoNegatives { ty } => {
+                return write!(f, "`{ty}` has no negative numbers");
+            }
+            Self::UnsupportedOperand { ty } => {
+                return write!(f, "this operator can't be used on `{ty}`");
+            }
+            Self::MissingElse => "this `if` needs an `else`, since it has to have a value",
             Self::Lint(lint) => return lint.fmt(f),
             Self::TypeNeeded => "nothing decides the type of this, so it must be stated",
             Self::RecursiveTypeNeeded => {

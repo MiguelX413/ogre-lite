@@ -17,13 +17,16 @@ pub enum Lint {
     UnusedName,
     /// A declaration with something that the type checker doesn't support yet.
     NotChecked,
+    /// A value that a statement in a plain block computes and nothing uses.
+    DiscardedValue,
 }
 
 impl Lint {
-    pub const ALL: [Self; 3] = [
+    pub const ALL: [Self; 4] = [
         Self::StatementAfterReturn,
         Self::UnusedName,
         Self::NotChecked,
+        Self::DiscardedValue,
     ];
 }
 
