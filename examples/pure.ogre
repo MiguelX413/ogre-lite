@@ -231,7 +231,6 @@ const matched: U24 := match {
     _ => 0,
 }(5);
 
-
 # --- Local names. ---
 
 const locals: U24 -> U24 := x => {
@@ -253,3 +252,8 @@ const applied := square(limit + 1);    # a call
 const Applied := U(24);    # also a call
 const grouped := 2 * (limit + 1);    # only grouping
 # const wrong := square (limit);          # an error
+
+const test: U32 -> U32 := x => {
+    let n: U32 := 4;
+    n * x
+};
