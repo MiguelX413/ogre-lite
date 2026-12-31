@@ -305,6 +305,30 @@
     "punctuation": {
       "patterns": [
         {
+          "name": "punctuation.section.parens.begin.ogre",
+          "match": "\\("
+        },
+        {
+          "name": "punctuation.section.parens.end.ogre",
+          "match": "\\)"
+        },
+        {
+          "name": "punctuation.section.brackets.begin.ogre",
+          "match": "\\["
+        },
+        {
+          "name": "punctuation.section.brackets.end.ogre",
+          "match": "\\]"
+        },
+        {
+          "name": "punctuation.section.braces.begin.ogre",
+          "match": "\\{"
+        },
+        {
+          "name": "punctuation.section.braces.end.ogre",
+          "match": "\\}"
+        },
+        {
           "name": "storage.modifier.action.ogre",
           "match": "@"
         },

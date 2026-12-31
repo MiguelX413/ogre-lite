@@ -69,6 +69,33 @@ mod tests {
     }
 
     #[test]
+    fn brackets_have_separate_opening_and_closing_scopes() {
+        let grammar: serde_json::Value = serde_json::from_str(include_str!(
+            "../../editors/vscode/syntaxes/ogre.tmLanguage.json"
+        ))
+        .unwrap();
+        let punctuation = grammar["repository"]["punctuation"]["patterns"]
+            .as_array()
+            .unwrap();
+        for (kind, open, close) in [
+            ("parens", '(', ')'),
+            ("brackets", '[', ']'),
+            ("braces", '{', '}'),
+        ] {
+            for (side, bracket) in [("begin", open), ("end", close)] {
+                let scope = format!("punctuation.section.{kind}.{side}.ogre");
+                let pattern = format!("\\{bracket}");
+                assert!(
+                    punctuation
+                        .iter()
+                        .any(|rule| rule["name"] == scope && rule["match"] == pattern),
+                    "{scope}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn the_vim_file_has_every_keyword() {
         let found: BTreeSet<_> = include_str!("../../editors/vim/syntax/ogre.vim")
             .lines()

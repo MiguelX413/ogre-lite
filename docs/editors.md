@@ -94,9 +94,13 @@ Editors start `ogre lsp` and talk to it over standard input and output. It gives
 ## Changing the colours
 
 The grammar is `editors/vscode/syntaxes/ogre.tmLanguage.json`, and the Vim rules are in
-`editors/vim/syntax/ogre.vim`. A new keyword has to go in both. The tests check keyword coverage
-and documentation scopes.
+`editors/vim/syntax/ogre.vim`. A new keyword has to go in both. The tests check keyword coverage,
+documentation scopes, and opening/closing bracket scopes.
 
 Documentation also has the `comment.documentation.ogre` scope, which JetBrains maps to its
 Documentation comment setting. The existing line/block documentation scopes remain available
 for VS Code themes. In Vim, `ogreDocumentation` links to `SpecialComment`.
+
+The TextMate grammar gives `()`, `[]`, and `{}` separate opening and closing scopes, including
+inside documentation examples. Rainbow Brackets also needs a compatible JetBrains brace-pair
+provider; adding TextMate scopes does not supply that integration.
