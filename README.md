@@ -28,6 +28,13 @@ const add_two: U24 -> U24 := add(2);
 
 Integer names such as U24 remain type-name syntax until type resolution.
 
+Format Ogre files in place, or only list the ones that aren't formatted:
+
+```sh
+cargo run --locked --package ogre -- fmt file.ogre
+cargo run --locked --package ogre -- fmt --check file.ogre
+```
+
 Run the examples:
 
 ```sh

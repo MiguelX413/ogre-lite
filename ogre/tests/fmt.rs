@@ -1,0 +1,116 @@
+//! Runs the `ogre` command.
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::io::Write;
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Output, Stdio};
+
+    const MESSY: &str = "const a:=1 ;";
+    const TIDY: &str = "const a := 1;\n";
+
+    /// Makes an empty folder for one test.
+    fn folder(name: &str) -> PathBuf {
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        if path.exists() {
+            fs::remove_dir_all(&path).unwrap();
+        }
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+    fn ogre(folder: &Path, arguments: &[&str], input: &str) -> Output {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ogre"))
+            .args(arguments)
+            .current_dir(folder)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // The command may stop without reading its input.
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        child.wait_with_output().unwrap()
+    }
+    #[track_caller]
+    fn assert_output(output: &Output, code: i32, stdout: &str, stderr: &str) {
+        assert_eq!(String::from_utf8_lossy(&output.stdout), stdout);
+        assert_eq!(String::from_utf8_lossy(&output.stderr), stderr);
+        assert_eq!(output.status.code(), Some(code));
+    }
+
+    #[test]
+    fn folders_are_formatted_in_place() {
+        let folder = folder("in_place");
+        for inner in ["inner", "target", ".hidden"] {
+            fs::create_dir(folder.join(inner)).unwrap();
+            fs::write(folder.join(inner).join("b.ogre"), MESSY).unwrap();
+        }
+        fs::write(folder.join("a.ogre"), MESSY).unwrap();
+        fs::write(folder.join("a.txt"), MESSY).unwrap();
+
+        let check = ogre(&folder, &["fmt", "--check"], "");
+        assert_output(&check, 1, "a.ogre\ninner/b.ogre\n", "");
+        let read = |path: &str| fs::read_to_string(folder.join(path)).unwrap();
+        assert_eq!(read("a.ogre"), MESSY);
+
+        assert_output(&ogre(&folder, &["fmt"], ""), 0, "", "");
+        assert_eq!(read("a.ogre"), TIDY);
+        assert_eq!(read("inner/b.ogre"), TIDY);
+        for skipped in ["a.txt", "target/b.ogre", ".hidden/b.ogre"] {
+            assert_eq!(read(skipped), MESSY, "{skipped}");
+        }
+        assert_output(&ogre(&folder, &["fmt", "--check", "."], ""), 0, "", "");
+        // A path given by name is formatted whatever its extension is.
+        assert_output(&ogre(&folder, &["fmt", "a.txt"], ""), 0, "", "");
+        assert_eq!(read("a.txt"), TIDY);
+    }
+
+    #[test]
+    fn standard_input_is_formatted_to_standard_output() {
+        let folder = folder("standard_input");
+        assert_output(&ogre(&folder, &["fmt", "-"], MESSY), 0, TIDY, "");
+        let check = ogre(&folder, &["fmt", "--check", "-"], MESSY);
+        assert_output(&check, 1, "<stdin>\n", "");
+        assert_output(&ogre(&folder, &["fmt", "--check", "-"], TIDY), 0, "", "");
+    }
+
+    #[test]
+    fn files_with_errors_are_left_alone() {
+        let folder = folder("errors");
+        let broken = "const a := (1;\nconst b:=2 ;";
+        fs::write(folder.join("a.ogre"), broken).unwrap();
+        fs::write(folder.join("b.ogre"), MESSY).unwrap();
+        assert_output(
+            &ogre(&folder, &["fmt"], ""),
+            1,
+            "",
+            "a.ogre:1:14: error: expected `)` to match 1:12\n",
+        );
+        assert_eq!(fs::read_to_string(folder.join("a.ogre")).unwrap(), broken);
+        assert_eq!(fs::read_to_string(folder.join("b.ogre")).unwrap(), TIDY);
+    }
+
+    #[test]
+    fn missing_files_are_errors() {
+        let folder = folder("missing");
+        let output = ogre(&folder, &["fmt", "nothing.ogre"], "");
+        assert_eq!(output.status.code(), Some(1_i32));
+        assert!(output.stderr.starts_with(b"nothing.ogre: error: "));
+        let empty = ogre(&folder, &["fmt"], "");
+        assert_output(&empty, 1, "", ".: error: no .ogre files here\n");
+    }
+
+    #[test]
+    fn unknown_arguments_are_usage_errors() {
+        let folder = folder("usage");
+        for arguments in [&[][..], &["build"], &["fmt", "--width"]] {
+            let output = ogre(&folder, arguments, "");
+            assert_eq!(output.status.code(), Some(2_i32), "{arguments:?}");
+            assert_eq!(output.stdout, []);
+        }
+        let help = ogre(&folder, &["--help"], "");
+        assert_eq!(help.status.code(), Some(0_i32));
+        assert!(help.stdout.starts_with(b"Usage: ogre fmt"));
+    }
+}

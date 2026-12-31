@@ -81,6 +81,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ogre"
+version = "0.1.0"
+dependencies = [
+ "formatter",
+ "parser",
+ "syntax",
+]
+
+[[package]]
 name = "parser"
 version = "0.1.0"
 dependencies = [

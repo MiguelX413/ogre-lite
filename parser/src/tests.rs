@@ -2503,3 +2503,24 @@ fn file_token_soup_terminates_with_consistent_results() {
         );
     }
 }
+
+#[test]
+fn diagnostics_describe_the_problem() {
+    let messages = |source| -> Vec<_> {
+        parse_file(source)
+            .diagnostics()
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    assert_eq!(messages("const a := 1"), ["expected `;`"]);
+    assert_eq!(messages("const a := (1;"), ["expected `)` to match 1:12"]);
+    assert_eq!(
+        messages("const a := 0x_;"),
+        ["this number has no digits, and an underscore in a number must be between two digits"]
+    );
+    assert_eq!(
+        messages("const a := @{ ret; b; };"),
+        ["nothing after `ret` runs"]
+    );
+}

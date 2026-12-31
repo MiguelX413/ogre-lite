@@ -32,6 +32,7 @@
 mod diagnostics;
 mod engine;
 mod input;
+mod messages;
 
 use ast::{Ast, Declaration, ExprId};
 pub use diagnostics::{DetailKind, Diagnostic, DiagnosticDetail, DiagnosticKind, LimitKind};
