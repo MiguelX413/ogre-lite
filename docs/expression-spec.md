@@ -140,6 +140,7 @@ Precedence is listed from tightest to loosest:
 | `\|` | Left |
 | `&&` | Left |
 | `\|\|` | Left |
+| `>>=` | Left |
 | `×` | Flat list |
 | `⨿` | Flat list |
 | `where` | Left |
@@ -168,6 +169,9 @@ All comparisons use CompareChain, even a single comparison. The node stores a
 first operand followed by ordered operator/next-operand links. Later lowering
 must evaluate each operand once and stop at the first false link: `a < b < c`
 compares `a` with `b`, then `b` with `c`. Equality chains follow the same rule.
+`a >>= f` passes the result of the action `a` to `f`. A closure on the right takes all
+that follows, so `a >>= x => b >>= y => c` nests.
+
 `&` and `|` combine bits. `a && b` means `if a then b else false`, and `a || b` means
 `if a then true else b`, so the right side can rely on what the left side showed.
 `T is Num` is an Is node rather than a link of a chain, and `is` can't be used as a

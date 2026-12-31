@@ -185,7 +185,7 @@ precedence over `/`. Existing punctuation spellings are:
 
 ```text
 := ++ -- + - * / ** % ^ ! & | && || << >> = == != > < >= <=
-@ _ . , ; : :: -> => ~ +% +| -% -| *% *| <<| ∀ ∃ × ⨿
+@ _ . , ; : :: -> => ~ +% +| -% -| *% *| <<| >>= ∀ ∃ × ⨿
 ```
 
 `×` can also be written `><`, and `⨿` can be written `<+>`.

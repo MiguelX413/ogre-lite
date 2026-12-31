@@ -143,6 +143,7 @@ fn punctuation_preserves_longest_matches() {
         Punct::Or,
         Punct::AndAnd,
         Punct::OrOr,
+        Punct::Bind,
         Punct::Shl,
         Punct::Shr,
         Punct::Eq,
@@ -220,6 +221,7 @@ fn typed_spellings_match_their_symbols() {
     let lexemes = |source| tokens(source).iter().map(|t| t.lexeme).collect::<Vec<_>>();
     assert_eq!(lexemes("a<+b>c"), ["a", "<", "+", "b", ">", "c"]);
     assert_eq!(lexemes("a><b"), ["a", "><", "b"]);
+    assert_eq!(lexemes("a>>=b>>c"), ["a", ">>=", "b", ">>", "c"]);
     assert_eq!(lexemes("!x!=y"), ["!", "x", "!=", "y"]);
     assert_eq!(lexemes("A×B⨿C"), ["A", "×", "B", "⨿", "C"]);
 }

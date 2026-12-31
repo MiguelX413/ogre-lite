@@ -50,6 +50,7 @@ impl Display for Punct {
             Self::ShlPipe => write!(f, "<<|"),
             Self::Product => write!(f, "×"),
             Self::Coproduct => write!(f, "⨿"),
+            Self::Bind => write!(f, ">>="),
         }
     }
 }

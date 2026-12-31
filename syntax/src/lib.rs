@@ -248,6 +248,7 @@ pub enum Punct {
     ShlPipe,
     Product,
     Coproduct,
+    Bind,
 }
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]

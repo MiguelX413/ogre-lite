@@ -66,6 +66,7 @@ fn infix(kind: TokenType) -> Option<Infix> {
         Punct::Or => Infix::Binary(BinaryOp::Or, 15, false),
         Punct::AndAnd => Infix::Binary(BinaryOp::AndAnd, 13, false),
         Punct::OrOr => Infix::Binary(BinaryOp::OrOr, 11, false),
+        Punct::Bind => Infix::Binary(BinaryOp::Bind, 10, false),
         _ => return None,
     })
 }

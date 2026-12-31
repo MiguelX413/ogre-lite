@@ -164,6 +164,14 @@ fn precedence_and_associativity() {
         ("a | b && c == d", "AndAnd(Or(a, b), chain(c, Eq d))"),
         ("a ∧ b ∨ c", "OrOr(AndAnd(a, b), c)"),
         ("A × B || c", "Product(A, OrOr(B, c))"),
+        ("a >>= f >>= g", "Bind(Bind(a, f), g)"),
+        ("a || b >>= c << d", "Bind(OrOr(a, b), Shl(c, d))"),
+        ("a >>= b × c", "Product(Bind(a, b), c)"),
+        ("a × b >>= c", "Product(a, Bind(b, c))"),
+        (
+            "a >>= x => b >>= y => c",
+            "Bind(a, closure(x, Bind(b, closure(y, c))))",
+        ),
         (
             "!~+a.field[0](x)",
             "Not(Tilde(Plus(call(index(member(a, field), 0), x))))",
@@ -2263,6 +2271,7 @@ fn operators_in_parentheses_are_functions() {
         ("(<=)(a)", "call(op(Le), a)"),
         ("(!=)", "op(Ne)"),
         ("(&&)", "op(AndAnd)"),
+        ("(>>=)(a)(f)", "call(call(op(Bind), a), f)"),
         ("(-a)", "group(Minus(a))"),
     ] {
         clean(source, expected);

@@ -79,6 +79,8 @@ pub enum BinaryOp {
     AndAnd,
     /// `||`, short for `if a then true else b`.
     OrOr,
+    /// `>>=`, which passes the result of an action to the function on its right.
+    Bind,
     Caret,
     Shl,
     Shr,
