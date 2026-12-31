@@ -157,7 +157,8 @@ const add_both: Option(U24) -> Option(U24) -> Option(U24) := a => b => @{
 ## Warnings
 
 A warning doesn't stop a program from compiling, but programmers can choose to treat any
-warning as an error. How they choose isn't designed yet.
+warning as an error, or turn it off, for each kind of warning. The setting is their own and
+isn't part of the source. Its file format isn't designed yet.
 
 ## Deliberate differences
 

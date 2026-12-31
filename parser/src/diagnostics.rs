@@ -1,4 +1,4 @@
-use syntax::{Delimiter, Punct, Span};
+use syntax::{Delimiter, Lint, Punct, Severity, Span};
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum LimitKind {
@@ -44,6 +44,8 @@ pub enum DiagnosticKind {
     UnexpectedToken,
     TrailingInput,
     Limit(LimitKind),
+    /// A lint, whose severity comes from the parse options.
+    Lint(Lint),
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -71,6 +73,7 @@ pub struct DiagnosticDetail {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Diagnostic {
+    pub severity: Severity,
     pub kind: DiagnosticKind,
     pub span: Span,
     pub details: Vec<DiagnosticDetail>,
@@ -79,6 +82,7 @@ pub struct Diagnostic {
 impl Diagnostic {
     pub(crate) fn syntax(kind: DiagnosticKind, span: Span) -> Self {
         Self {
+            severity: Severity::Error,
             kind,
             span,
             details: Vec::new(),
@@ -93,6 +97,8 @@ pub(crate) struct Diagnostics {
     items: Vec<Diagnostic>,
     max: usize,
     omitted: Option<Span>,
+    /// The most severe omitted diagnostic.
+    omitted_severity: Severity,
 }
 
 impl Diagnostics {
@@ -101,9 +107,11 @@ impl Diagnostics {
             items: Vec::new(),
             max,
             omitted: None,
+            omitted_severity: Severity::Warning,
         }
     }
-    fn omit(&mut self, span: Span) {
+    fn omit(&mut self, severity: Severity, span: Span) {
+        self.omitted_severity = self.omitted_severity.max(severity);
         if self
             .omitted
             .is_none_or(|old| span.byte_start < old.byte_start)
@@ -116,25 +124,28 @@ impl Diagnostics {
             .items
             .partition_point(|old| old.key() <= diagnostic.key());
         if i >= self.max {
-            self.omit(diagnostic.span);
+            self.omit(diagnostic.severity, diagnostic.span);
             return;
         }
         self.items.insert(i, diagnostic);
         if self.items.len() > self.max {
             let removed = self.items.pop().expect("nonempty diagnostics");
-            self.omit(removed.span);
+            self.omit(removed.severity, removed.span);
         }
     }
     pub(crate) fn finish(mut self) -> Vec<Diagnostic> {
         if self.omitted.is_some() {
             if self.items.len() == self.max {
                 let removed = self.items.pop().expect("positive diagnostic budget");
-                self.omit(removed.span);
+                self.omit(removed.severity, removed.span);
             }
-            self.items.push(Diagnostic::syntax(
-                DiagnosticKind::Limit(LimitKind::Diagnostics),
-                self.omitted.expect("omission recorded"),
-            ));
+            self.items.push(Diagnostic {
+                severity: self.omitted_severity,
+                ..Diagnostic::syntax(
+                    DiagnosticKind::Limit(LimitKind::Diagnostics),
+                    self.omitted.expect("omission recorded"),
+                )
+            });
             self.items.sort_by_key(Diagnostic::key);
         }
         self.items

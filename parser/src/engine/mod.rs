@@ -17,7 +17,7 @@ use ast::{
 };
 use conditionals::Conditionals;
 use std::collections::BTreeMap;
-use syntax::{Comment, Delimiter, Keyword, Literal, Punct, Span, Token, TokenType};
+use syntax::{Comment, Delimiter, Keyword, Lint, Literal, Punct, Severity, Span, Token, TokenType};
 
 const POSTFIX: u8 = 35;
 const PREFIX: u8 = 33;
@@ -237,6 +237,7 @@ fn lexical(token: Token<'_>) -> Option<Diagnostic> {
         None
     } else {
         Some(Diagnostic {
+            severity: Severity::Error,
             kind: DiagnosticKind::Lexical,
             span: token.span,
             details,
@@ -304,12 +305,11 @@ impl<'src> Parser<'src> {
         token
     }
     /// The last token taken, ignoring comments.
-    fn previous(&self) -> Option<TokenType> {
+    fn previous(&self) -> Option<&Token<'src>> {
         self.tokens[..self.cursor]
             .iter()
             .rev()
-            .map(|token| token.token_type)
-            .find(|kind| !matches!(kind, TokenType::Comment(_)))
+            .find(|token| !matches!(token.token_type, TokenType::Comment(_)))
     }
     fn span(&self, id: ExprId) -> Span {
         self.builder.get(id).expect("allocated expression").span
@@ -320,8 +320,17 @@ impl<'src> Parser<'src> {
     fn diagnose(&mut self, kind: DiagnosticKind, span: Span) {
         self.diagnostics.push(Diagnostic::syntax(kind, span));
     }
+    fn lint(&mut self, lint: Lint, span: Span) {
+        if let Some(severity) = self.options.lints.level(lint).severity() {
+            self.diagnostics.push(Diagnostic {
+                severity,
+                ..Diagnostic::syntax(DiagnosticKind::Lint(lint), span)
+            });
+        }
+    }
     fn delimiter_diagnostic(&mut self, kind: DiagnosticKind, span: Span, open: Span) {
         self.diagnostics.push(Diagnostic {
+            severity: Severity::Error,
             kind,
             span,
             details: vec![DiagnosticDetail {
@@ -692,7 +701,10 @@ impl<'src> Parser<'src> {
             return true;
         }
         // After `}`, a separate delimiter starts another expression.
-        if self.previous() == Some(TokenType::Delimiter(Delimiter::CurlyRight)) {
+        if self
+            .previous()
+            .is_some_and(|token| token.token_type == TokenType::Delimiter(Delimiter::CurlyRight))
+        {
             return false;
         }
         if !matches!(self.kind(base), ExprKind::Error) {

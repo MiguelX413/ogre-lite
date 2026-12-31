@@ -1,7 +1,7 @@
 use super::{
     Annotation, Binding, Declaration, Delimiter, DiagnosticKind, ExprId, ExprKind, Frame, Keyword,
-    PREFIX, ParsedFile, Parser, Punct, Span, StmtId, StmtKind, TokenType, boundary, closing, cover,
-    functions::Target, opening, opens_block, point, starts_file_item,
+    Lint, PREFIX, ParsedFile, Parser, Punct, Span, StmtId, StmtKind, TokenType, boundary, closing,
+    cover, functions::Target, opening, opens_block, point, starts_file_item,
 };
 
 /// What directly contains a binding or return.
@@ -171,6 +171,8 @@ impl<'src> Parser<'src> {
         let mut statements = Vec::new();
         let mut tail = None;
         let mut has_closer = None;
+        let mut returned = false;
+        let mut unreachable: Option<Span> = None;
         loop {
             let token = self.current();
             if token.token_type == TokenType::Eof
@@ -188,14 +190,25 @@ impl<'src> Parser<'src> {
             let before = self.cursor;
             match self.block_item(depth, scope, token)? {
                 BlockItem::Statement(statement) => statements.push(statement),
-                BlockItem::Tail(expression) => {
-                    tail = Some(expression);
-                    break;
-                }
+                BlockItem::Tail(expression) => tail = Some(expression),
+            }
+            if returned && token.token_type != TokenType::Punct(Punct::Semi) {
+                let end = self.previous().map_or(token.span, |last| last.span);
+                unreachable = Some(cover(unreachable.unwrap_or(token.span), end));
+            }
+            returned |= token.token_type == TokenType::Keyword(Keyword::Ret);
+            if tail.is_some() {
+                break;
             }
             if self.cursor == before {
                 self.take();
             }
+        }
+        // A plain block reports its `ret` as an error instead.
+        if scope == Scope::Action
+            && let Some(span) = unreachable
+        {
+            self.lint(Lint::StatementAfterReturn, span);
         }
         let (close, end) = self.finish_close(Delimiter::CurlyRight, open);
         self.frames.pop();

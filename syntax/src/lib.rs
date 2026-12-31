@@ -1,6 +1,9 @@
-//! Shared source positions and lexical token types.
+//! Shared source positions, lexical token types, and lint levels.
 
 mod impls;
+mod lints;
+
+pub use lints::{Lint, LintLevel, LintLevels, Severity};
 
 #[derive(Copy, Clone, Default, Debug, Eq, Hash, PartialEq)]
 pub struct Span {

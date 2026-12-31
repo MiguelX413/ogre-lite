@@ -12,7 +12,7 @@ The workspace separates shared types from their consumers:
 
 | Crate | Responsibility |
 | --- | --- |
-| `syntax` | Source spans, token kinds, and lexical validity metadata |
+| `syntax` | Source spans, token kinds, lexical validity metadata, and lint levels |
 | `tokenizer` | Borrowed token iteration; re-exports the shared token types |
 | `ast` | Expression nodes, typed IDs, comments, and arena construction |
 | `parser` | Pratt expression parsing, recovery, and structured diagnostics |
@@ -35,7 +35,7 @@ Neither interface prints diagnostics or performs file I/O.
 `ParsedExpression` owns an immutable `Ast`, a root `ExprId`, all tokens including
 comments and EOF, and a diagnostic vector. It borrows the original source. The
 `source`, `ast`, `root`, `tokens`, and `diagnostics` methods expose these fields
-read-only; `has_errors` reports whether diagnostics are present. Even empty or
+read-only; `has_errors` reports whether any diagnostic is an error. Even empty or
 invalid source has a root, using an `Error` node when necessary.
 
 ### Token-input validation
@@ -189,7 +189,7 @@ reinterpreted as two unary pluses.
 
 ## Diagnostics and recovery
 
-Diagnostics have a structured `DiagnosticKind`, a primary span, and related
+Diagnostics have a `Severity`, a structured `DiagnosticKind`, a primary span, and related
 `DiagnosticDetail` entries with their own kinds and spans. Rendering is a
 separate responsibility. Lexical validation visits every retained token,
 including comments and trailing input. Each malformed token produces one
@@ -230,15 +230,24 @@ Final diagnostics are ordered by source byte position, with lexical diagnostics
 first when positions tie. Syntax diagnostics at the same position retain their
 emission order.
 
+### Warnings
+
+Every diagnostic is an error except `DiagnosticKind::Lint`, whose severity comes from
+`ParseOptions::lints`. Each `Lint` has a level: `Off`, `Warning` (the default), or `Error`.
+`has_errors` ignores warnings. The parser reports one lint, `StatementAfterReturn`, once
+for each action block with statements after a `ret`.
+
 ## Resource limits
 
-`ParseOptions` uses positive `NonZeroUsize` fields:
+`ParseOptions` sets limits with positive `NonZeroUsize` fields:
 
 | Field | Default |
 | --- | --- |
 | `max_depth` | 256 nested expression levels |
 | `max_nodes` | 100,000 shared expression, statement, and file-declaration nodes |
 | `max_diagnostics` | 100 diagnostics |
+
+The `lints` field, described above, isn't a limit.
 
 A depth or node limit stops expression parsing and returns a valid Error root
 with a structured limit diagnostic, subject to the diagnostic cap. File parsing
@@ -250,7 +259,8 @@ initial stack size; configured depth and node limits still apply. Growing stacks
 uses additional memory.
 
 If diagnostics exceed the cap, the result keeps the earliest source-ordered
-issues plus one `Limit(Diagnostics)` diagnostic, within the configured total.
+issues plus one `Limit(Diagnostics)` diagnostic, within the configured total. It is a
+warning if only warnings were omitted.
 With a cap of one, truncation may be the only diagnostic. Diagnostic truncation
 does not stop AST parsing.
 

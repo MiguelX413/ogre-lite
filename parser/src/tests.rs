@@ -1,6 +1,9 @@
 use super::*;
 use ast::{ExprId, ExprKind, IfForm};
-use syntax::{Base, Delimiter, LineColumn, Literal, NumericIssues, Punct, TokenType};
+use syntax::{
+    Base, Delimiter, LineColumn, Lint, LintLevel, LintLevels, Literal, NumericIssues, Punct,
+    Severity, TokenType,
+};
 
 fn shape(parsed: &ParsedExpression<'_>, id: ExprId) -> String {
     shape_in(parsed.ast(), id)
@@ -565,6 +568,7 @@ fn options(depth: usize, nodes: usize, diagnostics: usize) -> ParseOptions {
         max_depth: NonZeroUsize::new(depth).unwrap(),
         max_nodes: NonZeroUsize::new(nodes).unwrap(),
         max_diagnostics: NonZeroUsize::new(diagnostics).unwrap(),
+        lints: LintLevels::default(),
     }
 }
 #[test]
@@ -1207,6 +1211,60 @@ fn returns_belong_directly_in_action_blocks() {
             .filter(|(_, s)| matches!(s.kind, ast::StmtKind::Return { .. }))
             .count();
         assert_eq!(count, returns, "{source}");
+    }
+}
+
+#[test]
+fn statements_after_a_return_are_a_lint() {
+    let lint = DiagnosticKind::Lint(Lint::StatementAfterReturn);
+    for (source, unreachable) in [
+        ("@{ ret 1; a; let b := c; d }", "a; let b := c; d"),
+        ("@{ ret 1; ret 2; }", "ret 2;"),
+        ("@{ a; ret; ; /* b */ c /* d */ }", "c"),
+        ("@{ ret @{ ret 1; a }; }", "a"),
+    ] {
+        let parsed = parse_expression(source);
+        assert_eq!(kinds(&parsed), [lint], "{source}");
+        let warning = &parsed.diagnostics()[0];
+        assert_eq!(warning.severity, Severity::Warning);
+        assert_eq!(
+            &source[warning.span.byte_start..warning.span.byte_end],
+            unreachable
+        );
+        assert!(!parsed.has_errors());
+    }
+    for source in [
+        "@{ ret 1; }",
+        "@{ ret 1;; }",
+        "@{ if a then @{ ret 1; } b }",
+    ] {
+        assert_eq!(kinds(&parse_expression(source)), [], "{source}");
+    }
+    let source = "@{ ret 1; a }";
+    let with_level = |level| {
+        let lints = LintLevels::default().with(Lint::StatementAfterReturn, level);
+        let options = ParseOptions {
+            lints,
+            ..ParseOptions::default()
+        };
+        parse_expression_with_options(source, options)
+    };
+    assert_eq!(with_level(LintLevel::Off).diagnostics(), []);
+    let parsed = with_level(LintLevel::Error);
+    assert_eq!(kinds(&parsed), [lint]);
+    assert!(parsed.has_errors());
+}
+
+#[test]
+fn omitted_warnings_do_not_count_as_errors() {
+    let limit = DiagnosticKind::Limit(LimitKind::Diagnostics);
+    for (source, has_errors) in [
+        ("@{ @{ ret; a } @{ ret; b } }", false),
+        ("@{ @{ ret; a } 1 + }", true),
+    ] {
+        let parsed = parse_expression_with_options(source, options(256, 100, 1));
+        assert_eq!(kinds(&parsed), [limit]);
+        assert_eq!(parsed.has_errors(), has_errors, "{source}");
     }
 }
 

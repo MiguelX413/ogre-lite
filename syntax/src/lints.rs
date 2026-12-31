@@ -1,0 +1,56 @@
+//! Warnings and the levels a programmer can give them.
+
+/// Whether a diagnostic makes the program wrong.
+#[derive(Copy, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum Severity {
+    Warning,
+    Error,
+}
+
+/// A kind of warning.
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub enum Lint {
+    /// Statements after `ret`, which never run.
+    StatementAfterReturn,
+}
+
+impl Lint {
+    pub const ALL: [Self; 1] = [Self::StatementAfterReturn];
+}
+
+#[derive(Copy, Clone, Debug, Default, Eq, Hash, PartialEq)]
+pub enum LintLevel {
+    Off,
+    #[default]
+    Warning,
+    Error,
+}
+
+impl LintLevel {
+    /// The severity of a diagnostic at this level, or `None` if it isn't reported.
+    #[must_use]
+    pub fn severity(self) -> Option<Severity> {
+        match self {
+            Self::Off => None,
+            Self::Warning => Some(Severity::Warning),
+            Self::Error => Some(Severity::Error),
+        }
+    }
+}
+
+/// The level of every lint. All of them are warnings by default.
+#[derive(Copy, Clone, Debug, Default, Eq, Hash, PartialEq)]
+pub struct LintLevels([LintLevel; Lint::ALL.len()]);
+
+impl LintLevels {
+    #[must_use]
+    pub fn level(&self, lint: Lint) -> LintLevel {
+        self.0[lint as usize]
+    }
+    /// Returns the same levels with one of them changed.
+    #[must_use]
+    pub fn with(mut self, lint: Lint, level: LintLevel) -> Self {
+        self.0[lint as usize] = level;
+        self
+    }
+}

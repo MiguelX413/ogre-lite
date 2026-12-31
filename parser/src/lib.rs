@@ -37,9 +37,16 @@ use ast::{Ast, Declaration, ExprId};
 pub use diagnostics::{DetailKind, Diagnostic, DiagnosticDetail, DiagnosticKind, LimitKind};
 pub use input::{TokenInputError, TokenInputErrorKind};
 use std::num::NonZeroUsize;
-use syntax::Token;
+use syntax::{LintLevels, Severity, Token};
 
-/// Positive parsing budgets. Defaults: depth 256, nodes 100,000, diagnostics 100.
+fn has_errors(diagnostics: &[Diagnostic]) -> bool {
+    diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == Severity::Error)
+}
+
+/// Positive parsing budgets and lint levels. Defaults: depth 256, nodes 100,000,
+/// diagnostics 100, and every lint a warning.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct ParseOptions {
     /// Maximum expression nesting. Recursive parsing grows the stack on
@@ -47,6 +54,7 @@ pub struct ParseOptions {
     pub max_depth: NonZeroUsize,
     pub max_nodes: NonZeroUsize,
     pub max_diagnostics: NonZeroUsize,
+    pub lints: LintLevels,
 }
 
 impl Default for ParseOptions {
@@ -55,6 +63,7 @@ impl Default for ParseOptions {
             max_depth: NonZeroUsize::new(256).expect("positive default"),
             max_nodes: NonZeroUsize::new(100_000).expect("positive default"),
             max_diagnostics: NonZeroUsize::new(100).expect("positive default"),
+            lints: LintLevels::default(),
         }
     }
 }
@@ -89,9 +98,10 @@ impl<'src> ParsedExpression<'src> {
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
     }
+    /// Whether any diagnostic is an error rather than a warning.
     #[must_use]
     pub fn has_errors(&self) -> bool {
-        !self.diagnostics.is_empty()
+        has_errors(&self.diagnostics)
     }
 }
 
@@ -125,9 +135,10 @@ impl<'src> ParsedFile<'src> {
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
     }
+    /// Whether any diagnostic is an error rather than a warning.
     #[must_use]
     pub fn has_errors(&self) -> bool {
-        !self.diagnostics.is_empty()
+        has_errors(&self.diagnostics)
     }
 }
 

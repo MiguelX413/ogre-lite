@@ -11,6 +11,7 @@ mod tests {
             max_depth: NonZeroUsize::new(10_000).unwrap(),
             max_nodes: NonZeroUsize::new(100_000).unwrap(),
             max_diagnostics: NonZeroUsize::new(100).unwrap(),
+            ..ParseOptions::default()
         }
     }
 

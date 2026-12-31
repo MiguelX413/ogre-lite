@@ -247,8 +247,8 @@ action block that directly contains it, never an enclosing block or closure.
 
 The syntax isn't tied to IO: it works for any type with an instance of `Monad`, whose
 `pure` and `>>=` join the steps. See the [semantics](semantics.md#actions). Checking that
-steps are actions is part of type checking. Parsing retains statements after `ret`, which
-will be a warning.
+steps are actions is part of type checking. Statements after `ret` are retained with a
+warning.
 
 ## Conditionals
 
