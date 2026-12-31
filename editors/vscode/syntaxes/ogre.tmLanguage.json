@@ -262,7 +262,7 @@
         },
         {
           "name": "support.type.primitive.ogre",
-          "match": "\\b([UI](0|[1-9][0-9]*)?|Unit|Nat|IO|Bool)\\b"
+          "match": "\\b([UI](0|[1-9][0-9]*)?|Unit|Int|Nat|IO|Bool)\\b"
         },
         {
           "name": "constant.language.ogre",

@@ -29,6 +29,7 @@ pub(crate) enum Value {
         signed: bool,
         width: ValueRef,
     },
+    Int,
     Nat,
     Io(ValueRef),
     Function {
@@ -153,6 +154,13 @@ pub(crate) enum Lazy {
         value: Location,
         environment: Environment,
     },
+}
+
+impl Value {
+    /// Whether this is a type of whole numbers.
+    pub(crate) fn has_numbers(&self) -> bool {
+        matches!(self, Self::Int | Self::Nat | Self::Integer { .. })
+    }
 }
 
 impl Environment {

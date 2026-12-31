@@ -110,7 +110,7 @@ impl Checker<'_> {
                     self.report(DiagnosticKind::TypeNeeded, span);
                 }
             }
-            // Otherwise it would become a `Nat`.
+            // Otherwise it would become an `Int`.
             self.solve(meta, Rc::new(Value::Unknown));
         }
     }

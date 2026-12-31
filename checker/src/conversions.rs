@@ -45,7 +45,7 @@ impl Checker<'_> {
         let is_possible = match &**ty {
             Value::Integer { .. } => true,
             // There is nothing to wrap around at.
-            Value::Nat => conversion != Conversion::Wrapping,
+            Value::Int | Value::Nat => conversion != Conversion::Wrapping,
             _ => false,
         };
         if !is_possible {
@@ -94,7 +94,8 @@ impl Checker<'_> {
     pub(crate) fn check_converted(&mut self, ty: &ValueRef, span: Span) {
         let ty = self.look(ty, span);
         match &*ty {
-            Value::Unknown | Value::Meta(_) | Value::Nat | Value::Integer { .. } => {}
+            Value::Unknown | Value::Meta(_) => {}
+            _ if ty.has_numbers() => {}
             Value::Variable(_) | Value::Apply { .. } => self.note_later(span),
             _ => {
                 let ty = self.show(&ty);
@@ -105,6 +106,7 @@ impl Checker<'_> {
     /// Whether an integer type has a number, if its width is known.
     pub(crate) fn holds(&self, ty: &ValueRef, number: &BigInt) -> Option<bool> {
         match &*self.force(ty) {
+            Value::Int => Some(true),
             Value::Nat => Some(number.sign() != Sign::Minus),
             Value::Integer { signed, width } => match &*self.force(width) {
                 Value::Number(width) => Some(fits(number, *signed, width)),
@@ -117,7 +119,9 @@ impl Checker<'_> {
     /// Whether an integer type has every number of another one.
     pub(crate) fn holds_all(&self, ty: &ValueRef, source: &ValueRef) -> bool {
         let (signed, width) = match (&*self.force(source), &*self.force(ty)) {
-            (Value::Nat | Value::Integer { signed: false, .. }, Value::Nat) => return true,
+            (_, Value::Int) | (Value::Nat | Value::Integer { signed: false, .. }, Value::Nat) => {
+                return true;
+            }
             (Value::Integer { signed, width }, Value::Integer { .. }) => {
                 (*signed, self.force(width))
             }

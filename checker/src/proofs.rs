@@ -49,7 +49,7 @@ impl Checker<'_> {
     ) {
         let ty = self.force(ty);
         // Other types can't be used here, which is checked separately.
-        if !matches!(*ty, Value::Integer { .. } | Value::Nat) {
+        if !ty.has_numbers() {
             return;
         }
         let (holds, span, problem) = match claim {

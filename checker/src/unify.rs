@@ -75,7 +75,10 @@ impl Checker<'_> {
                 self.saw_later = true;
                 true
             }
-            (Value::Unknown, _) | (_, Value::Unknown) | (Value::Nat, Value::Nat) => true,
+            (Value::Unknown, _)
+            | (_, Value::Unknown)
+            | (Value::Int, Value::Int)
+            | (Value::Nat, Value::Nat) => true,
             (Value::Meta(left), Value::Meta(right)) if left == right => true,
             (Value::Meta(meta), _) => self.solve_checked(*meta, &right),
             (_, Value::Meta(meta)) => self.solve_checked(*meta, &left),
@@ -230,10 +233,10 @@ impl Checker<'_> {
         }
         if self.numeric.contains(&meta) {
             match **solution {
-                Value::Nat | Value::Integer { .. } => {}
                 Value::Meta(other) => {
                     self.numeric.insert(other);
                 }
+                _ if solution.has_numbers() => {}
                 _ => return false,
             }
         }

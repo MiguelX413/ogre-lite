@@ -47,6 +47,9 @@ The keywords are `const`, `type`, `class`, `instance`, `where`, `is`, `let`, `re
 `U24` is an unsigned integer with 24 bits and `I13` a signed one with 13. Any width works,
 not only powers of two. `U0` and `I0` only have the value 0. These names can't be redefined.
 
+`Int` has every whole number, however large, and `Nat` those that aren't negative. A width is a
+`Nat`.
+
 `-7` is a single number if nothing separates the `-` from it. Elsewhere `-` is an operator, which is
 applied after `**`:
 

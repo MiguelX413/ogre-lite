@@ -82,6 +82,25 @@ instance ∀(n: Nat). Ord(I(n)) := (
     (<=) := (<=)
 );
 
+instance Add(Int) := (
+    (+) := (+),
+    zero := 0,
+);
+instance Sub(Int) := (
+    (-) := (-)
+);
+instance Mul(Int) := (
+    (*) := (*),
+    one := 1,
+);
+instance Num(Int) := ();
+instance Eq(Int) := (
+    (==) := (==)
+);
+instance Ord(Int) := (
+    (<=) := (<=)
+);
+
 # `Nat` has no `Sub`, since it has no negative numbers.
 instance Add(Nat) := (
     (+) := (+),

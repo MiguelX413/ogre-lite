@@ -168,10 +168,8 @@ impl Checker<'_> {
             Operator::Comparison(op) => {
                 // A `type` around a number can have its own `==`.
                 let is_number = self.operands.get(&at).is_none_or(|ty| {
-                    matches!(
-                        *self.force(ty),
-                        Value::Nat | Value::Integer { .. } | Value::Meta(_)
-                    )
+                    let ty = self.force(ty);
+                    ty.has_numbers() || matches!(*ty, Value::Meta(_))
                 });
                 return Ok(if is_number {
                     boolean(compare(op, left, right))
@@ -272,7 +270,7 @@ impl Checker<'_> {
         };
         self.wrap(at, result)
     }
-    /// The number of bits in the type that an operator works on, unless it is `Nat`.
+    /// The number of bits in the type that an operator works on, unless it has no limit.
     fn width(&self, at: Location) -> Option<BigInt> {
         let Value::Integer { width, .. } = &*self.force(self.operands.get(&at)?) else {
             return None;
@@ -293,8 +291,9 @@ impl Checker<'_> {
                 };
                 wrapped(number, *signed, width).ok_or(Stop::TooManySteps)
             }
-            // Nothing has decided the type of a number yet, or it is `Nat`.
-            Some(Value::Nat | Value::Meta(_)) if number.sign() != Sign::Minus => {
+            Some(Value::Nat) if number.sign() == Sign::Minus => Ok(Value::Later),
+            // Nothing has decided the type of a number yet if it is `Meta`.
+            Some(Value::Int | Value::Nat | Value::Meta(_)) => {
                 if number.bits() > MAX_BITS {
                     return Err(Stop::TooManySteps);
                 }

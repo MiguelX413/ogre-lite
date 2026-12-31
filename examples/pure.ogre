@@ -98,7 +98,7 @@ const seven := twice(increment)(5);
 const identity_u24: U24 -> U24 := identity;    # stating the type picks T
 
 # `forall` is another way to type `∀`.
-# It works for values in types too. Nat is any natural number, at compile time only.
+# It works for values in types too. Nat is any natural number.
 const double: ∀(n: Nat). U(n) -> U(n) := x => x + x;
 const ten: U24 := double(5);
 

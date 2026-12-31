@@ -88,7 +88,8 @@ impl Checker<'_> {
     pub(crate) fn check_supplied(&mut self, ty: &ValueRef, span: Span, operator: Operator) {
         let ty = self.look(ty, span);
         match &*ty {
-            Value::Unknown | Value::Meta(_) | Value::Nat | Value::Integer { .. } => return,
+            Value::Unknown | Value::Meta(_) => return,
+            _ if ty.has_numbers() => return,
             // Classes are about the types of values.
             Value::Universe(_) => {
                 let ty = self.show(&ty);

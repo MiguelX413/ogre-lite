@@ -174,7 +174,7 @@ fn part_and_member_names_are_not_looked_up() {
 
 #[test]
 fn builtin_names_need_no_definition() {
-    let source = "type A := U × I × U24 × I1 × Unit × Nat × IO;";
+    let source = "type A := U × I × U24 × I1 × Unit × Int × Nat × IO;";
     let file = parse_file(source);
     let resolution = resolve(&file);
     let found: Vec<_> = file
@@ -193,6 +193,7 @@ fn builtin_names_need_no_definition() {
             Builtin::Integer,
             Builtin::Integer,
             Builtin::Unit,
+            Builtin::Int,
             Builtin::Nat,
             Builtin::Io,
         ]

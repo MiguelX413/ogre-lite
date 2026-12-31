@@ -18,7 +18,7 @@ pub(crate) struct Obligation {
 
 #[derive(Debug)]
 pub(crate) enum ObligationKind {
-    /// The type must have this number, and is `Nat` if nothing else decides it.
+    /// The type must have this number, and is `Int` if nothing else decides it.
     Holds(BigInt),
     /// The type must have an operator that only integers have.
     Computed(NumberOperator),
@@ -36,12 +36,12 @@ pub(crate) enum ObligationKind {
     Proven(Claim, Environment),
 }
 
-/// Operators before a number. Not every integer type has the first two.
+/// Operators before a number. Not every type of number has the first two.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum NumberOperator {
     /// `-n`
     Negate,
-    /// `~n`, which needs a width.
+    /// `~n`, which `Nat` doesn't have, since the result is negative without a width.
     Invert,
     /// `+n`
     Keep,
@@ -90,7 +90,7 @@ impl Checker<'_> {
             if matches!(obligation.kind, ObligationKind::Holds(_))
                 && let Value::Meta(meta) = *self.force(&obligation.ty)
             {
-                self.solve(meta, Rc::new(Value::Nat));
+                self.solve(meta, Rc::new(Value::Int));
             }
         }
         let mut patterns = Vec::new();
@@ -132,7 +132,7 @@ impl Checker<'_> {
     fn check_operator(&mut self, ty: &ValueRef, span: Span, operator: NumberOperator) {
         let ty = self.look(ty, span);
         match (&*ty, operator) {
-            (Value::Unknown | Value::Meta(_), _)
+            (Value::Unknown | Value::Meta(_) | Value::Int, _)
             | (Value::Integer { signed: true, .. }, NumberOperator::Negate) => {}
             (Value::Nat | Value::Integer { .. }, NumberOperator::Negate) => {
                 let ty = self.show(&ty);
@@ -147,7 +147,7 @@ impl Checker<'_> {
     }
     fn check_number(&mut self, ty: &ValueRef, span: Span, number: &BigInt) {
         let ty = self.look(ty, span);
-        if !matches!(*ty, Value::Unknown | Value::Nat | Value::Integer { .. }) {
+        if !matches!(*ty, Value::Unknown) && !ty.has_numbers() {
             let expected = self.show(&ty);
             let found = "a number".to_owned();
             self.report(DiagnosticKind::Mismatch { expected, found }, span);

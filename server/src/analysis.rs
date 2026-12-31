@@ -421,7 +421,7 @@ fn builtin_type(builtin: Builtin) -> &'static str {
     match builtin {
         Builtin::Unsigned | Builtin::Signed => "Nat -> $",
         Builtin::Io => "$ -> $",
-        Builtin::Integer | Builtin::Unit | Builtin::Nat => "$",
+        Builtin::Integer | Builtin::Unit | Builtin::Int | Builtin::Nat => "$",
     }
 }
 

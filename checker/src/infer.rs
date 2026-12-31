@@ -209,7 +209,7 @@ impl Checker<'_> {
                 Builtin::Unsigned | Builtin::Signed => function(Rc::new(Value::Nat), universe(1)),
                 Builtin::Io => function(universe(1), universe(1)),
                 Builtin::Integer if name.text.is_empty() => Rc::new(Value::Unknown),
-                Builtin::Integer | Builtin::Unit | Builtin::Nat => universe(1),
+                Builtin::Integer | Builtin::Unit | Builtin::Int | Builtin::Nat => universe(1),
             },
         }
     }

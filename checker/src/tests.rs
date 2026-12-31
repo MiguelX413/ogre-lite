@@ -525,6 +525,10 @@ fn operators_are_computed() {
         ("U8", "16 * 16", "0"),
         ("U8", "3 ** 7", "139"),
         ("Nat", "2 ** 100", "1267650600228229401496703205376"),
+        ("Int", "2 - 2 ** 100", "-1267650600228229401496703205374"),
+        ("Int", "-7 / 2 * ~3", "12"),
+        ("Int", "-1 >> 5", "-1"),
+        ("Int", "Int::from(200) - 201 + 1", "0"),
         ("U8", "~1", "254"),
         ("I8", "~1", "-2"),
         ("U8", "129 << 1", "2"),
@@ -664,6 +668,29 @@ fn division_rounds_toward_zero() {
 }
 
 #[test]
+fn int_has_every_whole_number() {
+    let sources = [
+        "const low: Int := -5; const f := (n: Int) => -n - 1;",
+        "const f := () => { let n := 5; let below := 2 - 3; Int::from(U8::from(n)) + below };",
+        "const f: ∀T where T is Num. T -> T := x => x + T::one; const a: Int := f(-1);",
+        "const f: Int -> Bool := match { 0 => true, -1 => true, _ => false };",
+    ];
+    for source in sources {
+        assert_problems(source, &[]);
+    }
+    let found = names("const f: Unit -> Unit := _ => { let n := 5; };");
+    assert!(found.contains(&"n: Int".to_owned()), "{found:?}");
+    assert_problems(
+        "const f: Int -> Nat := n => n; const g: Int -> U8 := U8::from; const h: Int -> Int := n => n / 0;",
+        &[
+            ("expected `Nat`, found `Int`", "n"),
+            ("the types here aren't checked yet", "U8::from"),
+            ("this divides by zero", "n / 0"),
+        ],
+    );
+}
+
+#[test]
 fn nat_subtraction_stays_above_zero() {
     assert_computes("Nat", "5 - 5", "0");
     assert_problems(
@@ -685,6 +712,9 @@ fn integers_can_be_converted() {
         ("(n: U8) => I9::from(n)", "U8 -> I9"),
         ("(n: I8) => I8::from(n)", "I8 -> I8"),
         ("(n: U8) => Nat::from(n)", "U8 -> Nat"),
+        ("(n: I8) => Int::from(n)", "I8 -> Int"),
+        ("(n: Nat) => Int::from(n)", "Nat -> Int"),
+        ("(n: Int) => Nat::checked_from(n)", "Int -> Option(Nat)"),
         ("(n: U24) => U8::wrapping_from(n)", "U24 -> U8"),
         ("(n: I8) => U8::checked_from(n)", "I8 -> Option(U8)"),
         ("(n: I8) => Bool::wrapping_from(n)", "I8 -> Bool"),
@@ -1890,7 +1920,7 @@ const b: U8 := U8::default; const c := U8::wrapping_from(300); const d: Option(U
             "b: U8",
             "default: U8, Operation, default at 124",
             "c: U8",
-            "wrapping_from: Nat -> U8, Operation",
+            "wrapping_from: Int -> U8, Operation",
             "d: Option(U8)",
             "none: Unit -> Option(U8), Case",
         ]

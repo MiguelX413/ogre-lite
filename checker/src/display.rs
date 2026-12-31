@@ -42,6 +42,7 @@ impl Checker<'_> {
             Value::Unknown | Value::Later | Value::Meta(_) => text.push('_'),
             Value::Universe(level) => text.extend(std::iter::repeat_n('$', *level)),
             Value::Integer { signed, width } => self.write_integer(*signed, width, text),
+            Value::Int => text.push_str("Int"),
             Value::Nat => text.push_str("Nat"),
             Value::Io(result) => {
                 text.push_str("IO(");

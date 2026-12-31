@@ -49,7 +49,7 @@ It gives up after a fixed number of steps, which is an error.
 
 - Within one constant, any use can decide the type of a name.
 - A number takes its type from its surroundings and must fit in it. If nothing decides, a
-  number inside a constant is a `Nat`, which exists only at compile time.
+  number inside a constant is an `Int`.
 - Any other type that nothing decides must be stated, as in `const same := x => x;`. Nothing
   is made generic automatically.
 - A constant's value can't depend on itself, as in `const a: U24 := b; const b: U24 := a;`.
@@ -68,7 +68,7 @@ reported again further on.
 
 - Both operands of an operator have the same type, and so has the result. Comparisons give a
   `Bool`. `!`, `&&` and `||` take `Bool`s.
-- Integers and `Nat` have every operator. Other types get theirs from
+- Integers, `Int` and `Nat` have every operator. Other types get theirs from
   [classes](#classes-and-instances).
 - `-n` needs a signed type. `-1` can't be a `U24`, although `0 - 1` wraps. `-128` is an `I8`, but
   `-(128)` is an error, since `128` isn't one.
@@ -94,7 +94,7 @@ const try_byte := (n: U24) => U8::checked_from(n);    # an `Option(U8)`
 
 - `from` needs a proof that the number fits. There is nothing to prove if the new type has
   every number of the old one.
-- `wrapping_from` keeps the lowest bits. `Nat` doesn't have it, since it has no width.
+- `wrapping_from` keeps the lowest bits. `Int` and `Nat` don't have it, since they have no width.
 - `checked_from` gives `none` if the number doesn't fit.
 
 Some operators need proofs as well. The right side of `/` and `%` can't be zero, and
@@ -181,9 +181,9 @@ that the type has:
 - In a class for `T`, `(==)` and `(<=)` have the type `T -> T -> Bool`, and other operators
   `T -> T -> T`. A class can't have `(!=)`, `(<)`, `(>)`, `(>=)`, `(&&)` or `(||)`, and `(/)`
   and `(%)` aren't checked yet.
-- Integers always use the operators of the compiler. `Nat` has `Add`, `Mul`, `Eq` and `Ord`, but
+- Numbers always use the operators of the compiler. `Nat` has `Add`, `Mul`, `Eq` and `Ord`, but
   not `Sub` or `Num`.
-- `-x`, `+x` and `~x` only work on integers.
+- `-x`, `+x` and `~x` only work on numbers.
 
 The compiler can't compute the operations of an instance yet.
 
