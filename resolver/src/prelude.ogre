@@ -1,0 +1,23 @@
+# The standard file. Every program can use these names, and can define its own instead.
+
+const Bool := U1;
+const true: Bool := 1;
+const false: Bool := 0;
+
+# A value that may be missing.
+type Option: $ -> $ := T => (none: Unit) ⨿ (some: T);
+
+# Types whose actions `@{ }` can join. `pure` gives a value without doing anything, and
+# `>>=` passes the result of an action to a function that returns the next one.
+class Monad: ($ -> $) -> $ := M =>
+    (pure: ∀A. A -> M(A))
+    × ((>>=): ∀A. ∀B. M(A) -> (A -> M(B)) -> M(B));
+
+# Joining stops at the first `none`.
+instance Monad(Option) := (
+    pure := x => Option::some(x),
+    (>>=) := maybe => next => match {
+        Option::none() => Option::none(),
+        Option::some(x) => next(x),
+    }(maybe),
+);

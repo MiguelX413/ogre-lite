@@ -19,6 +19,7 @@ fn uses(source: &str) -> Vec<String> {
             let definition = match resolution.definition(id)? {
                 Definition::Builtin(_) => return None,
                 Definition::Declaration(index) => format!("file {index}"),
+                Definition::Prelude(index) => format!("prelude {index}"),
                 Definition::Local(id) => file.ast().get(id).unwrap().span.byte_start.to_string(),
             };
             Some((node.span.byte_start, format!("{}: {definition}", name.text)))
@@ -194,6 +195,31 @@ fn builtin_names_need_no_definition() {
 }
 
 #[test]
+fn the_prelude_is_valid_by_itself() {
+    let file = prelude();
+    assert_eq!(file.diagnostics(), []);
+    let resolution = walk::Resolver::new(file, None).finish();
+    assert_eq!(resolution.diagnostics(), []);
+}
+
+#[test]
+fn prelude_names_can_be_used_and_hidden() {
+    assert_eq!(
+        uses("const a: Option(Bool) := Option::some(true);"),
+        [
+            "Option: prelude 3",
+            "Bool: prelude 0",
+            "Option: prelude 3",
+            "true: prelude 1"
+        ]
+    );
+    assert_eq!(
+        uses("type Option := U3; const a: Option := 1; const f := true => true;"),
+        ["Option: file 0", "true: 52"]
+    );
+}
+
+#[test]
 fn repeated_and_reserved_names_are_reported() {
     use DiagnosticKind::{AlreadyDeclared, RepeatedInPattern, ReservedInteger, UnknownName};
     for (source, expected) in [
@@ -253,7 +279,7 @@ fn files_with_syntax_errors_are_still_resolved() {
 }
 
 #[test]
-fn the_example_program_only_misses_library_names() {
+fn the_example_program_only_misses_foreign_names() {
     let examples = include_str!("../../docs/lite-syntax-examples.md");
     let source = examples.split("```ogre\n").nth(1).unwrap();
     let source = source.split("```").next().unwrap();

@@ -12,6 +12,9 @@ for now.
 - A name defined at the top of a file is visible in the whole file. A `let` name is visible
   after its definition, and can hide an earlier name.
 - The names in a leading `∀T.` are also visible in the value of the binding.
+- The [standard file](../resolver/src/prelude.ogre) defines `Bool`, `true`, `false`,
+  `Option`, and `Monad` for every program. A file's own definition hides the standard one,
+  but syntax such as `if` and `@{ }` still uses the standard one.
 - Two declarations in a file can't share a name, and neither can two parts of one pattern.
   `U24` and similar names can't be defined again.
 - Values are `snake_case`, types are `TitleCase`, and kinds start with `$`. A function

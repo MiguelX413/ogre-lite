@@ -10,7 +10,7 @@ remain later semantic design. Names such as `IO`, `Text`, `Nat`, `print`, and
 
 ```ogre
 # `const` names values and types alike. Bool is an ordinary library definition.
-# These definitions illustrate a core source file; loading it is future work.
+# The standard file defines it the same way. These definitions hide the standard ones.
 const Bool := U1;
 const true: Bool := 1;
 const false: Bool := 0;

@@ -44,10 +44,11 @@ all three; checking the spelling needs types. Validity metadata from lexical ana
 is kept. `_count` is a valid name, while standalone _ is a pattern that discards a
 value and can't name a declaration.
 
-Bool is not a special language type or keyword. Core source defines
+Bool is not a special language type or keyword. The
+[standard file](name-resolution.md#the-standard-file) defines
 `const Bool := U1; const true: Bool := 1; const false: Bool := 0;` through ordinary
-language facilities. Comparison results are U1. Module/import/prelude loading
-rules remain deferred. Both fun and fn are ordinary identifiers. Const, type, class,
+language facilities. Comparison results are U1. Modules and imports
+remain deferred. Both fun and fn are ordinary identifiers. Const, type, class,
 instance, where, is, let, ret, if, then, else, and match are keywords.
 
 ## Constants and local bindings

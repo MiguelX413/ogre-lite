@@ -7,6 +7,7 @@ The `resolver` crate works out what each name in a parsed file refers to. `resol
 | --- | --- |
 | `Local` | The Name node that introduces a local name |
 | `Declaration` | A declaration in the file, by index |
+| `Prelude` | A declaration in the standard file, by index |
 | `Builtin` | `U`, `I`, `Unit`, `Nat`, `IO`, or an integer type such as `U24` |
 
 The first of these that has the name is used. Types and values share one set of names.
@@ -27,6 +28,16 @@ The first of these that has the name is used. Types and values share one set of 
   product. The cases of a sum aren't visible anywhere.
 
 An inner name hides an outer one.
+
+## The standard file
+
+[`prelude.ogre`](../resolver/src/prelude.ogre) is part of the compiler. Every file can use
+its names: `Bool`, `true`, `false`, `Option`, and `Monad`, which has an instance for
+`Option`. A file that defines one of these names uses its own definition. Functions such as
+`print` aren't included, since nothing can define them yet.
+
+`@{ }` always uses the standard `Monad`, and `if`, `&&`, `||`, and comparisons the standard
+`Bool`, whatever the file defines.
 
 ## Diagnostics
 

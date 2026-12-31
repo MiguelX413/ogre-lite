@@ -15,8 +15,9 @@ mod walk;
 
 use ast::ExprId;
 pub use diagnostics::{Diagnostic, DiagnosticKind};
-use parser::ParsedFile;
+use parser::{ParsedFile, parse_file};
 use std::collections::HashMap;
+use std::sync::LazyLock;
 use syntax::Severity;
 
 /// A name that every file can use without defining it.
@@ -63,6 +64,8 @@ pub enum Definition {
     Builtin(Builtin),
     /// An index into the file's declarations.
     Declaration(usize),
+    /// An index into the declarations of the [`prelude`].
+    Prelude(usize),
     /// The Name node that introduces a local name.
     Local(ExprId),
 }
@@ -95,12 +98,21 @@ impl Resolution {
     }
 }
 
-/// Resolves the names in a file, including one with syntax errors.
+/// The standard file, whose names are visible in every other file.
+#[must_use]
+pub fn prelude() -> &'static ParsedFile<'static> {
+    static PRELUDE: LazyLock<ParsedFile<'static>> =
+        LazyLock::new(|| parse_file(include_str!("prelude.ogre")));
+    &PRELUDE
+}
+
+/// Resolves the names in a file, including one with syntax errors. Names that the file
+/// doesn't define can come from the [`prelude`].
 ///
 /// Names after `.` and `::` and the names of parts need types, so they aren't resolved.
 #[must_use]
 pub fn resolve(file: &ParsedFile<'_>) -> Resolution {
-    walk::Resolver::new(file).finish()
+    walk::Resolver::new(file, Some(prelude())).finish()
 }
 
 #[cfg(test)]

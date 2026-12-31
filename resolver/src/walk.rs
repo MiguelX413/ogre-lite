@@ -15,17 +15,22 @@ pub(crate) struct Resolver<'file, 'src> {
     ast: &'file Ast<'src>,
     file: &'file ParsedFile<'src>,
     declarations: HashMap<&'src str, usize>,
+    prelude: Option<&'static ParsedFile<'static>>,
     scopes: Scopes<'src>,
     definitions: HashMap<ExprId, Definition>,
     diagnostics: Vec<Diagnostic>,
 }
 
 impl<'file, 'src> Resolver<'file, 'src> {
-    pub(crate) fn new(file: &'file ParsedFile<'src>) -> Self {
+    pub(crate) fn new(
+        file: &'file ParsedFile<'src>,
+        prelude: Option<&'static ParsedFile<'static>>,
+    ) -> Self {
         Self {
             ast: file.ast(),
             file,
             declarations: HashMap::new(),
+            prelude,
             scopes: Scopes::default(),
             definitions: HashMap::new(),
             diagnostics: Vec::new(),
@@ -263,12 +268,27 @@ impl<'file, 'src> Resolver<'file, 'src> {
                 let index = self.declarations.get(text)?;
                 Some(Definition::Declaration(*index))
             })
+            .or_else(|| Some(Definition::Prelude(self.in_prelude(text)?)))
             .or_else(|| Builtin::named(text).map(Definition::Builtin));
         if let Some(definition) = definition {
             self.definitions.insert(id, definition);
         } else {
             self.report(DiagnosticKind::UnknownName, id, None);
         }
+    }
+    fn in_prelude(&self, text: &str) -> Option<usize> {
+        let prelude = self.prelude?;
+        prelude
+            .declarations()
+            .iter()
+            .position(|declaration| match declaration {
+                Declaration::Const(binding)
+                | Declaration::Type(binding)
+                | Declaration::Class(binding) => prelude.ast().get(binding.pattern).is_some_and(
+                    |node| matches!(node.kind, ExprKind::Name(name) if name.text == text),
+                ),
+                Declaration::Instance(_) => false,
+            })
     }
     /// Resolves the parts of an expression that introduces no names.
     fn operands(&mut self, kind: &'file ExprKind<'src>) {
