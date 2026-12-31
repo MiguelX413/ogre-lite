@@ -1,0 +1,96 @@
+//! Checks fenced documentation examples in the scope of their source file.
+
+use crate::declarations::{Checker, Source};
+use crate::{Checked, Problem};
+use ast::DocumentationExample;
+use parser::{ParsedExample, ParsedFile, parse_example};
+use resolver::{Resolution, prelude, resolve, resolve_example};
+use syntax::{LintLevels, Severity};
+
+/// Checks a parsed example against the file containing it and the standard file.
+#[must_use]
+pub fn check_example(
+    example: &ParsedExample<'_>,
+    resolution: &Resolution,
+    enclosing: &ParsedFile<'_>,
+    enclosing_resolution: &Resolution,
+) -> Checked {
+    static STANDARD: std::sync::LazyLock<Resolution> =
+        std::sync::LazyLock::new(|| resolve(prelude()));
+    let sources = vec![
+        Source::example(example, resolution),
+        Source::new(prelude(), &STANDARD),
+        Source::new(enclosing, enclosing_resolution),
+    ];
+    stacker::grow(crate::STACK, || {
+        let checker = Checker::new(sources, LintLevels::default());
+        match example.root() {
+            Some(root) => checker.finish_expression(root),
+            None => checker.finish(),
+        }
+    })
+}
+
+/// Checks all examples, retaining their original source positions. An `error` example
+/// succeeds only if it has an error; its expected diagnostics aren't reported.
+#[must_use]
+pub fn example_problems(file: &ParsedFile<'_>, resolution: &Resolution) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    for example in file.ast().examples() {
+        let source = example.source(file.source());
+        let parsed = parse_example(&source);
+        let resolved = resolve_example(&parsed, file);
+        let checked = check_example(&parsed, &resolved, file, resolution);
+        let mut found = crate::problems::collect(parsed.diagnostics(), &resolved, &checked);
+        for problem in &mut found {
+            original_columns(file.source(), &mut problem.span);
+            if let Some(earlier) = &mut problem.earlier {
+                original_columns(file.source(), earlier);
+            }
+        }
+        if example.expects_error {
+            if !found
+                .iter()
+                .any(|problem| problem.severity == Severity::Error)
+            {
+                problems.push(expected_error(file, &example));
+            }
+        } else {
+            for problem in &mut found {
+                problem.message.insert_str(0, "in documentation example: ");
+            }
+            problems.extend(found);
+        }
+    }
+    problems.sort_by_key(|problem| problem.span.byte_start);
+    problems
+}
+
+fn expected_error(file: &ParsedFile<'_>, example: &DocumentationExample) -> Problem {
+    let span = file
+        .tokens()
+        .iter()
+        .find(|token| token.span.byte_start <= example.start && example.start < token.span.byte_end)
+        .expect("example fence inside a documentation token")
+        .span;
+    Problem {
+        span,
+        severity: Severity::Error,
+        message: "documentation example marked `error` has no error".to_owned(),
+        earlier: None,
+    }
+}
+
+// Blanking a multibyte margin preserves byte offsets, but changes scalar columns.
+fn original_columns(source: &str, span: &mut syntax::Span) {
+    let column = |offset| {
+        source[..offset]
+            .rsplit(['\r', '\n'])
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .count()
+    };
+    span.start.column = column(span.byte_start);
+    span.end.column = column(span.byte_end);
+}

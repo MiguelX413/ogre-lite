@@ -483,7 +483,7 @@ impl Checker<'_> {
     ) -> Vec<DeclarationId> {
         let mut found = Vec::new();
         for (file, source) in self.sources.iter().enumerate().rev() {
-            let declarations = source.file.declarations().iter().enumerate();
+            let declarations = source.declarations.iter().enumerate();
             let matching = declarations.filter(|(_, declaration)| test(declaration));
             found.extend(matching.map(|(index, _)| DeclarationId { file, index }));
         }

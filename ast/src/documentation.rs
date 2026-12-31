@@ -65,6 +65,14 @@ impl Ast<'_> {
         }
         found
     }
+    /// All fenced Ogre examples, including examples not attached to a declaration.
+    #[must_use]
+    pub fn examples(&self) -> Vec<DocumentationExample> {
+        self.documentation()
+            .iter()
+            .flat_map(|doc| doc.examples(self.source))
+            .collect()
+    }
     /// Whether there is no code or comment between two places.
     fn is_blank(&self, start: usize, end: usize) -> bool {
         let between = self.source.get(start..end);
@@ -146,6 +154,52 @@ impl Documentation<'_> {
         });
         roles.collect()
     }
+    /// Ogre examples, with source byte ranges for each line after its comment marker.
+    fn examples(&self, source: &str) -> Vec<DocumentationExample> {
+        let mut examples = Vec::new();
+        let mut current = None;
+        for (line, role) in self.lines.iter().zip(self.roles()) {
+            match role {
+                Role::Start { is_ogre: true } => {
+                    let Some(offset) =
+                        (line.as_ptr() as usize).checked_sub(source.as_ptr() as usize)
+                    else {
+                        continue;
+                    };
+                    current = Some(DocumentationExample {
+                        lines: Vec::new(),
+                        expects_error: line
+                            .split([' ', '\t', ','])
+                            .any(|word| word.trim_start_matches('`') == "error"),
+                        start: offset,
+                    });
+                }
+                Role::Code => {
+                    if let Some(example) = &mut current {
+                        let Some(start) =
+                            (line.as_ptr() as usize).checked_sub(source.as_ptr() as usize)
+                        else {
+                            continue;
+                        };
+                        // Documentation borrows these slices from the original source.
+                        if source.get(start..start + line.len()) == Some(*line) {
+                            example.lines.push(start..start + line.len());
+                        }
+                    }
+                }
+                Role::End => {
+                    if let Some(example) = current.take() {
+                        examples.push(example);
+                    }
+                }
+                Role::Start { is_ogre: false } | Role::Text => {}
+            }
+        }
+        if let Some(example) = current {
+            examples.push(example);
+        }
+        examples
+    }
     /// The text as Markdown, where every example says that it is in Ogre and every code block ends.
     #[must_use]
     pub fn markdown(&self) -> String {
@@ -172,5 +226,43 @@ impl Documentation<'_> {
         }
         text.push_str(open.unwrap_or_default());
         text.trim_matches('\n').to_owned()
+    }
+}
+
+/// A fenced Ogre example. Its byte ranges refer to the source containing the comment.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DocumentationExample {
+    pub lines: Vec<std::ops::Range<usize>>,
+    pub expects_error: bool,
+    pub start: usize,
+}
+
+impl DocumentationExample {
+    /// Copies the example into its original positions, blanking everything else.
+    /// Line breaks stay in place, so parser spans also refer to the original source.
+    #[must_use]
+    pub fn source(&self, original: &str) -> String {
+        let end = self
+            .lines
+            .last()
+            .map_or(self.start, |line| line.end)
+            .min(original.len());
+        let original = original.get(..end).unwrap_or_default();
+        let mut masked: String = original
+            .bytes()
+            .map(|byte| {
+                if matches!(byte, b'\n' | b'\r') {
+                    char::from(byte)
+                } else {
+                    ' '
+                }
+            })
+            .collect();
+        for line in &self.lines {
+            if let Some(text) = original.get(line.clone()) {
+                masked.replace_range(line.clone(), text);
+            }
+        }
+        masked
     }
 }

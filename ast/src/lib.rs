@@ -4,7 +4,7 @@ mod documentation;
 mod nodes;
 mod validation;
 
-pub use documentation::Documentation;
+pub use documentation::{Documentation, DocumentationExample};
 pub use nodes::{Annotation, Binding, Declaration, Inherited, Stmt, StmtId, StmtKind};
 
 use std::fmt::{Display, Formatter};

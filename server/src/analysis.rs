@@ -55,8 +55,11 @@ impl Analysis {
         let checked = check(&file, &resolution);
         let mut names = Names::new(&file, &resolution, &checked).collect();
         names.sort_by_key(|name| name.span.byte_start);
+        let mut problems = problems(&file, &resolution, &checked);
+        problems.extend(checker::example_problems(&file, &resolution));
+        problems.sort_by_key(|problem| problem.span.byte_start);
         Self {
-            problems: problems(&file, &resolution, &checked),
+            problems,
             names,
             hints: hints(&file, &resolution, &checked),
             outline: outline(&file, &checked),
@@ -74,7 +77,7 @@ impl Analysis {
         let text = match name.meaning? {
             Definition::Declaration(index) => self.documentation.get(index),
             Definition::Prelude(index) => STANDARD.documentation.get(index),
-            Definition::Local(_) | Definition::Builtin(_) => None,
+            Definition::Local(_) | Definition::Builtin(_) | Definition::Enclosing(_) => None,
         }?;
         (!text.is_empty()).then_some(text)
     }
@@ -246,6 +249,7 @@ impl<'a> Names<'a> {
                 describe(&STANDARD.checked, at);
                 keyword = Some(word);
             }
+            Definition::Enclosing(_) => return None,
             Definition::Builtin(builtin) => ty = Some(builtin_type(builtin).to_owned()),
         }
         let local = match definition {

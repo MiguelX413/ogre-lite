@@ -29,6 +29,7 @@ fn uses(source: &str) -> Vec<String> {
                 Definition::Builtin(_) => return None,
                 Definition::Declaration(index) => format!("file {index}"),
                 Definition::Prelude(index) => format!("prelude {index}"),
+                Definition::Enclosing(index) => format!("enclosing {index}"),
                 Definition::Local(id) => file.ast().get(id).unwrap().span.byte_start.to_string(),
             };
             Some((node.span.byte_start, format!("{}: {definition}", name.text)))

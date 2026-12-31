@@ -31,8 +31,16 @@ impl Problem {
 /// The problems with syntax, names and types, in source order.
 #[must_use]
 pub fn problems(file: &ParsedFile<'_>, resolution: &Resolution, checked: &Checked) -> Vec<Problem> {
+    collect(file.diagnostics(), resolution, checked)
+}
+
+pub(crate) fn collect(
+    diagnostics: &[parser::Diagnostic],
+    resolution: &Resolution,
+    checked: &Checked,
+) -> Vec<Problem> {
     let mut problems = Vec::new();
-    for diagnostic in file.diagnostics() {
+    for diagnostic in diagnostics {
         problems.push(Problem {
             span: diagnostic.span,
             severity: diagnostic.severity,

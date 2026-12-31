@@ -66,6 +66,8 @@ pub enum Definition {
     Declaration(usize),
     /// An index into the declarations of the [`prelude`].
     Prelude(usize),
+    /// An index into the file containing a documentation example.
+    Enclosing(usize),
     /// The Name node that introduces a local name.
     Local(ExprId),
 }
@@ -146,3 +148,12 @@ pub fn resolve_with_lints(file: &ParsedFile<'_>, lints: LintLevels) -> Resolutio
 
 #[cfg(test)]
 mod tests;
+
+/// Resolves an example, allowing its declarations to hide names from the surrounding file.
+#[must_use]
+pub fn resolve_example(
+    example: &parser::ParsedExample<'_>,
+    enclosing: &ParsedFile<'_>,
+) -> Resolution {
+    walk::Resolver::example(example, enclosing, LintLevels::default()).finish()
+}

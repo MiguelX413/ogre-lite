@@ -18,7 +18,9 @@ pub(crate) fn run(paths: &[PathBuf], errors: &mut impl Write) -> io::Result<bool
 fn check_input(input: &Input, errors: &mut impl Write) -> io::Result<bool> {
     let file = parse_file(&input.source);
     let resolution = resolve(&file);
-    let problems = problems(&file, &resolution, &check(&file, &resolution));
+    let mut problems = problems(&file, &resolution, &check(&file, &resolution));
+    problems.extend(checker::example_problems(&file, &resolution));
+    problems.sort_by_key(|problem| problem.span.byte_start);
     for problem in &problems {
         files::report(
             &input.name,

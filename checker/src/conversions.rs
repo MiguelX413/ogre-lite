@@ -83,9 +83,9 @@ impl Checker<'_> {
         name: &str,
         binding: impl Fn(&Declaration) -> Option<&Binding>,
     ) -> usize {
-        let file = self.sources[PRELUDE].file;
-        let index = file.declarations().iter().position(|declaration| {
-            let node = binding(declaration).and_then(|binding| file.ast().get(binding.pattern));
+        let source = self.sources[PRELUDE];
+        let index = source.declarations.iter().position(|declaration| {
+            let node = binding(declaration).and_then(|binding| source.ast.get(binding.pattern));
             matches!(node.map(|node| &node.kind), Some(ExprKind::Name(found)) if found.text == name)
         });
         index.unwrap_or_else(|| panic!("no `{name}` in the standard file"))

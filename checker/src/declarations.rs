@@ -7,7 +7,7 @@ use crate::numbers::Obligation;
 use crate::supplied::operator_name;
 use crate::value::{Environment, ForAll, Location, Value, ValueRef};
 use ast::{Binding, Declaration, ExprId, ExprKind, NameKind};
-use parser::ParsedFile;
+use parser::{ParsedExample, ParsedFile};
 use resolver::{Definition, Resolution};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -21,10 +21,12 @@ const MAX_TOTAL_STEPS: usize = 20_000_000;
 /// The file being checked and the standard file, by index.
 pub(crate) const MAIN: usize = 0;
 pub(crate) const PRELUDE: usize = 1;
+pub(crate) const ENCLOSING: usize = 2;
 
 #[derive(Copy, Clone)]
 pub(crate) struct Source<'a> {
-    pub(crate) file: &'a ParsedFile<'a>,
+    pub(crate) ast: &'a ast::Ast<'a>,
+    pub(crate) declarations: &'a [Declaration],
     pub(crate) resolution: &'a Resolution,
 }
 
@@ -58,7 +60,7 @@ pub(crate) struct Context {
 }
 
 pub(crate) struct Checker<'a> {
-    pub(crate) sources: [Source<'a>; 2],
+    pub(crate) sources: Vec<Source<'a>>,
     lints: LintLevels,
     diagnostics: Vec<Diagnostic>,
     pub(crate) metas: Vec<Option<ValueRef>>,
@@ -83,9 +85,9 @@ pub(crate) struct Checker<'a> {
     pub(crate) operands: HashMap<Location, ValueRef>,
     /// What the functions after `::` are called with, by the function.
     pub(crate) arguments: HashMap<Location, ExprId>,
-    signatures: [Vec<Progress<ValueRef>>; 2],
-    bodies: [Vec<Progress<()>>; 2],
-    pub(crate) values: [Vec<Progress<ValueRef>>; 2],
+    signatures: Vec<Vec<Progress<ValueRef>>>,
+    bodies: Vec<Vec<Progress<()>>>,
+    pub(crate) values: Vec<Vec<Progress<ValueRef>>>,
     pub(crate) context: Context,
     /// The classes whose kind is known, and the instances without errors in their head.
     pub(crate) classes: HashMap<DeclarationId, Rc<Class>>,
@@ -108,8 +110,11 @@ pub(crate) struct Checker<'a> {
 }
 
 impl<'a> Checker<'a> {
-    pub(crate) fn new(sources: [Source<'a>; 2], lints: LintLevels) -> Self {
-        let counts = sources.map(|source| source.file.declarations().len());
+    pub(crate) fn new(sources: Vec<Source<'a>>, lints: LintLevels) -> Self {
+        let counts: Vec<_> = sources
+            .iter()
+            .map(|source| source.declarations.len())
+            .collect();
         Self {
             sources,
             lints,
@@ -125,9 +130,18 @@ impl<'a> Checker<'a> {
             members: HashMap::new(),
             operands: HashMap::new(),
             arguments: HashMap::new(),
-            signatures: counts.map(|count| vec![Progress::New; count]),
-            bodies: counts.map(|count| vec![Progress::New; count]),
-            values: counts.map(|count| vec![Progress::New; count]),
+            signatures: counts
+                .iter()
+                .map(|count| vec![Progress::New; *count])
+                .collect(),
+            bodies: counts
+                .iter()
+                .map(|count| vec![Progress::New; *count])
+                .collect(),
+            values: counts
+                .iter()
+                .map(|count| vec![Progress::New; *count])
+                .collect(),
             context: Context::default(),
             classes: HashMap::new(),
             instances: HashMap::new(),
@@ -141,8 +155,14 @@ impl<'a> Checker<'a> {
             total_steps: 0,
         }
     }
+    pub(crate) fn finish_expression(mut self, root: ExprId) -> Checked {
+        self.isolated(MAIN, root, |checker| {
+            checker.infer(root);
+        });
+        self.finish()
+    }
     pub(crate) fn finish(mut self) -> Checked {
-        let declarations = self.sources[MAIN].file.declarations();
+        let declarations = self.sources[MAIN].declarations;
         let types = (0..declarations.len())
             .map(|index| {
                 let ty = self.signature(MAIN, index);
@@ -163,7 +183,7 @@ impl<'a> Checker<'a> {
 
     /// Reports constants whose value depends on itself.
     fn check_circles(&mut self) {
-        for index in 0..self.sources[MAIN].file.declarations().len() {
+        for index in 0..self.sources[MAIN].declarations.len() {
             if let Declaration::Const(binding) = self.declaration(MAIN, index) {
                 // Anything else that stops this only matters where the value is needed.
                 self.attempt(|checker| checker.declaration_value(MAIN, index));
@@ -176,7 +196,7 @@ impl<'a> Checker<'a> {
         }
     }
     pub(crate) fn kind(&self, at: Location) -> &'a ExprKind<'a> {
-        let ast = self.sources[at.file].file.ast();
+        let ast = self.sources[at.file].ast;
         &ast.get(at.id).expect("expression in this file").kind
     }
     /// An expression in the file of the current declaration.
@@ -187,7 +207,7 @@ impl<'a> Checker<'a> {
         }
     }
     pub(crate) fn span(&self, id: ExprId) -> Span {
-        let ast = self.sources[self.context.file].file.ast();
+        let ast = self.sources[self.context.file].ast;
         ast.get(id).expect("expression in this file").span
     }
     pub(crate) fn definition(&self, name: Location) -> Option<Definition> {
@@ -318,7 +338,7 @@ impl<'a> Checker<'a> {
     }
 
     fn declaration(&self, file: usize, index: usize) -> &'a Declaration {
-        &self.sources[file].file.declarations()[index]
+        &self.sources[file].declarations[index]
     }
     /// Runs a check in a new context, and returns whether it used anything that isn't
     /// supported yet.
@@ -526,13 +546,23 @@ fn head(declaration: &Declaration) -> ExprId {
     }
 }
 
-impl Source<'_> {
+impl<'a> Source<'a> {
+    pub(crate) fn new(file: &'a ParsedFile<'a>, resolution: &'a Resolution) -> Self {
+        Self {
+            ast: file.ast(),
+            declarations: file.declarations(),
+            resolution,
+        }
+    }
+    pub(crate) fn example(example: &'a ParsedExample<'a>, resolution: &'a Resolution) -> Self {
+        Self {
+            ast: example.ast(),
+            declarations: example.declarations(),
+            resolution,
+        }
+    }
     fn span(&self, id: ExprId) -> Span {
-        self.file
-            .ast()
-            .get(id)
-            .expect("expression in this file")
-            .span
+        self.ast.get(id).expect("expression in this file").span
     }
 }
 

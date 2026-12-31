@@ -31,6 +31,8 @@
 
 mod diagnostics;
 mod engine;
+mod examples;
+pub use examples::{ParsedExample, parse_example};
 mod input;
 mod messages;
 

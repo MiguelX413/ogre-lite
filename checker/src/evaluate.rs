@@ -301,6 +301,9 @@ impl Checker<'_> {
             Some(Definition::Prelude(index)) => {
                 self.declaration_value(crate::declarations::PRELUDE, index)
             }
+            Some(Definition::Enclosing(index)) => {
+                self.declaration_value(crate::declarations::ENCLOSING, index)
+            }
             Some(Definition::Builtin(builtin)) => Ok(Rc::new(match builtin {
                 Builtin::Unit => Value::Product(Vec::new()),
                 Builtin::Nat => Value::Nat,
@@ -333,8 +336,7 @@ impl Checker<'_> {
         if matches!(*signature, Value::Unknown | Value::Later) {
             return Ok(signature);
         }
-        let ast = &self.sources[file].file;
-        let value = match &ast.declarations()[index] {
+        let value = match &self.sources[file].declarations[index] {
             Declaration::Type(binding) => Rc::new(Value::New {
                 definition: Rc::new(NewType {
                     name: Location {

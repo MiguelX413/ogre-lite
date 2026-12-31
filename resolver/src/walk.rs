@@ -1,7 +1,7 @@
 use crate::scopes::{Mark, Scopes};
 use crate::{Builtin, Definition, Diagnostic, DiagnosticKind, LocalKind, Resolution, is_integer};
 use ast::{Ast, Binding, CompoundOp, Declaration, ExprId, ExprKind, StmtId, StmtKind};
-use parser::ParsedFile;
+use parser::{ParsedExample, ParsedFile};
 use std::collections::HashMap;
 use syntax::{Lint, LintLevels, Severity, Span};
 
@@ -13,7 +13,9 @@ fn grow<T>(step: impl FnOnce() -> T) -> T {
 
 pub(crate) struct Resolver<'file, 'src> {
     ast: &'file Ast<'src>,
-    file: &'file ParsedFile<'src>,
+    declarations_in_file: &'file [Declaration],
+    root: Option<ExprId>,
+    enclosing: Option<&'file ParsedFile<'src>>,
     declarations: HashMap<&'src str, usize>,
     prelude: Option<&'static ParsedFile<'static>>,
     scopes: Scopes<'src>,
@@ -31,7 +33,9 @@ impl<'file, 'src> Resolver<'file, 'src> {
     ) -> Self {
         Self {
             ast: file.ast(),
-            file,
+            declarations_in_file: file.declarations(),
+            root: None,
+            enclosing: None,
             declarations: HashMap::new(),
             prelude,
             scopes: Scopes::default(),
@@ -41,9 +45,21 @@ impl<'file, 'src> Resolver<'file, 'src> {
             lints,
         }
     }
+    pub(crate) fn example(
+        example: &'file ParsedExample<'src>,
+        enclosing: &'file ParsedFile<'src>,
+        lints: LintLevels,
+    ) -> Self {
+        let mut resolver = Self::new(enclosing, Some(crate::prelude()), lints);
+        resolver.ast = example.ast();
+        resolver.declarations_in_file = example.declarations();
+        resolver.root = example.root();
+        resolver.enclosing = Some(enclosing);
+        resolver
+    }
     pub(crate) fn finish(mut self) -> Resolution {
-        let file = self.file;
-        for (index, declaration) in file.declarations().iter().enumerate() {
+        let declarations = self.declarations_in_file;
+        for (index, declaration) in declarations.iter().enumerate() {
             if let Declaration::Const(binding)
             | Declaration::Type(binding)
             | Declaration::Class(binding) = declaration
@@ -51,7 +67,7 @@ impl<'file, 'src> Resolver<'file, 'src> {
                 self.declare(index, binding);
             }
         }
-        for declaration in file.declarations() {
+        for declaration in declarations {
             let mark = self.scopes.mark();
             match declaration {
                 Declaration::Const(binding)
@@ -65,6 +81,9 @@ impl<'file, 'src> Resolver<'file, 'src> {
                 Declaration::Inherited(inherited) => self.leading_quantifiers(inherited.head),
             }
             self.leave(mark);
+        }
+        if let Some(root) = self.root {
+            self.expression(root);
         }
         self.diagnostics
             .sort_by_key(|diagnostic| diagnostic.span.byte_start);
@@ -97,7 +116,7 @@ impl<'file, 'src> Resolver<'file, 'src> {
         if is_integer(name.text) {
             self.report(DiagnosticKind::ReservedInteger, binding.pattern, None);
         } else if let Some(first) = self.declarations.get(name.text) {
-            let earlier = match &self.file.declarations()[*first] {
+            let earlier = match &self.declarations_in_file[*first] {
                 Declaration::Const(first)
                 | Declaration::Type(first)
                 | Declaration::Class(first) => Some(self.span(first.pattern)),
@@ -321,7 +340,8 @@ impl<'file, 'src> Resolver<'file, 'src> {
                 let index = self.declarations.get(text)?;
                 Some(Definition::Declaration(*index))
             })
-            .or_else(|| Some(Definition::Prelude(self.in_prelude(text)?)))
+            .or_else(|| Some(Definition::Enclosing(Self::in_file(self.enclosing?, text)?)))
+            .or_else(|| Some(Definition::Prelude(Self::in_file(self.prelude?, text)?)))
             .or_else(|| Builtin::named(text).map(Definition::Builtin));
         if let Some(definition) = definition {
             self.definitions.insert(id, definition);
@@ -329,8 +349,7 @@ impl<'file, 'src> Resolver<'file, 'src> {
             self.report(DiagnosticKind::UnknownName, id, None);
         }
     }
-    fn in_prelude(&self, text: &str) -> Option<usize> {
-        let prelude = self.prelude?;
+    fn in_file(prelude: &ParsedFile<'_>, text: &str) -> Option<usize> {
         prelude
             .declarations()
             .iter()

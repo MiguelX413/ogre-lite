@@ -71,7 +71,7 @@ Its commands include `:LspHover`, `:LspGotoDefinition`, `:LspRename` and `:LspFo
 
 Editors start `ogre lsp` and talk to it over standard input and output. It gives them:
 
-- The problems that `ogre check` finds, while you type.
+- The problems that `ogre check` finds, including documentation examples, while you type.
 - Formatting, in the style of `ogre fmt`. A file with syntax errors isn't formatted.
 - The type of the name under the mouse, and its
   [documentation](lite-syntax-design.md#documentation-comments).

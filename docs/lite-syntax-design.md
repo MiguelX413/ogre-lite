@@ -262,6 +262,15 @@ const add: U24 -> U24 -> U24 := x => y => x + y;
 The language can also be written out, as ` ```ogre `. ` ```error ` is for an example that is wrong on
 purpose. A block in any other language, such as ` ```text `, stays plain.
 
+Each example is checked separately. It can use declarations from the surrounding file and the
+prelude, and its own declarations hide those names. An example beginning with `const`, `type`,
+`class`, or `instance` is a file; otherwise it is one expression, which may be a block. Leading
+comments don't affect this choice. Examples don't share their declarations with one another.
+
+`ogre check` and the language server report example errors at their positions in the comment.
+An `error` example must produce at least one error; its expected diagnostics are suppressed.
+Warnings alone don't satisfy `error`. Inline backtick text isn't checked.
+
 ## AST and public API
 
 Expressions and statements live in two arenas, indexed by `ExprId` and `StmtId`. A child is

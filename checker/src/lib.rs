@@ -25,6 +25,8 @@ mod diagnostics;
 mod display;
 mod entailment;
 mod evaluate;
+mod examples;
+pub use examples::{check_example, example_problems};
 mod generics;
 mod infer;
 mod matches;
@@ -97,12 +99,9 @@ pub fn check_with_lints(
     lints: LintLevels,
 ) -> Checked {
     static PRELUDE: LazyLock<Resolution> = LazyLock::new(|| resolve(prelude()));
-    let sources = [
-        declarations::Source { file, resolution },
-        declarations::Source {
-            file: prelude(),
-            resolution: &PRELUDE,
-        },
+    let sources = vec![
+        declarations::Source::new(file, resolution),
+        declarations::Source::new(prelude(), &PRELUDE),
     ];
     stacker::grow(STACK, || {
         declarations::Checker::new(sources, lints).finish()

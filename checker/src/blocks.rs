@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 impl<'a> Checker<'a> {
     pub(crate) fn statement(&self, file: usize, id: StmtId) -> &'a StmtKind {
-        let ast = self.sources[file].file.ast();
+        let ast = self.sources[file].ast;
         &ast.statement(id).expect("statement in this file").kind
     }
     pub(crate) fn check_block(

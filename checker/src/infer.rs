@@ -202,6 +202,9 @@ impl Checker<'_> {
             }
             Some(Definition::Declaration(index)) => self.infer_declaration(at.file, index, span),
             Some(Definition::Prelude(index)) => self.infer_declaration(PRELUDE, index, span),
+            Some(Definition::Enclosing(index)) => {
+                self.infer_declaration(crate::declarations::ENCLOSING, index, span)
+            }
             Some(Definition::Builtin(builtin)) => match builtin {
                 Builtin::Unsigned | Builtin::Signed => function(Rc::new(Value::Nat), universe(1)),
                 Builtin::Io => function(universe(1), universe(1)),
@@ -212,7 +215,7 @@ impl Checker<'_> {
     }
     fn infer_declaration(&mut self, file: usize, index: usize, span: Span) -> ValueRef {
         if self.is_inferring(file, index) {
-            let declaration = &self.sources[file].file.declarations()[index];
+            let declaration = &self.sources[file].declarations[index];
             let kind = if matches!(declaration, Declaration::Class(_)) {
                 DiagnosticKind::CircularClass
             } else {

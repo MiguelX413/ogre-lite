@@ -166,6 +166,20 @@ mod tests {
     }
 
     #[test]
+    fn documentation_example_errors_have_source_ranges() {
+        let mut editor = Editor::open("/// ```\n/// missing\n/// ```\nconst a: Nat := 1;");
+        let problems = editor.problems();
+        let diagnostics = problems["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0]["range"], range(1, 4, 11));
+        assert_eq!(
+            diagnostics[0]["message"],
+            "in documentation example: nothing has this name"
+        );
+        editor.stop();
+    }
+
+    #[test]
     fn repeated_names_show_the_other_one() {
         let source = "const a: U24 := 1;\nconst a: U24 := 2;";
         let mut editor = Editor::open(source);

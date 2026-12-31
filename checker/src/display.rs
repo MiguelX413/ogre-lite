@@ -157,7 +157,7 @@ impl Checker<'_> {
         }
     }
     pub(crate) fn class_name(&self, class: DeclarationId) -> &str {
-        let declaration = &self.sources[class.file].file.declarations()[class.index];
+        let declaration = &self.sources[class.file].declarations[class.index];
         match declaration {
             Declaration::Class(binding) => self.name_text(Location {
                 file: class.file,

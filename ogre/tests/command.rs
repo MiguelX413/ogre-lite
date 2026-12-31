@@ -128,6 +128,20 @@ b.ogre:1:20: error: expected `a number`, found `Unit`
     }
 
     #[test]
+    fn documentation_examples_are_checked() {
+        let folder = folder("documentation");
+        let source = "/// ```\n/// missing\n/// ```\nconst a: Nat := 1;";
+        assert_output(
+            &ogre(&folder, &["check", "-"], source),
+            1,
+            "",
+            "<stdin>:2:5: error: in documentation example: nothing has this name\n",
+        );
+        let expected_error = source.replacen("```\n", "```error\n", 1);
+        assert_output(&ogre(&folder, &["check", "-"], &expected_error), 0, "", "");
+    }
+
+    #[test]
     fn warnings_are_not_failures() {
         let folder = folder("warnings");
         assert_output(

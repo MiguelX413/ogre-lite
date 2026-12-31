@@ -1858,3 +1858,125 @@ fn values_can_have_fewer_parts_than_their_type() {
         &[("expected `U8 × U8`, found `Unit`", "()")],
     );
 }
+
+#[test]
+fn documentation_examples_use_the_file_and_can_hide_its_names() {
+    let source = "/// ```
+/// add(1)(2)
+/// ```
+/// ```ogre
+/// const add := false;
+/// const answer: Bool := add;
+/// ```
+/// ```
+/// { let x: U8 := 2; add(x)(x) }
+/// ```
+const add: U8 -> U8 -> U8 := x => y => x + y;";
+    let file = parser::parse_file(source);
+    let resolution = resolver::resolve(&file);
+    assert_eq!(crate::example_problems(&file, &resolution), []);
+}
+
+#[test]
+fn documentation_examples_report_errors_at_the_original_positions() {
+    let source = "/** Docs.
+ * ```ogre
+ * const bad: U8 := true;
+ * ```
+ */
+const a := 1;
+/// ```
+/// missing
+/// ```
+const b := 2;";
+    let file = parser::parse_file(source);
+    let problems = crate::example_problems(&file, &resolver::resolve(&file));
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert_eq!(problems[0].span.start.line, 2);
+    assert_eq!(problems[1].span.start.line, 7);
+    assert_eq!(
+        &source[problems[1].span.byte_start..problems[1].span.byte_end],
+        "missing"
+    );
+    assert!(
+        problems
+            .iter()
+            .all(|problem| problem.severity == syntax::Severity::Error)
+    );
+}
+
+#[test]
+fn error_examples_need_an_error_and_other_languages_are_ignored() {
+    let source = "/// ```error
+/// missing
+/// ```
+/// ```ogre,error
+/// const bad: U8 := false;
+/// ```
+/// ```text
+/// not Ogre!
+/// ```
+/// ```error
+/// 1
+/// ```
+const a := 1;";
+    let file = parser::parse_file(source);
+    let problems = crate::example_problems(&file, &resolver::resolve(&file));
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(
+        problems[0].message,
+        "documentation example marked `error` has no error"
+    );
+    assert_eq!(problems[0].span.start.line, 9);
+}
+
+#[test]
+fn examples_keep_utf8_and_line_endings_and_stop_at_the_code() {
+    for newline in ["\n", "\r\n", "\r"] {
+        let source = [
+            "/** é",
+            " * ```",
+            " * missing",
+            " * ```",
+            " */",
+            "const a := 1;",
+        ]
+        .join(newline);
+        let file = parser::parse_file(&source);
+        let problems = crate::example_problems(&file, &resolver::resolve(&file));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].span.start.line, 2);
+        assert_eq!(problems[0].span.start.column, 3);
+        assert_eq!(
+            &source[problems[0].span.byte_start..problems[0].span.byte_end],
+            "missing"
+        );
+    }
+    let source = "/// ```\n/// (1 +\n/// ```\nconst a := 1;";
+    let file = parser::parse_file(source);
+    let problems = crate::example_problems(&file, &resolver::resolve(&file));
+    assert_ne!(problems, []);
+    assert!(
+        problems
+            .iter()
+            .all(|problem| problem.span.byte_end <= source.find("\n/// ```\nconst").unwrap())
+    );
+}
+
+#[test]
+fn examples_do_not_share_declarations_and_warnings_are_not_errors() {
+    let source = "/// ```\n/// const own: U8 := 1;\n/// ```\n/// ```\n/// own\n/// ```\n/// ```error\n/// { let unused: U8 := 1; () }\n/// ```\nconst a: U8 := 1;";
+    let file = parser::parse_file(source);
+    let problems = crate::example_problems(&file, &resolver::resolve(&file));
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert_eq!(problems[0].span.start.line, 4);
+    assert_eq!(
+        problems[1].message,
+        "documentation example marked `error` has no error"
+    );
+    let source = "/**\n\u{a0}* ```\n\u{a0}* missing\n\u{a0}* ```\n*/";
+    let file = parser::parse_file(source);
+    let problems = crate::example_problems(&file, &resolver::resolve(&file));
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].span.start.column, 3);
+}
