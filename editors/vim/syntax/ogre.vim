@@ -40,6 +40,27 @@ syntax match ogreComment "#.*$" contains=@Spell
 syntax match ogreComment "//.*$" contains=@Spell
 syntax region ogreComment start="/\*" end="\*/" contains=ogreComment,@Spell
 
+" Code blocks in documentation. One without a language, or with `ogre` or `error`, is Ogre code.
+syntax cluster ogreCode contains=ogreOperator,ogreArrow,ogreAction,ogreCall,ogreType,ogreBuiltin,
+      \ogreKind,ogreQuantifier,ogreNumber,ogreFloat,ogreConstant,ogreDeclaration,ogreConditional,
+      \ogreStatement,ogreKeyword,ogreBoolean,ogreString,ogreCharacter,ogreComment
+syntax match ogreMargin "^\s*///" contained
+syntax match ogreBlockMargin "^\s*\*/\@!" contained
+syntax region ogreText matchgroup=ogreComment start="^\s*///\s*```.*$"
+      \ end="^\s*///\s*```\+\s*$" end="^\ze\%(\s*///\)\@!"
+syntax region ogreExample matchgroup=ogreComment
+      \ start="^\s*///\s*```\+\s*\%(\%(ogre\|error\)\>[ ,]*\)*$"
+      \ end="^\s*///\s*```\+\s*$" end="^\ze\%(\s*///\)\@!"
+      \ contains=@ogreCode,ogreMargin
+syntax region ogreDocumentation matchgroup=ogreComment start="/\*\*/\@!" end="\*/"
+      \ contains=ogreComment,ogreBlockText,ogreBlockExample,@Spell
+syntax region ogreBlockText contained matchgroup=ogreComment start="^\s*\*\?\s*```.*$"
+      \ end="^\s*\*\?\s*```\+\s*$" end="\ze\*/"
+syntax region ogreBlockExample contained matchgroup=ogreComment
+      \ start="^\s*\*\?\s*```\+\s*\%(\%(ogre\|error\)\>[ ,]*\)*$"
+      \ end="^\s*\*\?\s*```\+\s*$" end="\ze\*/"
+      \ contains=@ogreCode,ogreBlockMargin
+
 syntax sync minlines=200
 
 highlight default link ogreOperator Operator
@@ -62,5 +83,10 @@ highlight default link ogreEscape SpecialChar
 highlight default link ogreString String
 highlight default link ogreCharacter Character
 highlight default link ogreComment Comment
+highlight default link ogreMargin Comment
+highlight default link ogreBlockMargin Comment
+highlight default link ogreText Comment
+highlight default link ogreBlockText Comment
+highlight default link ogreDocumentation Comment
 
 let b:current_syntax = 'ogre'

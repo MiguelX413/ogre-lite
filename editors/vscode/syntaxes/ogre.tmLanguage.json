@@ -38,8 +38,7 @@
     "comments": {
       "patterns": [
         {
-          "name": "comment.line.documentation.ogre",
-          "match": "///.*$"
+          "include": "#documentation"
         },
         {
           "name": "comment.line.double-slash.ogre",
@@ -48,6 +47,60 @@
         {
           "name": "comment.line.number-sign.ogre",
           "match": "#.*$"
+        },
+        {
+          "include": "#block-documentation"
+        },
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "documentation": {
+      "name": "comment.line.documentation.ogre",
+      "begin": "///",
+      "while": "^\\s*///",
+      "patterns": [
+        {
+          "comment": "A block without a language, or with `ogre` or `error`, is Ogre code.",
+          "begin": "(?<=///)\\s*(`{3,})\\s*(?:(?:ogre|error)\\b[\\s,]*)*$",
+          "end": "(?<=///)\\s*\\1`*\\s*$",
+          "contentName": "meta.embedded.block.ogre",
+          "patterns": [
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        {
+          "begin": "(?<=///)\\s*(`{3,})",
+          "end": "(?<=///)\\s*\\1`*\\s*$"
+        }
+      ]
+    },
+    "block-documentation": {
+      "name": "comment.block.documentation.ogre",
+      "begin": "/\\*\\*(?!/)",
+      "end": "\\*/",
+      "patterns": [
+        {
+          "comment": "A block without a language, or with `ogre` or `error`, is Ogre code.",
+          "begin": "^\\s*(?:\\*(?!/))?\\s*(`{3,})\\s*(?:(?:ogre|error)\\b[\\s,]*)*$",
+          "end": "^\\s*(?:\\*(?!/))?\\s*\\1`*\\s*$|(?=\\*/)",
+          "contentName": "meta.embedded.block.ogre",
+          "patterns": [
+            {
+              "match": "^\\s*\\*(?!/)",
+              "name": "comment.block.documentation.ogre"
+            },
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        {
+          "begin": "^\\s*(?:\\*(?!/))?\\s*(`{3,})",
+          "end": "^\\s*(?:\\*(?!/))?\\s*\\1`*\\s*$|(?=\\*/)"
         },
         {
           "include": "#block-comment"

@@ -1,7 +1,8 @@
 # Editors
 
 The colours are in `editors/vscode`, for VS Code and the JetBrains IDEs, and `editors/vim`. They
-only look at how the code is written, so they work in files with mistakes too.
+only look at how the code is written, so they work in files with mistakes too. That includes the
+examples in [documentation comments](lite-syntax-design.md#documentation-comments).
 
 Types, errors and renaming come from the [language server](#language-server), which is part of the
 `ogre` command. To install or update it:

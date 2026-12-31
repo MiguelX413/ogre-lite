@@ -245,6 +245,23 @@ follows, the parser looks for its `then`:
 
 After anything else, a new `if` needs a semicolon before it.
 
+## Documentation comments
+
+Comments with `///` or `/** */` are documentation. A code block in one is an example in Ogre, which
+editors colour like other code:
+
+````ogre
+/// Adds two numbers.
+///
+/// ```
+/// const five := add(2)(3);
+/// ```
+const add: U24 -> U24 -> U24 := x => y => x + y;
+````
+
+The language can also be written out, as ` ```ogre `. ` ```error ` is for an example that is wrong on
+purpose. A block in any other language, such as ` ```text `, stays plain.
+
 ## AST and public API
 
 Expressions and statements live in two arenas, indexed by `ExprId` and `StmtId`. A child is
