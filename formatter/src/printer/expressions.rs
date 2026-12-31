@@ -83,7 +83,7 @@ impl Printer<'_, '_> {
                 IfForm::Trailing => self.trailing_conditional(id),
             },
             ExprKind::Group { expression, .. } => self.group(*expression),
-            ExprKind::Tuple { elements, .. } => self.tuple(elements),
+            ExprKind::Tuple { elements, .. } => self.list(elements, false),
             ExprKind::Unary { operand, .. } => {
                 let sign = self.next_code().lexeme;
                 self.token();
@@ -196,31 +196,19 @@ impl Printer<'_, '_> {
             self.empty_delimiters();
             return;
         }
-        self.layout.open(Region::Group);
-        self.token();
-        self.layout.open(Region::Indent);
-        self.trailing_comments();
-        self.layout.hard_line(0);
-        for (index, closure) in closures.iter().enumerate() {
-            if index > 0 {
-                self.token();
-                self.separate_lines();
-            }
-            self.expression(*closure);
-        }
-        self.layout.trailing_comma();
-        self.closing_comments();
-        self.layout.close();
-        self.layout.line();
-        self.token();
-        self.layout.close();
+        self.list(closures, true);
     }
-    fn tuple(&mut self, elements: &[ExprId]) {
+    /// Prints several elements with commas and the delimiters around them.
+    fn list(&mut self, elements: &[ExprId], always_split: bool) {
         self.layout.open(Region::Group);
         self.token();
         self.layout.open(Region::Indent);
         self.trailing_comments();
-        self.layout.soft_line();
+        if always_split {
+            self.layout.hard_line(0);
+        } else {
+            self.layout.soft_line();
+        }
         for (index, element) in elements.iter().enumerate() {
             if index > 0 {
                 self.token();
@@ -237,6 +225,30 @@ impl Printer<'_, '_> {
         self.token();
         self.layout.close();
     }
+    /// Prints the operations of an instance, which have a line each.
+    pub(super) fn instance_body(&mut self, id: ExprId) {
+        let one;
+        let ast = self.ast;
+        let operations = match &ast.get(id).expect("expression in this file").kind {
+            ExprKind::Tuple { elements, .. } => elements.as_slice(),
+            ExprKind::Group { expression, .. }
+                if matches!(self.kind(*expression), ExprKind::Named { .. }) =>
+            {
+                one = [*expression];
+                &one
+            }
+            _ => return self.body(id),
+        };
+        self.trailing_comments();
+        self.layout.open(Region::Body(Body::Beside));
+        self.comments();
+        if let [operation] = operations {
+            self.delimited(*operation, true);
+        } else {
+            self.list(operations, true);
+        }
+        self.layout.close();
+    }
     /// Prints a single expression with the delimiters around it.
     fn group(&mut self, expression: ExprId) {
         if self.is_hugged(expression) {
@@ -245,11 +257,18 @@ impl Printer<'_, '_> {
             self.token();
             return;
         }
+        self.delimited(expression, false);
+    }
+    fn delimited(&mut self, expression: ExprId, always_split: bool) {
         self.layout.open(Region::Group);
         self.token();
         self.layout.open(Region::Indent);
         self.trailing_comments();
-        self.layout.soft_line_before_body();
+        if always_split {
+            self.layout.hard_line(0);
+        } else {
+            self.layout.soft_line_before_body();
+        }
         self.expression(expression);
         self.closing_comments();
         self.layout.close();
@@ -362,8 +381,21 @@ impl Printer<'_, '_> {
         others.reverse();
         self.chain(first, &others);
     }
-    /// Prints `if a then b else if c then d else e`, splitting every branch together.
+    fn is_leading(&self, id: ExprId) -> bool {
+        matches!(
+            self.kind(id),
+            ExprKind::If {
+                form: IfForm::Leading { .. },
+                ..
+            }
+        )
+    }
+    /// Prints `if a then b else if c then d else e`. A chain like this is always split.
     fn conditional(&mut self, id: ExprId) {
+        let is_chain = matches!(
+            *self.kind(id),
+            ExprKind::If { else_branch: Some(branch), .. } if self.is_leading(branch.expression)
+        );
         self.layout.open(Region::Group);
         let mut next = id;
         while let ExprKind::If {
@@ -383,20 +415,22 @@ impl Printer<'_, '_> {
             let Some(branch) = else_branch else {
                 break;
             };
-            if self.is_block(then_branch) {
+            let after_brace = match self.kind(then_branch) {
+                // Without statements, a block in a chain can still be on one line.
+                ExprKind::Block { statements, .. } => !is_chain || !statements.is_empty(),
+                _ => false,
+            };
+            if after_brace {
                 self.space();
+            } else if is_chain {
+                self.trailing_comments();
+                self.layout.hard_line(0);
             } else {
                 self.line();
             }
             self.token();
             next = branch.expression;
-            if matches!(
-                self.kind(next),
-                ExprKind::If {
-                    form: IfForm::Leading { .. },
-                    ..
-                }
-            ) {
+            if self.is_leading(next) {
                 self.space();
             } else {
                 self.body(next);

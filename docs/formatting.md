@@ -40,7 +40,9 @@ line with each `else`, except after `}`.
 Some code is always split:
 
 - a block with statements, or with a comment that ends a line;
-- `match`, with a line for each closure.
+- `match`, with a line for each closure;
+- an `if` with an `else if`, with a line for each branch;
+- the body of an `instance`, with a line for each operation.
 
 ## Blank lines and comments
 

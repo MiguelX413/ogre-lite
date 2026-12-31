@@ -43,7 +43,8 @@ pub(crate) fn print<'src>(file: &ParsedFile<'src>) -> Layout<'src> {
         | Declaration::Type(binding)
         | Declaration::Class(binding)
         | Declaration::Instance(binding)) = declaration;
-        printer.binding(binding);
+        let is_instance = matches!(declaration, Declaration::Instance(_));
+        printer.binding(binding, is_instance);
         printer.max_blanks = FILE_BLANKS;
     }
     if !file.declarations().is_empty() {
@@ -71,7 +72,7 @@ impl<'src> Printer<'_, 'src> {
         self.trailing_comments();
         self.layout.line();
     }
-    /// Starts a new line for the next declaration, statement or `match` closure.
+    /// Starts a new line for the next declaration or statement.
     fn separate_lines(&mut self) {
         self.trailing_comments();
         let blanks = self.blanks_before_next();
@@ -84,7 +85,7 @@ impl<'src> Printer<'_, 'src> {
         self.expression(id);
         self.layout.close();
     }
-    fn binding(&mut self, binding: &Binding) {
+    fn binding(&mut self, binding: &Binding, is_instance: bool) {
         self.token();
         self.space();
         self.expression(binding.pattern);
@@ -100,14 +101,18 @@ impl<'src> Printer<'_, 'src> {
         if is_arrow {
             self.token();
         }
-        self.body(binding.initializer);
+        if is_instance {
+            self.instance_body(binding.initializer);
+        } else {
+            self.body(binding.initializer);
+        }
         self.token();
     }
     fn statement(&mut self, id: StmtId) {
         let ast = self.ast;
         match &ast.statement(id).expect("statement in this file").kind {
             StmtKind::Let(binding) | StmtKind::Bind(binding) | StmtKind::Type(binding) => {
-                self.binding(binding);
+                self.binding(binding, false);
             }
             StmtKind::Return { value, .. } => {
                 self.token();

@@ -112,6 +112,33 @@ fn conditionals_split_every_branch_together() {
 }
 
 #[test]
+fn else_if_chains_are_always_split() {
+    check(
+        "const a := x => if x < 0 then 0 else if x == 0 then 1 else 2;",
+        "const a := x =>\n    if x < 0 then 0\n    else if x == 0 then 1\n    else 2;\n",
+    );
+    check(
+        "const a := if b then { c } else if d then { e } else { f };",
+        "const a :=\n    if b then { c }\n    else if d then { e }\n    else { f };\n",
+    );
+    unchanged("const a := if b then c else d;\n");
+}
+
+#[test]
+fn instances_have_a_line_for_each_operation() {
+    check(
+        "instance Num(Bool) := ((+) := a => b => a != b, zero := false);",
+        "instance Num(Bool) := (\n    (+) := a => b => a != b,\n    zero := false,\n);\n",
+    );
+    // A comma would make this an error.
+    check(
+        "instance Zero(Bool):=(zero:=false);",
+        "instance Zero(Bool) := (\n    zero := false\n);\n",
+    );
+    unchanged("instance Zero(Bool) := other;\nconst point := (x := 1, y := 2);\n");
+}
+
+#[test]
 fn last_closures_stay_beside_their_call() {
     unchanged("const a := run(x => {\n    let y := x;\n    y\n});\n");
     unchanged("const a := first >>= x => @{\n    print(x);\n};\n");

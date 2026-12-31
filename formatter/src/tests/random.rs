@@ -257,7 +257,15 @@ impl Generator {
                 self.expression(1);
             }
             self.word(":=");
-            self.expression(3);
+            if start.starts_with("instance") && self.below(2) == 0 {
+                self.word("(");
+                self.word("a");
+                self.word(":=");
+                self.expression(2);
+                self.word(")");
+            } else {
+                self.expression(3);
+            }
             self.word(";");
         }
         self.output
