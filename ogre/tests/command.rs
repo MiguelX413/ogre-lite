@@ -106,20 +106,20 @@ mod tests {
         let folder = folder("check");
         let source = "const a: U8 := 300;
 const f := (x: U8) => missing;
-const a := 1;
+const a: U8 := 1;
 const b := (n: U8) => 1 / n;
-const c := (1;
+const c: U8 := (1;
 ";
         fs::write(folder.join("a.ogre"), source).unwrap();
         fs::write(folder.join("b.ogre"), "const b: U8 := 1 + ();").unwrap();
-        fs::write(folder.join("c.ogre"), TIDY).unwrap();
+        fs::write(folder.join("c.ogre"), "const c: U8 := 1;").unwrap();
         let expected = "\
 a.ogre:1:16: error: this number doesn't fit in `U8`
 a.ogre:2:13: warning: this name is never used
 a.ogre:2:23: error: nothing has this name
 a.ogre:3:7: error: this name is already declared (the other one is at 1:7)
 a.ogre:4:23: warning: the types here aren't checked yet
-a.ogre:5:14: error: expected `)` to match 5:12
+a.ogre:5:18: error: expected `)` to match 5:16
 b.ogre:1:20: error: expected `a number`, found `Unit`
 ";
         assert_output(&ogre(&folder, &["check"], ""), 1, "", expected);
@@ -131,10 +131,10 @@ b.ogre:1:20: error: expected `a number`, found `Unit`
     fn warnings_are_not_failures() {
         let folder = folder("warnings");
         assert_output(
-            &ogre(&folder, &["check", "-"], "const f := (x: U8) => 1;"),
+            &ogre(&folder, &["check", "-"], "const f: U8 -> U8 := x => 1;"),
             0,
             "",
-            "<stdin>:1:13: warning: this name is never used\n",
+            "<stdin>:1:22: warning: this name is never used\n",
         );
     }
 

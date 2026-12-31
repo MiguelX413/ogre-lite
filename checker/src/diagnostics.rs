@@ -29,6 +29,12 @@ pub enum DiagnosticKind {
     },
     /// Nothing decides a type, as in `const same := x => x;`.
     TypeNeeded,
+    /// Only the body of a function decides the type of its parameter, and the constant that
+    /// it belongs to doesn't state its type either.
+    ParameterTypeNeeded {
+        /// What the body needs, if that is known.
+        ty: Option<String>,
+    },
     /// A constant refers to itself and doesn't state its type.
     RecursiveTypeNeeded,
     /// A name doesn't follow the spelling for what it stands for.
@@ -87,6 +93,10 @@ impl Display for DiagnosticKind {
             Self::ExpectedType { found } => {
                 return write!(f, "expected a type, found a value of type `{found}`");
             }
+            Self::ParameterTypeNeeded { ty: Some(ty) } => {
+                return write!(f, "this must state its type, which seems to be `{ty}`");
+            }
+            Self::ParameterTypeNeeded { ty: None } => "this must state its type",
             Self::NotAFunction { found } => {
                 return write!(f, "this isn't a function, but has type `{found}`");
             }

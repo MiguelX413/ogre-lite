@@ -109,7 +109,7 @@ const add_zero: ∀T where T is Num. T -> T := x => T::zero + x;
 class Default: $ -> $ := T => (default: T);
 instance Default(U24) := (default := 0);
 const sum: ∀T where T is Num. T -> T -> T := x => y => x + y;
-const moved := (1, 2) + (3, 4);
+const moved: U24 × U24 := (1, 2) + (3, 4);
 
 # An operator in parentheses is an ordinary function.
 const add_ten: U24 -> U24 := (+)(10);
@@ -165,12 +165,12 @@ const both: Option(U24) × Option(U24) -> U24 := match {
     (Option::some(a), Option::some(b)) => a + b,
     (a, b) => or_zero(a) + or_zero(b),
 };
-const matched := match { 0 => 1, _ => 0 }(5);
+const matched: U24 := match { 0 => 1, _ => 0 }(5);
 
 const pass_action: IO(U24) -> (IO(U24) -> IO(Unit)) -> IO(Unit) := action => next => next(action);
 
 # `()` is an ordinary argument, passed by `answer()`.
-const answer := () => 42;
+const answer: Unit -> U24 := () => 42;
 const ignored_parameter: U24 -> U24 -> U24 := _ => y => y;
 
 # Names declared later are visible in file-scope bodies.

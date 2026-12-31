@@ -29,6 +29,7 @@ mod numbers;
 mod operators;
 mod patterns;
 mod proofs;
+mod stated;
 mod unify;
 mod value;
 

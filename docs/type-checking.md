@@ -30,9 +30,19 @@ It gives up after a fixed number of steps, which is an error.
 ## Working out types
 
 - A constant's type comes from its own definition, never from the places that use it.
+- A constant can only leave out its type if the assigned value makes it clear. A number that
+  could have several types must state one, and so must a parameter whose type only shows in
+  the body of the function:
+
+  ```ogre
+  const five := add(2)(3);                    # `add` gives a `U24`
+  const limit: U24 := 5;                      # `const limit := 5;` is an error
+  const increment := (x: U24) => add(x)(1);   # and so is `x => add(x)(1)`
+  ```
+
 - Within one constant, any use can decide the type of a name.
-- A number takes its type from its surroundings and must fit in it. If nothing decides, it
-  is a `Nat`, which exists only at compile time.
+- A number takes its type from its surroundings and must fit in it. If nothing decides, a
+  number inside a constant is a `Nat`, which exists only at compile time.
 - Any other type that nothing decides must be stated, as in `const same := x => x;`. Nothing
   is made generic automatically.
 - A constant that refers to itself, even through another one, states its type. A `type`

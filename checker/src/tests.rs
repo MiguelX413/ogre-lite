@@ -88,14 +88,13 @@ fn closures_and_calls_agree_with_their_types() {
 
 #[test]
 fn numbers_take_their_type_from_their_surroundings() {
-    assert_eq!(last_type("const five := 5;"), "Nat");
-    assert_eq!(last_type("const a := (f => f)(5);"), "Nat");
+    assert_eq!(last_type("const a: U3 := (f => f)(5);"), "U3");
     assert_eq!(
         last_type("const big: U(256) := 0xffff_ffff_ffff_ffff_ffff;"),
         "U256"
     );
     assert_eq!(
-        last_type("const five := 5; const Word := U(five); const a: Word := 31;"),
+        last_type("const five: Nat := 5; const Word := U(five); const a: Word := 31;"),
         "U5"
     );
     assert_problems(
@@ -107,7 +106,7 @@ fn numbers_take_their_type_from_their_surroundings() {
         ],
     );
     assert_problems(
-        "const five := 5; const a: U24 := five;",
+        "const five: Nat := 5; const a: U24 := five;",
         &[("expected `U24`, found `Nat`", "five")],
     );
     assert_problems(
@@ -147,6 +146,72 @@ fn open_types_must_be_stated() {
     let needed = "nothing decides the type of this, so it must be stated";
     assert_problems("const same := x => x;", &[(needed, "x")]);
     assert_problems("const f: U24 := g(1); const g := x => f;", &[(needed, "x")]);
+}
+
+#[test]
+fn constants_can_leave_out_a_type_that_is_clear() {
+    let add = "const add: U24 -> U24 -> U24 := x => y => x + y;";
+    for (value, ty) in [
+        ("U24", "$"),
+        ("$ -> $", "$$"),
+        ("add(2)(3)", "U24"),
+        ("add(2)", "U24 -> U24"),
+        ("(x: U24) => x + 1", "U24 -> U24"),
+        ("add(1)(match { 0 => 1, n => n }(5))", "U24"),
+        // Numbers and closures inside the value aren't part of its type.
+        (
+            "(x: U24) => { let n := 5; let f := y => add(x)(y); f(1) }",
+            "U24 -> U24",
+        ),
+        (
+            "{ let widths := (1, 2); U8::wrapping_from(widths.0) }",
+            "U8",
+        ),
+        ("(f => f(1))(add)", "U24 -> U24"),
+        ("(x => x)(add(1)(2))", "U24"),
+    ] {
+        let name = if ty == "$" {
+            "A"
+        } else if ty == "$$" {
+            "$A"
+        } else {
+            "a"
+        };
+        assert_eq!(
+            last_type(&format!("{add} const {name} := {value};")),
+            ty,
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn constants_state_types_that_are_not_clear() {
+    let needed = "nothing decides the type of this, so it must be stated";
+    let parameter = "this must state its type, which seems to be `U24`";
+    for (value, problem) in [
+        ("5", (needed, "5")),
+        ("-1", (needed, "-1")),
+        ("(add(1)(2), 5)", (needed, "5")),
+        ("x => x + 1", (needed, "x")),
+        ("(x: U24) => 1", (needed, "1")),
+        ("(f => f)(5)", (needed, "f")),
+        ("x => add(x)(1)", (parameter, "x")),
+        ("(x: U24) => y => add(x)(y)", (parameter, "y")),
+        ("(add, x => add(x)(1))", (parameter, "x")),
+        ("match { 0 => 1, n => add(n)(1) }", (parameter, "n")),
+        ("{ let f := x => add(x)(1); f }", (parameter, "x")),
+    ] {
+        let source =
+            format!("const add: U24 -> U24 -> U24 := x => y => x + y; const a := {value};");
+        assert_problems(&source, &[problem]);
+    }
+    // Which instance to use depends on the type of the numbers.
+    let instance = "class Num: $ -> $ := T => ((+): T -> T -> T);
+        instance Num(U24 × U24) := ((+) := a => b => a); const a := (1, 2) + (3, 4);";
+    assert!(problems(instance).contains(&(needed.to_owned(), "1")));
+    // A constant that uses it has no problem of its own.
+    assert_problems("const n := 5; const m: U24 := n;", &[(needed, "5")]);
 }
 
 #[test]
@@ -318,12 +383,11 @@ fn assert_computes(ty: &str, expression: &str, expected: &str) {
 #[test]
 fn operators_need_operands_of_one_type() {
     assert_eq!(
-        last_type("const add := (x: U24) => y => x + y * 2;"),
+        last_type("const add := (x: U24) => (y: U24) => x + y * 2;"),
         "U24 -> U24 -> U24"
     );
-    assert_eq!(last_type("const next := x => x + 1;"), "Nat -> Nat");
     assert_eq!(
-        last_type("const less := (x: I8) => y => -1 < x && x <= y;"),
+        last_type("const less := (x: I8) => (y: I8) => -1 < x && x <= y;"),
         "I8 -> I8 -> Bool"
     );
     assert_eq!(
@@ -355,7 +419,7 @@ fn operators_need_operands_of_one_type() {
 fn only_signed_types_have_negative_numbers() {
     assert_eq!(last_type("const low: I8 := -128;"), "I8");
     assert_problems(
-        "const a: I8 := -129; const b: U24 := -1; const c := (n: U24) => -n; const d := -1;",
+        "const a: I8 := -129; const b: U24 := -1; const c := (n: U24) => -n; const d: Nat := -1;",
         &[
             ("this number doesn't fit in `I8`", "-129"),
             ("this number doesn't fit in `U24`", "-1"),
@@ -456,7 +520,7 @@ fn blocks_have_the_type_of_their_end() {
         &[("expected `B -> A`, found `A -> A`", "g")],
     );
     assert_problems(
-        "const f := { let g := x => x; 5 };",
+        "const f: U8 := { let g := x => x; 5 };",
         &[(
             "nothing decides the type of this, so it must be stated",
             "x",
@@ -625,8 +689,8 @@ const SHAPES: &str = "type Point := (x: U24) × (y: U8); type UserId := U24;
 fn tuples_make_products() {
     assert_eq!(last_type("const a: U24 × Bool := (1, 0);"), "U24 × Bool");
     assert_eq!(
-        last_type("const a := (1, (x := (), Y := U8));"),
-        "Nat × ((x: Unit) × (Y: $))"
+        last_type("const a := (U8::from(1), (x := (), Y := U8));"),
+        "U8 × ((x: Unit) × (Y: $))"
     );
     assert_eq!(
         last_type("const a: (value: U24) := (value := 5);"),
@@ -634,7 +698,7 @@ fn tuples_make_products() {
     );
     assert_problems(
         "const a: U24 × Bool := (1, 0, 1); const b: (x: U24) × (y: U24) := (y := 1, x := 2);
-        const c: U24 × Bool := (1, 5); const d := (a := 1, a := 2);",
+        const c: U24 × Bool := (1, 5); const d := (a := (), a := ());",
         &[
             ("expected `U24 × Bool`, found `_ × _ × _`", "(1, 0, 1)"),
             (

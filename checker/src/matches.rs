@@ -61,7 +61,9 @@ impl Checker<'_> {
     ) {
         let outer = self.context.environment.clone();
         self.pattern(parameter, parameter_type);
+        let open = self.left_open(parameter_type);
         self.check(body, result);
+        self.note_decided(&open, self.span(parameter));
         self.context.environment = outer;
     }
     /// The parameter and result of the function type that a function must have.

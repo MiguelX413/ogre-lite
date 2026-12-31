@@ -58,9 +58,9 @@ executable statements or named-function declarations. Empty files are valid; a p
 its constant `main: IO(Unit)`, which has no parser-specific status. There are no
 prototypes or bodyless declarations.
 
-Constants use `const name: Type := expression;`, with a type that
-can be omitted when it can be inferred. Type checking will report where it can't,
-as in `const f := x => x;`. Initializers are mandatory. Constants are compile-time
+Constants use `const name: Type := expression;`. The type can be omitted if the
+expression makes it clear, as in `const five := add(2)(3);`, but not in
+`const five := 5;` or `const f := x => x;`. Initializers are mandatory. Constants are compile-time
 values; closures count without executing their bodies.
 No runtime global initialization is introduced. The evaluator's operations are
 not selected yet.

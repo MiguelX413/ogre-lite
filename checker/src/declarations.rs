@@ -42,6 +42,8 @@ pub(crate) struct Context {
     pub(crate) obligations: Vec<Obligation>,
     /// Types to be worked out, with where to state them.
     pub(crate) open: Vec<(usize, Span)>,
+    /// Whether this works out the type of a constant that doesn't state it.
+    pub(crate) is_unstated: bool,
     /// Names whose spelling depends on their type.
     names: Vec<(Location, ValueRef)>,
     /// The first thing that isn't supported yet.
@@ -58,6 +60,8 @@ pub(crate) struct Checker<'a> {
     pub(crate) metas: Vec<Option<ValueRef>>,
     /// The open types that must become an integer type, since a number has them.
     pub(crate) numeric: HashSet<usize>,
+    /// The open types that the body of a closure decided, with the parameter they belong to.
+    pub(crate) decided_by_body: HashMap<usize, Span>,
     /// The types of local names.
     pub(crate) locals: HashMap<Location, ValueRef>,
     /// What the names after `.` and `::` refer to, by the whole expression.
@@ -86,6 +90,7 @@ impl<'a> Checker<'a> {
             diagnostics: Vec::new(),
             metas: Vec::new(),
             numeric: HashSet::new(),
+            decided_by_body: HashMap::new(),
             locals: HashMap::new(),
             members: HashMap::new(),
             operands: HashMap::new(),
@@ -372,7 +377,10 @@ impl<'a> Checker<'a> {
                 } else if is_type {
                     Rc::new(Value::Universe(1))
                 } else {
-                    checker.infer(binding.initializer)
+                    checker.context.is_unstated = true;
+                    let ty = checker.infer(binding.initializer);
+                    checker.require_clear(&ty);
+                    ty
                 };
                 checker.name(checker.at(binding.pattern), &ty);
                 ty
