@@ -64,7 +64,7 @@ impl Terms {
 }
 
 enum Width {
-    /// `Int` and `Nat` have none.
+    /// `Int` has none.
     Unlimited,
     Bits(u64),
 }
@@ -280,7 +280,7 @@ impl Checker<'_> {
                 ty,
                 left,
                 right,
-            } => self.stuck_operator_number(terms, *op, ty, [left, right], known),
+            } => self.stuck_operator_number(terms, value, *op, ty, [left, right], known),
             Step::Negate {
                 inverts,
                 ty,
@@ -301,6 +301,7 @@ impl Checker<'_> {
                 if *conversion == Conversion::Exact {
                     return Some(self.number(terms, argument, from, known));
                 }
+                let to = &self.unconstrained(to);
                 self.width_of(to)?;
                 let number = self.number(terms, argument, from, known);
                 self.wrapped_number(terms, number, to, known)
@@ -349,12 +350,13 @@ impl Checker<'_> {
     fn stuck_operator_number(
         &mut self,
         terms: &mut Terms,
+        value: &ValueRef,
         op: BinaryOp,
         ty: &ValueRef,
         [left, right]: [&ValueRef; 2],
         known: &mut Vec<Formula>,
     ) -> Option<Linear> {
-        self.width_of(ty)?;
+        let width = self.width_of(ty)?;
         let left = self.number(terms, Ok(Rc::clone(left)), ty, known);
         let right = self.number(terms, Ok(Rc::clone(right)), ty, known);
         let result = match (op, left.number(), right.number()) {
@@ -363,17 +365,41 @@ impl Checker<'_> {
             (BinaryOp::Star, Some(factor), _) => right.times(factor),
             (BinaryOp::Star, _, Some(factor)) => left.times(factor),
             (BinaryOp::Slash | BinaryOp::Percent, _, Some(divisor))
-                if divisor.sign() == Sign::Plus && self.is_unsigned(ty) =>
+                if divisor.sign() == Sign::Plus =>
             {
                 let quotient = terms.unknown(None);
-                let rest = left.minus(&quotient.times(divisor));
-                known.push(Formula::at_most(Linear::default(), &rest));
-                known.push(Formula::less(rest.clone(), &right));
+                let rest = left.clone().minus(&quotient.times(divisor));
+                // What is left has the sign of the left side.
+                let zero = Linear::default();
+                let mut cases = vec![Formula::All(vec![
+                    Formula::at_most(zero.clone(), &left),
+                    Formula::at_most(zero.clone(), &rest),
+                    Formula::less(rest.clone(), &right),
+                ])];
+                if !self.is_unsigned(ty) {
+                    cases.push(Formula::All(vec![
+                        Formula::less(left, &zero),
+                        Formula::at_most(rest.clone(), &zero),
+                        Formula::less(Linear::from(-divisor), &rest),
+                    ]));
+                }
+                known.push(Formula::Any(cases));
                 return Some(if op == BinaryOp::Slash {
                     quotient
                 } else {
                     rest
                 });
+            }
+            _ if matches!(width, Width::Unlimited) => {
+                // Without wrapping, a negative result needs a negative side.
+                let result = self.shared(terms, value);
+                let zero = Linear::default();
+                known.push(Formula::Any(vec![
+                    Formula::less(left, &zero),
+                    Formula::less(right, &zero),
+                    Formula::at_most(zero, &result),
+                ]));
+                return Some(result);
             }
             _ => return None,
         };
@@ -448,7 +474,7 @@ impl Checker<'_> {
     /// The width of a type of numbers, if it is known.
     fn width_of(&self, ty: &ValueRef) -> Option<Width> {
         match &*self.force(ty) {
-            Value::Int | Value::Nat => Some(Width::Unlimited),
+            Value::Int => Some(Width::Unlimited),
             Value::Integer { width, .. } => match &*self.force(width) {
                 Value::Number(width) => {
                     let width = u64::try_from(width).ok()?;
@@ -460,10 +486,7 @@ impl Checker<'_> {
         }
     }
     fn is_unsigned(&self, ty: &ValueRef) -> bool {
-        matches!(
-            *self.force(ty),
-            Value::Nat | Value::Integer { signed: false, .. }
-        )
+        matches!(*self.force(ty), Value::Integer { signed: false, .. })
     }
     fn range(&self, ty: &ValueRef) -> Range {
         let zero = BigInt::default();

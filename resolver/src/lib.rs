@@ -32,8 +32,6 @@ pub enum Builtin {
     Unit,
     /// Any whole number.
     Int,
-    /// Any whole number that isn't negative.
-    Nat,
     Io,
 }
 
@@ -44,7 +42,6 @@ impl Builtin {
             "I" => Self::Signed,
             "Unit" => Self::Unit,
             "Int" => Self::Int,
-            "Nat" => Self::Nat,
             "IO" => Self::Io,
             _ if is_integer(text) => Self::Integer,
             _ => return None,

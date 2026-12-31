@@ -8,7 +8,7 @@ The `resolver` crate works out what each name in a parsed file refers to. `resol
 | `Local` | The Name node that introduces a local name |
 | `Declaration` | A declaration in the file, by index |
 | `Prelude` | A declaration in the standard file, by index |
-| `Builtin` | `U`, `I`, `Unit`, `Int`, `Nat`, `IO`, or an integer type such as `U24` |
+| `Builtin` | `U`, `I`, `Unit`, `Int`, `IO`, or an integer type such as `U24` |
 
 The first of these that has the name is used. Types and values share one set of names.
 

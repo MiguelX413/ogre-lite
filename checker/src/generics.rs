@@ -6,6 +6,7 @@ use crate::diagnostics::DiagnosticKind;
 use crate::entailment::Answer;
 use crate::evaluate::{Stop, variable};
 use crate::infer::universe;
+use crate::numbers::ObligationKind;
 use crate::value::{Environment, ForAll, Lazy, Location, Value, ValueRef, Variable};
 use ast::{ExprId, ExprKind};
 use std::rc::Rc;
@@ -155,6 +156,11 @@ impl Checker<'_> {
         let mut ty = ty;
         while let Value::ForAll(for_all) = &*self.normal(&ty) {
             let choice = self.open_type(span);
+            self.require(
+                &for_all.kind,
+                span,
+                ObligationKind::Chosen(Rc::clone(&choice)),
+            );
             let (body, constraints) = self.choose(for_all, &choice);
             for constraint in constraints {
                 self.require_instance(constraint, span);

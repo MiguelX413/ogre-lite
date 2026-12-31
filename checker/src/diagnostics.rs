@@ -115,10 +115,6 @@ pub enum DiagnosticKind {
     MaybeUnmetCondition {
         ty: String,
     },
-    /// A subtraction of `Nat`s has a negative result.
-    BelowZero,
-    /// Nothing shows that the result of a subtraction of `Nat`s isn't negative.
-    MaybeBelowZero,
     /// The condition of a `claim` is false.
     FalseClaim,
     /// Nothing shows that the condition of a `claim` is true.
@@ -179,8 +175,6 @@ impl DiagnosticKind {
             Self::RepeatedPart => "another part already has this name",
             Self::DivisionByZero => "this divides by zero",
             Self::MaybeDivisionByZero => "this could divide by zero",
-            Self::BelowZero => "this goes below zero, which a `Nat` can't",
-            Self::MaybeBelowZero => "this could go below zero, which a `Nat` can't",
             Self::FalseClaim => "this claim is false",
             Self::UnprovenClaim => "this claim can't be proven",
             Self::CircularConstant => "the value of this constant depends on itself",

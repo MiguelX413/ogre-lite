@@ -364,7 +364,6 @@ impl Checker<'_> {
             Some(Definition::Builtin(builtin)) => Ok(Rc::new(match builtin {
                 Builtin::Unit => Value::Product(Vec::new()),
                 Builtin::Int => Value::Int,
-                Builtin::Nat => Value::Nat,
                 Builtin::Integer => Value::Integer {
                     signed: text.starts_with('I'),
                     width: Rc::new(Value::Number(crate::numbers::parse(

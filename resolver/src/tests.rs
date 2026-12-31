@@ -124,7 +124,7 @@ fn types_name_values_for_what_follows() {
             vec!["T: 12", "T: 12", "T: 12", "x: 25", "y: 36"],
         ),
         (
-            "const f: ∀(n: Nat) where n > 0. U(n) := 1;",
+            "const f: ∀(n: Int) where n > 0. U(n) := 1;",
             vec!["n: 13", "n: 13"],
         ),
         (
@@ -136,7 +136,7 @@ fn types_name_values_for_what_follows() {
             vec!["a: 11", "b: 22"],
         ),
         (
-            "type R := (a: Nat) × ((n: U3) where n < a) × U(a);",
+            "type R := (a: Int) × ((n: U3) where n < a) × U(a);",
             vec!["n: 24", "a: 11", "a: 11"],
         ),
         (
@@ -174,7 +174,7 @@ fn part_and_member_names_are_not_looked_up() {
 
 #[test]
 fn builtin_names_need_no_definition() {
-    let source = "type A := U × I × U24 × I1 × Unit × Int × Nat × IO;";
+    let source = "type A := U × I × U24 × I1 × Unit × Int × IO;";
     let file = parse_file(source);
     let resolution = resolve(&file);
     let found: Vec<_> = file
@@ -194,7 +194,6 @@ fn builtin_names_need_no_definition() {
             Builtin::Integer,
             Builtin::Unit,
             Builtin::Int,
-            Builtin::Nat,
             Builtin::Io,
         ]
     );
@@ -222,9 +221,9 @@ fn prelude_names_can_be_used_and_hidden() {
     assert_eq!(
         uses("const a: Option(Bool) := Option::some(true);"),
         [
-            "Option: prelude 3",
+            "Option: prelude 4",
             "Bool: prelude 0",
-            "Option: prelude 3",
+            "Option: prelude 4",
             "true: prelude 1"
         ]
     );

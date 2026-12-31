@@ -4,6 +4,9 @@ const Bool := U1;
 const true: Bool := 1;
 const false: Bool := 0;
 
+/// Any whole number that isn't negative. The widths of integers are `Nat`s, as in `U(24)`.
+const Nat := (n: Int) where n >= 0;
+
 /// A value that may be missing.
 type Option: $ -> $ := T => (none: Unit) ⨿ (some: T);
 
@@ -98,22 +101,6 @@ instance Eq(Int) := (
     (==) := (==)
 );
 instance Ord(Int) := (
-    (<=) := (<=)
-);
-
-# `Nat` has no `Sub`, since it has no negative numbers.
-instance Add(Nat) := (
-    (+) := (+),
-    zero := 0,
-);
-instance Mul(Nat) := (
-    (*) := (*),
-    one := 1,
-);
-instance Eq(Nat) := (
-    (==) := (==)
-);
-instance Ord(Nat) := (
     (<=) := (<=)
 );
 

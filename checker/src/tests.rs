@@ -110,11 +110,11 @@ fn numbers_take_their_type_from_their_surroundings() {
     );
     assert_problems(
         "const five: Nat := 5; const a: U24 := five;",
-        &[("expected `U24`, found `Nat`", "five")],
+        &[("expected `U24`, found `Int`", "five")],
     );
     assert_problems(
         "const A := U(-1); const a: A := 1;",
-        &[("this number doesn't fit in `Nat`", "-1")],
+        &[("this doesn't meet the condition of `Nat`", "-1")],
     );
 }
 
@@ -373,7 +373,7 @@ fn new_types_equal_only_themselves() {
 fn values_are_not_types() {
     assert_problems(
         "const five: Nat := 5; const a: five := 1;",
-        &[("expected a type, found a value of type `Nat`", "five")],
+        &[("expected a type, found a value of type `Int`", "five")],
     );
 }
 
@@ -419,7 +419,7 @@ fn errors_cause_no_further_errors() {
         "const a: U24 := (); const b: Nat := a;",
         &[
             ("expected `U24`, found `Unit`", "()"),
-            ("expected `Nat`, found `U24`", "a"),
+            ("expected `Int`, found `U24`", "a"),
         ],
     );
 }
@@ -506,7 +506,7 @@ fn only_signed_types_have_negative_numbers() {
             ("this number doesn't fit in `I8`", "-129"),
             ("this number doesn't fit in `U24`", "-1"),
             ("`U24` has no negative numbers", "-n"),
-            ("this number doesn't fit in `Nat`", "-1"),
+            ("this doesn't meet the condition of `Nat`", "-1"),
         ],
     );
 }
@@ -696,7 +696,7 @@ fn int_has_every_whole_number() {
     assert_problems(
         "const f: Int -> Nat := n => n; const g: Int -> U8 := U8::from; const h: Int -> Int := n => n / 0;",
         &[
-            ("expected `Nat`, found `Int`", "n"),
+            ("this might not meet the condition of `Nat`", "n"),
             ("the types here aren't checked yet", "U8::from"),
             ("this divides by zero", "n / 0"),
         ],
@@ -704,16 +704,29 @@ fn int_has_every_whole_number() {
 }
 
 #[test]
-fn nat_subtraction_stays_above_zero() {
+fn nat_is_never_negative() {
     assert_computes("Nat", "5 - 5", "0");
-    assert_problems(
-        "const n: Nat := 2 - 3;",
-        &[("this goes below zero, which a `Nat` can't", "2 - 3")],
-    );
-    assert_problems(
-        "const f := (n: Nat) => n - 1;",
-        &[("this could go below zero, which a `Nat` can't", "n - 1")],
-    );
+    let unmet = "this doesn't meet the condition of `Nat`";
+    let maybe = "this might not meet the condition of `Nat`";
+    for (source, problem) in [
+        ("const n: Nat := 2 - 3;", (unmet, "2 - 3")),
+        ("const f: Nat -> Nat := n => n - 1;", (maybe, "n - 1")),
+        ("const a: U(-1) := 0;", (unmet, "-1")),
+        ("const f := (n: Int) => Nat::from(n);", (maybe, "n")),
+    ] {
+        assert_problems(source, &[problem]);
+    }
+    for source in [
+        // The result of a subtraction is an `Int`.
+        "const f: Nat -> Int := n => n - 1;",
+        "const f: Nat -> Nat -> Nat := a => b => a * b + (a | b) + (a >> b) + a ** b;",
+        "const f: Nat -> (b: Nat) where b != 0 -> Nat := a => b => a / b + a % b + a / 2;",
+        "const a: U(Int::from(3)) := 7;",
+        // Widths always use the standard one.
+        "const Nat := U8; const a: Nat := 255; const b: U(300) := 7;",
+    ] {
+        assert_problems(source, &[]);
+    }
     assert_computes("U8", "2 - 3", "255");
 }
 
@@ -724,7 +737,7 @@ fn integers_can_be_converted() {
         ("(n: U8) => U24::from(n)", "U8 -> U24"),
         ("(n: U8) => I9::from(n)", "U8 -> I9"),
         ("(n: I8) => I8::from(n)", "I8 -> I8"),
-        ("(n: U8) => Nat::from(n)", "U8 -> Nat"),
+        ("(n: U8) => Nat::from(n)", "U8 -> Int"),
         ("(n: I8) => Int::from(n)", "I8 -> Int"),
         ("(n: Nat) => Int::from(n)", "Nat -> Int"),
         ("(n: Int) => Nat::checked_from(n)", "Int -> Option(Nat)"),
@@ -776,7 +789,7 @@ fn conversions_must_fit() {
         ),
         (
             "Nat::wrapping_from(1)",
-            ("`Nat` has no `wrapping_from`", "wrapping_from"),
+            ("`Int` has no `wrapping_from`", "wrapping_from"),
         ),
         ("U8::largest", ("`U8` has no `largest`", "largest")),
         (
@@ -801,7 +814,10 @@ fn large_results_are_not_computed() {
     let message = "computing this at compile time takes too many steps";
     assert_problems(
         "const big: Nat := 2 ** 2 ** 40; const a: U(big) := 1;",
-        &[(message, "U(big)")],
+        &[
+            ("the types here aren't checked yet", "2 ** 2 ** 40"),
+            (message, "U(big)"),
+        ],
     );
     // The width is large, but the number isn't.
     assert_problems("const a: U(2 ** 80) := 7 + 1;", &[]);
@@ -1551,7 +1567,7 @@ fn classes_supply_operators() {
         const a: Meters := max(m)(m);",
         "const same: ∀T where T is Eq. T -> Bool := x => x == x; const a := same(());",
         "const f: ∀(n: Nat). U(n) -> U(n) := x => x + U(n)::one;",
-        "const a: I1 := I1::one; const b: Nat := Nat::one + Nat::zero;",
+        "const a: I1 := I1::one; const b: Int := Nat::one + Nat::zero;",
         // The other operators can come from any class.
         "class Bits: $ -> $ := T => ((&): T -> T -> T) × ((<<): T -> T -> T);
         instance Bits(Pair) := ((&) := a => _ => a, (<<) := _ => b => b); const a: Pair := p & p << p;",

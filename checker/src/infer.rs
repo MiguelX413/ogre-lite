@@ -273,10 +273,13 @@ impl Checker<'_> {
                 self.infer_declaration(crate::declarations::ENCLOSING, index, span)
             }
             Some(Definition::Builtin(builtin)) => match builtin {
-                Builtin::Unsigned | Builtin::Signed => function(Rc::new(Value::Nat), universe(1)),
+                Builtin::Unsigned | Builtin::Signed => {
+                    let width = self.standard_constant("Nat");
+                    function(self.or_report(width, span), universe(1))
+                }
                 Builtin::Io => function(universe(1), universe(1)),
                 Builtin::Integer if name.text.is_empty() => Rc::new(Value::Unknown),
-                Builtin::Integer | Builtin::Unit | Builtin::Int | Builtin::Nat => universe(1),
+                Builtin::Integer | Builtin::Unit | Builtin::Int => universe(1),
             },
         }
     }

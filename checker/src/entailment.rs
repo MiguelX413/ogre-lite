@@ -54,7 +54,7 @@ impl Checker<'_> {
     /// The arguments that an instance gives its class, with an open type for each name.
     fn open_instance(&mut self, instance: &Instance) -> Option<(Environment, Vec<ValueRef>)> {
         let mut environment = Environment::default();
-        for name in &instance.names {
+        for (name, _) in &instance.names {
             let choice = Lazy::Ready(self.unlisted_type());
             environment = environment.with(*name, choice);
         }
@@ -140,6 +140,17 @@ impl Checker<'_> {
         depth: usize,
     ) -> Answer {
         let mut answer = Answer::Yes;
+        for (name, kind) in &instance.names {
+            let choice = environment
+                .find(*name)
+                .map(|choice| choice.borrow().clone());
+            if let Some(Lazy::Ready(choice)) = choice {
+                match self.can_choose(kind, &choice) {
+                    Answer::No => return Answer::No,
+                    unclear => answer = answer.max(unclear),
+                }
+            }
+        }
         for condition in &instance.conditions {
             let Ok(Some(constraints)) = self.constraints(*condition, environment) else {
                 return Answer::Later;

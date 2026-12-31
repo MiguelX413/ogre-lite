@@ -69,23 +69,14 @@ impl Checker<'_> {
         let ty = self.infer(left);
         self.check(right, &ty);
         self.operand(id, &ty, self.supplied(Operator::Binary(op)));
-        self.claim_safe(id, op, &ty, Some((left, right)));
+        self.claim_safe(id, op, &ty, Some(right));
         ty
     }
     /// Requires a proof for the operators that don't always have an answer.
-    fn claim_safe(
-        &mut self,
-        id: ExprId,
-        op: BinaryOp,
-        ty: &ValueRef,
-        sides: Option<(ExprId, ExprId)>,
-    ) {
-        let claim = match op {
-            BinaryOp::Slash | BinaryOp::Percent => Claim::Nonzero(sides.map(|(_, right)| right)),
-            BinaryOp::Minus => Claim::NotBelowZero(sides),
-            _ => return,
-        };
-        self.claim(ty, self.span(id), claim);
+    fn claim_safe(&mut self, id: ExprId, op: BinaryOp, ty: &ValueRef, right: Option<ExprId>) {
+        if let BinaryOp::Slash | BinaryOp::Percent = op {
+            self.claim(ty, self.span(id), Claim::Nonzero(right));
+        }
     }
     /// The type of `(+)`.
     pub(crate) fn operator_function(&mut self, id: ExprId, op: Operator) -> ValueRef {
@@ -357,9 +348,8 @@ impl Checker<'_> {
                 };
                 wrapped(number, *signed, width).ok_or(Stop::TooManySteps)
             }
-            Some(Value::Nat) if number.sign() == Sign::Minus => Ok(Value::Later),
             // Nothing has decided the type of a number yet if it is `Meta`.
-            Some(Value::Int | Value::Nat | Value::Meta(_)) => {
+            Some(Value::Int | Value::Meta(_)) => {
                 if number.bits() > MAX_BITS {
                     return Err(Stop::TooManySteps);
                 }

@@ -1,5 +1,6 @@
 use crate::Checked;
 use crate::classes::{Class, Constraint, DeclarationId, Instance};
+use crate::conversions::Converted;
 use crate::diagnostics::{Diagnostic, DiagnosticKind, Spelling};
 use crate::evaluate::Stop;
 use crate::members::Target;
@@ -87,7 +88,7 @@ pub(crate) struct Checker<'a> {
     /// the conditions.
     pub(crate) promised: HashMap<Location, ValueRef>,
     /// The types that conversions convert from, by the function.
-    pub(crate) converted: HashMap<Location, ValueRef>,
+    pub(crate) converted: HashMap<Location, Converted>,
     /// What the functions after `::` are called with, by the function.
     pub(crate) arguments: HashMap<Location, ExprId>,
     signatures: Vec<Vec<Progress<ValueRef>>>,

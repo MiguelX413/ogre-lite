@@ -1,9 +1,11 @@
 //! Checks what must be proven, such as that a divisor isn't zero.
 
 use crate::arithmetic::{Formula, Linear};
+use crate::conversions::Conversion;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
 use crate::facts::Proof;
+use crate::members::Target;
 use crate::numbers::ObligationKind;
 use crate::operators::truth;
 use crate::value::{Environment, Value, ValueRef};
@@ -17,9 +19,7 @@ use syntax::Span;
 pub(crate) enum Claim {
     /// The divisor isn't zero. There is none in `(/)`.
     Nonzero(Option<ExprId>),
-    /// The left side of a `Nat` subtraction is at least the right side.
-    NotBelowZero(Option<(ExprId, ExprId)>),
-    /// The argument of this conversion fits in its type.
+    /// The result of this conversion is in its type.
     Fits(ExprId),
     /// The condition of a `claim` is true.
     Stated(ExprId),
@@ -64,8 +64,6 @@ impl Checker<'_> {
         }
         match claim {
             Claim::Nonzero(divisor) => self.prove_nonzero(&ty, span, divisor, environment),
-            Claim::NotBelowZero(_) if !matches!(*ty, Value::Nat) => {}
-            Claim::NotBelowZero(sides) => self.prove_not_below_zero(&ty, span, sides, environment),
             Claim::Fits(conversion) => self.prove_fits(&ty, span, conversion, environment),
             Claim::Stated(condition) => self.prove_stated(span, condition, environment),
             Claim::Meets(_) => {}
@@ -95,33 +93,6 @@ impl Checker<'_> {
         });
         self.require_proof(proof, DiagnosticKind::MaybeDivisionByZero, span);
     }
-    fn prove_not_below_zero(
-        &mut self,
-        ty: &ValueRef,
-        span: Span,
-        sides: Option<(ExprId, ExprId)>,
-        environment: &Environment,
-    ) {
-        let Some((left, right)) = sides else {
-            return self.note_later(span);
-        };
-        if let Some(left) = self.known_number(left, environment)
-            && let Some(right) = self.known_number(right, environment)
-        {
-            if left < right {
-                self.report(DiagnosticKind::BelowZero, span);
-            }
-            return;
-        }
-        let proof = self.find_proof(environment, |checker, terms| {
-            let mut all = Vec::new();
-            let left = checker.number_of(terms, left, ty, environment, &mut all);
-            let right = checker.number_of(terms, right, ty, environment, &mut all);
-            all.push(Formula::less(left, &right));
-            Formula::All(all)
-        });
-        self.require_proof(proof, DiagnosticKind::MaybeBelowZero, span);
-    }
     fn prove_fits(
         &mut self,
         source: &ValueRef,
@@ -130,34 +101,61 @@ impl Checker<'_> {
         environment: &Environment,
     ) {
         let at = self.at(conversion);
-        let Some(target) = self.operands.get(&at).cloned() else {
+        let (Some(target), Some(Target::Convert(kind))) = (
+            self.operands.get(&at).cloned(),
+            self.members.get(&at).copied(),
+        ) else {
             return;
         };
-        if self.holds_all(&target, source)
-            || self.is_same(&[Rc::clone(&target)], &[Rc::clone(source)])
-        {
+        let fits = kind != Conversion::Exact
+            || self.holds_all(&target, source)
+            || self.is_same(&[Rc::clone(&target)], &[Rc::clone(source)]);
+        let whole = self.converted.get(&at).map(|types| Rc::clone(&types.to));
+        let constrained = whole.filter(|whole| matches!(**whole, Value::Where(_)));
+        if fits && constrained.is_none() {
             return;
         }
         let Some(argument) = self.arguments.get(&at).copied() else {
             return self.note_later(span);
         };
         let span = self.span(argument);
-        let ty = self.show(&target);
+        if !fits {
+            self.prove_in_range(source, &target, span, argument, environment);
+        }
+        if let Some(constrained) = constrained
+            && !self.has_failed()
+        {
+            let value = self.attempt(|checker| {
+                let argument = checker.evaluate(checker.at(argument), environment)?;
+                checker.convert(at, kind, &argument).map(Rc::new)
+            });
+            self.prove_meets(&constrained, span, value, environment);
+        }
+    }
+    fn prove_in_range(
+        &mut self,
+        source: &ValueRef,
+        target: &ValueRef,
+        span: Span,
+        argument: ExprId,
+        environment: &Environment,
+    ) {
+        let ty = self.show(target);
         if let Some(number) = self.known_number(argument, environment)
-            && let Some(holds) = self.holds(&target, &number)
+            && let Some(holds) = self.holds(target, &number)
         {
             if !holds {
                 self.report(DiagnosticKind::NumberOutOfRange { ty }, span);
             }
             return;
         }
-        if !self.has_known_range(&target) {
+        if !self.has_known_range(target) {
             return self.note_later(span);
         }
         let proof = self.find_proof(environment, |checker, terms| {
             let mut all = Vec::new();
             let number = checker.number_of(terms, argument, source, environment, &mut all);
-            all.push(checker.outside(&number, &target, true));
+            all.push(checker.outside(&number, target, true));
             Formula::All(all)
         });
         self.require_proof(proof, DiagnosticKind::MaybeOutOfRange { ty }, span);

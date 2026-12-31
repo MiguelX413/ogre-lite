@@ -32,6 +32,8 @@ pub(crate) enum ObligationKind {
     Converted,
     /// The type must have an instance, given what is known where it is needed.
     HasInstance(Constraint, Rc<Vec<Constraint>>),
+    /// What a name in `∀` stands for must meet the conditions of the type.
+    Chosen(ValueRef),
     /// This must be true wherever the names in scope have these values.
     Proven(Claim, Environment),
 }
@@ -41,7 +43,7 @@ pub(crate) enum ObligationKind {
 pub(crate) enum NumberOperator {
     /// `-n`
     Negate,
-    /// `~n`, which `Nat` doesn't have, since the result is negative without a width.
+    /// `~n`
     Invert,
     /// `+n`
     Keep,
@@ -112,6 +114,7 @@ impl Checker<'_> {
                 }
                 ObligationKind::Dropped => self.check_dropped(&ty, span),
                 ObligationKind::Converted => self.check_converted(&ty, span),
+                ObligationKind::Chosen(choice) => self.check_choice(&ty, span, &choice),
                 ObligationKind::Proven(claim, environment) => {
                     claims.push((ty, span, claim, environment));
                 }
@@ -134,11 +137,11 @@ impl Checker<'_> {
         match (&*ty, operator) {
             (Value::Unknown | Value::Meta(_) | Value::Int, _)
             | (Value::Integer { signed: true, .. }, NumberOperator::Negate) => {}
-            (Value::Nat | Value::Integer { .. }, NumberOperator::Negate) => {
+            (Value::Integer { .. }, NumberOperator::Negate) => {
                 let ty = self.show(&ty);
                 self.report(DiagnosticKind::NoNegatives { ty }, span);
             }
-            (Value::Integer { .. }, _) | (Value::Nat, NumberOperator::Keep) => {}
+            (Value::Integer { .. }, _) => {}
             _ => {
                 let ty = self.show(&ty);
                 self.report(DiagnosticKind::UnsupportedOperand { ty }, span);

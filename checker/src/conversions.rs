@@ -28,6 +28,14 @@ pub(crate) enum Conversion {
     Checked,
 }
 
+/// The types of the number that is converted and of the result.
+#[derive(Debug)]
+pub(crate) struct Converted {
+    from: ValueRef,
+    /// This can have conditions.
+    pub(crate) to: ValueRef,
+}
+
 impl Conversion {
     fn named(name: &str) -> Option<Self> {
         match name {
@@ -41,12 +49,18 @@ impl Conversion {
 
 impl Checker<'_> {
     /// The type of a conversion to an integer type, or `None` if it has no such member.
-    pub(crate) fn conversion(&mut self, id: ExprId, ty: &ValueRef, name: &str) -> Option<ValueRef> {
+    pub(crate) fn conversion(
+        &mut self,
+        id: ExprId,
+        whole: &ValueRef,
+        name: &str,
+    ) -> Option<ValueRef> {
         let conversion = Conversion::named(name)?;
-        let is_possible = match &**ty {
+        let ty = self.unconstrained(whole);
+        let is_possible = match &*ty {
             Value::Integer { .. } => true,
             // There is nothing to wrap around at.
-            Value::Int | Value::Nat => conversion != Conversion::Wrapping,
+            Value::Int => conversion != Conversion::Wrapping,
             _ => false,
         };
         if !is_possible {
@@ -55,18 +69,23 @@ impl Checker<'_> {
         let span = self.span(id);
         self.members
             .insert(self.at(id), Target::Convert(conversion));
-        self.operands.insert(self.at(id), Rc::clone(ty));
+        self.operands.insert(self.at(id), ty);
         let source = self.open_type(span);
-        self.converted.insert(self.at(id), Rc::clone(&source));
+        let converted = Converted {
+            from: Rc::clone(&source),
+            to: Rc::clone(whole),
+        };
+        self.converted.insert(self.at(id), converted);
         self.require(&source, span, ObligationKind::Converted);
-        if conversion == Conversion::Exact {
+        // `checked_from` looks at the conditions of the type itself.
+        if conversion != Conversion::Checked {
             self.claim(&source, span, Claim::Fits(id));
         }
         let result = if conversion == Conversion::Checked {
-            let option = self.option(ty);
+            let option = self.option(whole);
             self.or_report(option, span)
         } else {
-            Rc::clone(ty)
+            Rc::clone(whole)
         };
         Some(function(source, result))
     }
@@ -78,6 +97,14 @@ impl Checker<'_> {
         });
         let option = self.declaration_value(PRELUDE, index)?;
         self.apply(&option, ty)
+    }
+    /// The value of a constant in the standard file.
+    pub(crate) fn standard_constant(&mut self, name: &str) -> Result<ValueRef, Stop> {
+        let index = self.standard(name, |declaration| match declaration {
+            Declaration::Const(binding) => Some(binding),
+            _ => None,
+        });
+        self.declaration_value(PRELUDE, index)
     }
     /// The index of a declaration in the standard file.
     pub(crate) fn standard(
@@ -109,7 +136,6 @@ impl Checker<'_> {
     pub(crate) fn holds(&self, ty: &ValueRef, number: &BigInt) -> Option<bool> {
         match &*self.force(ty) {
             Value::Int => Some(true),
-            Value::Nat => Some(number.sign() != Sign::Minus),
             Value::Integer { signed, width } => match &*self.force(width) {
                 Value::Number(width) => Some(fits(number, *signed, width)),
                 // Every type has 0, but the width could be 0 as well.
@@ -121,9 +147,7 @@ impl Checker<'_> {
     /// Whether an integer type has every number of another one.
     pub(crate) fn holds_all(&self, ty: &ValueRef, source: &ValueRef) -> bool {
         let (signed, width) = match (&*self.force(source), &*self.force(ty)) {
-            (_, Value::Int) | (Value::Nat | Value::Integer { signed: false, .. }, Value::Nat) => {
-                return true;
-            }
+            (_, Value::Int) => return true,
             (Value::Integer { signed, width }, Value::Integer { .. }) => {
                 (*signed, self.force(width))
             }
@@ -159,19 +183,24 @@ impl Checker<'_> {
         argument: &ValueRef,
     ) -> Result<Value, Stop> {
         let argument = self.force(argument);
-        let (Some(ty), Some(from)) = (self.operands.get(&at), self.converted.get(&at)) else {
+        let Some(Converted { from, to }) = self.converted.get(&at) else {
             return Ok(Value::Later);
         };
         let Value::Number(number) = &*argument else {
             return Ok(Step::Convert {
                 conversion,
                 from: Rc::clone(from),
-                to: Rc::clone(ty),
+                to: Rc::clone(to),
                 argument,
             }
             .into());
         };
-        let holds = self.holds(ty, number);
+        let whole = Rc::clone(to);
+        let ty = self.unconstrained(&whole);
+        let mut holds = self.holds(&ty, number);
+        if conversion == Conversion::Checked && holds == Some(true) {
+            holds = self.meets_directly(&whole, &argument);
+        }
         Ok(match (conversion, holds) {
             (Conversion::Wrapping, _) => return self.wrap(at, number.clone()),
             (Conversion::Exact, Some(true)) => Value::Number(number.clone()),

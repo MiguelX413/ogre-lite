@@ -68,7 +68,7 @@ reported again further on.
 
 - Both operands of an operator have the same type, and so has the result. Comparisons give a
   `Bool`. `!`, `&&` and `||` take `Bool`s.
-- Integers, `Int` and `Nat` have every operator. Other types get theirs from
+- Integers and `Int` have every operator. Other types get theirs from
   [classes](#classes-and-instances).
 - `-n` needs a signed type. `-1` can't be a `U24`, although `0 - 1` wraps. `-128` is an `I8`, but
   `-(128)` is an error, since `128` isn't one.
@@ -96,10 +96,11 @@ const try_byte := (n: U24) => U8::checked_from(n);    # an `Option(U8)`
   every number of the old one.
 - `wrapping_from` keeps the lowest bits. `Int` and `Nat` don't have it, since they have no width.
 - `checked_from` gives `none` if the number doesn't fit.
+- The result also has to meet the conditions of its type, so `Nat::from(n)` needs a proof that `n`
+  isn't negative, and `Nat::checked_from(n)` gives `none` if it is.
 
-Some operators need proofs as well. The right side of `/` and `%` can't be zero, and
-subtracting `Nat`s can't go below zero. `/` rounds toward zero, so `-7 / 2` is -3, and `%`
-gives what is left, so `-7 % 2` is -1.
+The right side of `/` and `%` needs a proof that it isn't zero. `/` rounds toward zero, so
+`-7 / 2` is -3, and `%` gives what is left, so `-7 % 2` is -1.
 
 ## Proofs
 
@@ -121,10 +122,11 @@ const third := (n: U24) => {
   one is true, and that of `||` that it's false. The patterns of a `match` say nothing.
 - `claim condition;` must be proven too. The rest of its block can use it.
 - The compiler understands comparisons, `!`, `&&`, `||`, `if`, `+`, `-`, `~`, conversions,
-  multiplying by a constant, and dividing an unsigned number by one, all with the wrapping that
+  multiplying by a constant, and dividing by a positive constant, all with the wrapping that
   happens at run time. So `n + 1 > n` can be proven for an `Int` but not for a `U8`.
 - Of anything else, such as `a * b` or `f(x)`, it only knows the type and that the same expression
-  has the same value each time.
+  has the same value each time. An operator on `Int`s that aren't negative also never gives a
+  negative result, except for `-`.
 - It looks inside functions, so `if is_nonzero(n) then 1 / n else 0` works. A function that calls
   itself is only followed for a few calls.
 - A proof that takes too much work counts as missing. Stating a step in between with `claim` can
@@ -186,6 +188,8 @@ const f: Option(U8) -> U8 := match {    # error: nothing covers `Option::none()`
 - The definition is checked once, for a `T` that is only equal to itself. So `x => 1` isn't a
   `∀T. T -> T`.
 - An argument can be generic if its type is stated: `(f: ∀T. T -> T) => (f(5), f(()))`.
+- What `n` is decided to be must meet the conditions of its type, so a `∀(n: Wide). U(n) -> U(n)`
+  with `const Wide := (n: Nat) where n > 4;` can't be used with a `U3`.
 - Something must be able to decide `T`. `∀T. U8` is an error, and so is
   `const same := identity;`, which has to state a type, generic or not.
 - Two `∀` types are equal when only their names differ.
@@ -227,8 +231,8 @@ that the type has:
 - In a class for `T`, `(==)` and `(<=)` have the type `T -> T -> Bool`, and other operators
   `T -> T -> T`. A class can't have `(!=)`, `(<)`, `(>)`, `(>=)`, `(&&)` or `(||)`, and `(/)`
   and `(%)` aren't checked yet.
-- Numbers always use the operators of the compiler. `Nat` has `Add`, `Mul`, `Eq` and `Ord`, but
-  not `Sub` or `Num`.
+- Numbers always use the operators of the compiler. A type with conditions, such as `Nat`, has the
+  instances of the type under them.
 - `-x`, `+x` and `~x` only work on numbers.
 
 The compiler can't compute the operations of an instance yet.

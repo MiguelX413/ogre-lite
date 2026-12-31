@@ -42,7 +42,7 @@ fn conditions_prove_what_follows_them() {
         "(n: U24) => if !(n == 0) then 100 / n else 0",
         "(a: U24) => (n: U24) => n != 0 && a / n > 1",
         "(a: U24) => (n: U24) => n == 0 || a / n > 1",
-        "(a: Nat) => (b: Nat) => if a >= b then a - b else b - a",
+        "(a: Nat) => (b: Nat) => if a >= b then Nat::from(a - b) else Nat::from(b - a)",
         "(a: U8) => (b: U8) => if a < b then 100 / b else 0",
         "(n: U8) => if 3 < n < 9 then 100 / (n - 3) else 1",
         "(n: U8) => if n == 0 then 0 else if n == 1 then 1 else 100 / (n - 1)",
@@ -56,7 +56,7 @@ fn conditions_prove_what_follows_them() {
         "(n: U24) => { let m := if n != 0 then n else 5; let k := 100 / m; k / n }",
         "(a: U24) => (n: U24) => n != 0 || a / n > 1",
         "(a: U24) => (n: U24) => a / n > 1 && n != 0",
-        "(a: Nat) => (b: Nat) => if a > 0 then a - b else 0",
+        "(a: Nat) => (b: Nat) => { claim if a > 0 then a - b >= 0 else true; }",
     ]);
     // Only a condition says something. The patterns of a `match` don't.
     assert_unproven(&["match { (0: U8) => 0, n => 100 / n }"]);
@@ -397,6 +397,11 @@ fn conditions_of_types_are_proven_and_used() {
         // The type under the condition decides what can be done with a value.
         "const f: NonZero -> U8 := n => n + 1; const g: NonZero -> NonZero -> Bool := a => b => a == b;",
         "const f: NonZero -> Option(U8) := n => U8::checked_from(n); const g: NonZero -> U24 := n => U24::from(n);",
+        "const f: U24 -> Option(NonZero) := n => NonZero::checked_from(n); const g: U8 := NonZero::from(5);",
+        "const a: U(match { Option::none() => 3, Option::some(n) => 4 }(NonZero::checked_from(0))) := 7;",
+        "const Wide := (n: Nat) where n > 4; const f: ∀(n: Wide). U(n) -> U(n) := x => x;
+         const g: ∀(n: Wide). U(n) -> U(n) := x => f(x); const a: U5 := g(1);
+         class C: $ -> $ := T => (c: T); instance ∀(n: Wide). C(U(n)) := (c := 0); const b: U5 := U5::c;",
         "const same: ∀T. T -> T := x => x; const f: NonZero -> NonZero := n => same(n);",
         "const f: NonZero -> U8 := (n: U8) => n;",
         // Types with the same values are equal.
@@ -416,8 +421,8 @@ fn conditions_of_types_are_proven_and_used() {
 
 #[test]
 fn values_must_meet_the_conditions_of_their_type() {
-    let unmet = "this doesn't meet the condition of `(n: U8) where is_nonzero(n)`";
-    let maybe = "this might not meet the condition of `(n: U8) where is_nonzero(n)`";
+    let unmet = "this doesn't meet the condition of `NonZero`";
+    let maybe = "this might not meet the condition of `NonZero`";
     for (source, expected) in [
         ("const a: NonZero := 0;", unmet),
         ("const a: NonZero := at_least_one(3) - 3;", unmet),
@@ -436,20 +441,32 @@ fn values_must_meet_the_conditions_of_their_type() {
         ),
         (
             "const a: Digit := 10;",
-            "this doesn't meet the condition of `(n: (m: U8) where m > 0) where n < 10`",
+            "this doesn't meet the condition of `Digit`",
         ),
         // Inside other types, nothing is converted by itself.
         (
             "const f: Option(NonZero) -> Option(U8) := o => o;",
-            "expected `Option(U8)`, found `Option((n: U8) where is_nonzero(n))`",
+            "expected `Option(U8)`, found `Option(NonZero)`",
         ),
         (
             "const f: Option(Digit) -> Option(NonZero) := o => o;",
-            "expected `Option((n: U8) where is_nonzero(n))`, found `Option((n: (m: U8) where m > 0) where n < 10)`",
+            "expected `Option(NonZero)`, found `Option(Digit)`",
         ),
         (
             "const f: (NonZero -> U8) -> U8 -> U8 := f => f;",
-            "expected `U8 -> U8`, found `(n: U8) where is_nonzero(n) -> U8`",
+            "expected `U8 -> U8`, found `NonZero -> U8`",
+        ),
+        // Conversions give the type that they are named after.
+        ("const f: U8 -> U8 := n => NonZero::from(n);", maybe),
+        ("const a: U8 := NonZero::wrapping_from(256);", unmet),
+        // So must what a name in `∀` stands for.
+        (
+            "const Wide := (n: Nat) where n > 4; const f: ∀(n: Wide). U(n) -> U(n) := x => x; const a: U3 := f(1);",
+            "this doesn't meet the condition of `Wide`",
+        ),
+        (
+            "const Wide := (n: Nat) where n > 4; class C: $ -> $ := T => (c: T); instance ∀(n: Wide). C(U(n)) := (c := 0); const a: U3 := U3::c;",
+            "`U3` has no `c`",
         ),
         (
             "const F := (n: U8) where n / 0 == 1;",

@@ -44,7 +44,6 @@ impl Checker<'_> {
             Value::Universe(level) => text.extend(std::iter::repeat_n('$', *level)),
             Value::Integer { signed, width } => self.write_integer(*signed, width, text),
             Value::Int => text.push_str("Int"),
-            Value::Nat => text.push_str("Nat"),
             Value::Io(result) => {
                 text.push_str("IO(");
                 self.write(result, Place::Whole, text);
@@ -63,6 +62,9 @@ impl Checker<'_> {
                 });
             }
             Value::Where(constrained) => {
+                if let Some(name) = self.constant_name(constrained) {
+                    return text.push_str(name);
+                }
                 parenthesized(place > Place::Parameter, text, |text| {
                     self.write_constrained(constrained, text);
                 });
@@ -136,6 +138,27 @@ impl Checker<'_> {
         }
     }
     /// Writes a constrained type with its condition as it was written.
+    /// The name of a constant that is a constrained type, such as `Nat`.
+    fn constant_name(&self, constrained: &Constrained) -> Option<&str> {
+        let Location { file, id } = constrained.condition;
+        let mut declarations = self.sources[file].declarations.iter();
+        declarations.find_map(|declaration| {
+            let Declaration::Const(binding) = declaration else {
+                return None;
+            };
+            let at = |id| Location { file, id };
+            let mut value = at(binding.initializer);
+            while let ExprKind::Group { expression, .. } = self.kind(value) {
+                value = at(*expression);
+            }
+            match (self.kind(value), self.kind(at(binding.pattern))) {
+                (ExprKind::Where { condition, .. }, ExprKind::Name(name)) if *condition == id => {
+                    Some(name.text)
+                }
+                _ => None,
+            }
+        })
+    }
     fn write_constrained(&self, constrained: &Constrained, text: &mut String) {
         if let Some((name, _)) = self.named_type(constrained.subject) {
             let _ = write!(text, "({}: ", self.part_name(name));

@@ -3,6 +3,7 @@
 use crate::arithmetic::Formula;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
+use crate::entailment::Answer;
 use crate::facts::{Proof, Terms};
 use crate::numbers::ObligationKind;
 use crate::operators::truth;
@@ -143,6 +144,16 @@ impl Checker<'_> {
             return;
         }
         let value = self.attempt(|checker| checker.evaluate(at, environment));
+        self.prove_meets(ty, span, value, environment);
+    }
+    /// Reports a value that doesn't meet the conditions of a type, or might not.
+    pub(crate) fn prove_meets(
+        &mut self,
+        ty: &ValueRef,
+        span: Span,
+        value: Option<ValueRef>,
+        environment: &Environment,
+    ) {
         let value = value.unwrap_or_else(|| Rc::new(Value::Later));
         if self.meets_directly(ty, &value) == Some(false) {
             let ty = self.show(ty);
@@ -153,6 +164,38 @@ impl Checker<'_> {
         });
         let ty = self.show(ty);
         self.require_proof(proof, DiagnosticKind::MaybeUnmetCondition { ty }, span);
+    }
+    /// Checks what a name in `∀` stands for, once that is decided.
+    pub(crate) fn check_choice(&mut self, ty: &ValueRef, span: Span, choice: &ValueRef) {
+        let choice = self.force(choice);
+        if matches!(*self.normal(ty), Value::Where(_))
+            && !matches!(*choice, Value::Meta(_) | Value::Unknown)
+        {
+            self.prove_meets(ty, span, Some(choice), &Environment::default());
+        }
+    }
+    /// Whether a value meets the conditions of its type, without reporting anything.
+    pub(crate) fn can_choose(&mut self, ty: &ValueRef, choice: &ValueRef) -> Answer {
+        let choice = self.force(choice);
+        if !matches!(*self.normal(ty), Value::Where(_)) {
+            return Answer::Yes;
+        }
+        if matches!(*choice, Value::Meta(_) | Value::Unknown) {
+            return Answer::Open;
+        }
+        match self.meets_directly(ty, &choice) {
+            Some(true) => return Answer::Yes,
+            Some(false) => return Answer::No,
+            None => {}
+        }
+        let proof = self.find_proof(&Environment::default(), |checker, terms| {
+            checker.meets(terms, ty, &choice, false)
+        });
+        if proof == Proof::Found {
+            Answer::Yes
+        } else {
+            Answer::Later
+        }
     }
     /// Whether two constrained types have the same values, if their bases do.
     pub(crate) fn have_same_conditions(&mut self, left: &ValueRef, right: &ValueRef) -> bool {

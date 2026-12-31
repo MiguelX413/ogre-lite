@@ -153,7 +153,8 @@ impl Checker<'_> {
             self.note_unknown();
             return unknown;
         };
-        let ty = self.look(&ty, span);
+        let whole = self.look_whole(&ty, span);
+        let ty = self.unconstrained(&whole);
         if let Value::New {
             definition,
             arguments,
@@ -167,7 +168,7 @@ impl Checker<'_> {
             self.refer(self.at(id), Some(definition.name));
             return function(contents, ty);
         }
-        if let Some(conversion) = self.conversion(id, &ty, member.text) {
+        if let Some(conversion) = self.conversion(id, &whole, member.text) {
             return conversion;
         }
         match &*self.unwrap(&ty, span) {

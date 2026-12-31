@@ -54,7 +54,8 @@ impl Class {
 /// The head of an instance, `∀A where A is Num. Class(Type)`.
 #[derive(Debug)]
 pub(crate) struct Instance {
-    pub(crate) names: Vec<Location>,
+    /// The names after each `∀`, with their types.
+    pub(crate) names: Vec<(Location, ValueRef)>,
     pub(crate) conditions: Vec<Location>,
     pub(crate) class: DeclarationId,
     /// The class without its last argument.
@@ -343,7 +344,7 @@ impl Checker<'_> {
         }
         if !self.has_failed() {
             let instance = Instance {
-                names: names.into_iter().map(|(name, _)| name).collect(),
+                names,
                 conditions,
                 class: constraint.class,
                 callee,
@@ -372,7 +373,7 @@ impl Checker<'_> {
         }
         let mut environment = Environment::default();
         for name in &instance.names {
-            environment = environment.with(*name, variable(*name));
+            environment = environment.with(name.0, variable(name.0));
         }
         self.context.environment = environment.clone();
         let mut given = Vec::new();
