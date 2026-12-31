@@ -7,6 +7,7 @@ use crate::infer::function;
 use crate::members::Target;
 use crate::numbers::{ObligationKind, fits};
 use crate::proofs::Claim;
+use crate::stuck::Step;
 use crate::value::{Location, Value, ValueRef};
 use ast::{Binding, Declaration, ExprId, ExprKind};
 use num_bigint::{BigInt, Sign};
@@ -56,6 +57,7 @@ impl Checker<'_> {
             .insert(self.at(id), Target::Convert(conversion));
         self.operands.insert(self.at(id), Rc::clone(ty));
         let source = self.open_type(span);
+        self.converted.insert(self.at(id), Rc::clone(&source));
         self.require(&source, span, ObligationKind::Converted);
         if conversion == Conversion::Exact {
             self.claim(&source, span, Claim::Fits(id));
@@ -157,8 +159,17 @@ impl Checker<'_> {
         argument: &ValueRef,
     ) -> Result<Value, Stop> {
         let argument = self.force(argument);
-        let (Value::Number(number), Some(ty)) = (&*argument, self.operands.get(&at)) else {
+        let (Some(ty), Some(from)) = (self.operands.get(&at), self.converted.get(&at)) else {
             return Ok(Value::Later);
+        };
+        let Value::Number(number) = &*argument else {
+            return Ok(Step::Convert {
+                conversion,
+                from: Rc::clone(from),
+                to: Rc::clone(ty),
+                argument,
+            }
+            .into());
         };
         let holds = self.holds(ty, number);
         Ok(match (conversion, holds) {

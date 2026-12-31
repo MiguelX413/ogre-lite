@@ -6,6 +6,7 @@ use crate::entailment::Answer;
 use crate::members::Target;
 use crate::operators::{boolean, truth};
 use crate::patterns::Fit;
+use crate::stuck::Step;
 use crate::value::{Environment, Lazy, Location, NewType, Part, Value, ValueRef, Variable};
 use ast::{CompoundOp, Declaration, ExprId, ExprKind};
 use num_bigint::Sign;
@@ -23,6 +24,24 @@ pub(crate) enum Stop {
     DependsOnItself,
     /// This needs a constant whose value depends on itself, which is reported there.
     Circular,
+}
+
+/// What happens when `pattern => body` is called.
+enum Called {
+    Result(ValueRef),
+    /// The pattern doesn't fit.
+    Unfit,
+    /// The argument isn't known well enough.
+    Unclear,
+}
+
+/// A call whose result can't be known without knowing more about the function or argument.
+fn unclear(function: &ValueRef, argument: &ValueRef) -> Value {
+    Step::Call {
+        function: Rc::clone(function),
+        argument: Rc::clone(argument),
+    }
+    .into()
 }
 
 /// The type of an argument, with the names that it gives to the result type.
@@ -112,6 +131,9 @@ impl Checker<'_> {
                         let value = values.get(*index).cloned();
                         return Ok(value.unwrap_or_else(|| Rc::new(Value::Unknown)));
                     }
+                    (open, Some(Target::Part(index))) if open.is_open() => {
+                        Step::Part(Rc::clone(&base), *index).into()
+                    }
                     _ => Value::Later,
                 }
             }
@@ -186,7 +208,17 @@ impl Checker<'_> {
         match truth(&self.force(&condition)) {
             Some(true) => self.evaluate(then_branch, environment),
             Some(false) => self.evaluate(else_branch, environment),
-            None => Ok(Rc::new(Value::Later)),
+            None => {
+                let branch = |at| Lazy::Waiting(at, environment.clone());
+                Ok(Rc::new(
+                    Step::If {
+                        condition,
+                        then_branch: branch(then_branch),
+                        else_branch: branch(else_branch),
+                    }
+                    .into(),
+                ))
+            }
         }
     }
     fn evaluate_parts(
@@ -283,17 +315,12 @@ impl Checker<'_> {
                 let Some(entry) = environment.find(name) else {
                     return Ok(Rc::new(Value::Later));
                 };
-                let lazy = entry.value.borrow().clone();
-                let value = match lazy {
-                    Lazy::Ready(value) => return Ok(value),
-                    Lazy::Waiting(at, environment) => self.evaluate(at, &environment)?,
-                    Lazy::Part {
-                        pattern,
-                        value,
-                        environment,
-                    } => self.evaluate_part_of(name, pattern, value, &environment)?,
-                };
-                *entry.value.borrow_mut() = Lazy::Ready(Rc::clone(&value));
+                let lazy = entry.borrow().clone();
+                let value = self.compute_lazy(&lazy)?;
+                // What isn't known yet can depend on types that aren't decided.
+                if !matches!(*value, Value::Later) {
+                    *entry.borrow_mut() = Lazy::Ready(Rc::clone(&value));
+                }
                 Ok(value)
             }
             Some(Definition::Declaration(index)) => self.declaration_value(at.file, index),
@@ -318,6 +345,45 @@ impl Checker<'_> {
             })),
         }
     }
+    pub(crate) fn compute_lazy(&mut self, lazy: &Lazy) -> Result<ValueRef, Stop> {
+        match lazy {
+            Lazy::Ready(value) => Ok(Rc::clone(value)),
+            Lazy::Waiting(at, environment) => self.evaluate(*at, environment),
+            Lazy::Part {
+                name,
+                pattern,
+                value,
+                environment,
+            } => self.evaluate_part_of(*name, *pattern, *value, environment),
+            Lazy::Named(name, lazy) => {
+                let value = self.compute_lazy(lazy)?;
+                let is_unclear = match &*value {
+                    Value::Later => true,
+                    Value::Stuck(stuck) => matches!(stuck.step, Step::Call { .. }),
+                    _ => false,
+                };
+                if is_unclear && self.is_ordinary(*name) {
+                    return self.compute_lazy(&variable(*name));
+                }
+                Ok(value)
+            }
+        }
+    }
+    /// Whether a name stands for something other than a type or a function.
+    fn is_ordinary(&self, name: Location) -> bool {
+        self.locals.get(&name).is_some_and(|ty| {
+            let ty = self.force(ty);
+            !ty.is_later()
+                && !matches!(
+                    *ty,
+                    Value::Unknown
+                        | Value::Meta(_)
+                        | Value::Universe(_)
+                        | Value::Function { .. }
+                        | Value::ForAll(_)
+                )
+        })
+    }
     /// The value of a declaration, computed the first time it is needed.
     pub(crate) fn declaration_value(
         &mut self,
@@ -333,7 +399,7 @@ impl Checker<'_> {
             Progress::New => {}
         }
         let signature = self.signature(file, index);
-        if matches!(*signature, Value::Unknown | Value::Later) {
+        if matches!(*signature, Value::Unknown) || signature.is_later() {
             return Ok(signature);
         }
         let value = match &self.sources[file].declarations[index] {
@@ -394,10 +460,11 @@ impl Checker<'_> {
             Value::Closure {
                 closure,
                 environment,
-            } => {
-                let result = self.call_closure(*closure, environment, argument)?;
-                return Ok(result.unwrap_or_else(|| Rc::new(Value::Unknown)));
-            }
+            } => match self.call_closure(*closure, environment, argument)? {
+                Called::Result(result) => return Ok(result),
+                Called::Unfit => Value::Unknown,
+                Called::Unclear => unclear(&function, argument),
+            },
             Value::Match {
                 closures: at,
                 environment,
@@ -405,8 +472,10 @@ impl Checker<'_> {
                 if let ExprKind::Match { closures, .. } = self.kind(*at) {
                     for closure in closures {
                         let closure = at.sibling(*closure);
-                        if let Some(result) = self.call_closure(closure, environment, argument)? {
-                            return Ok(result);
+                        match self.call_closure(closure, environment, argument)? {
+                            Called::Result(result) => return Ok(result),
+                            Called::Unfit => {}
+                            Called::Unclear => return Ok(Rc::new(unclear(&function, argument))),
                         }
                     }
                 }
@@ -476,30 +545,31 @@ impl Checker<'_> {
                 function: Rc::clone(&function),
                 argument: Rc::clone(argument),
             },
+            Value::Stuck(_) => unclear(&function, argument),
             _ => Value::Later,
         }))
     }
-    /// Calls `pattern => body`, or returns `None` if the pattern doesn't fit.
+    /// Calls `pattern => body`.
     fn call_closure(
         &mut self,
         closure: Location,
         environment: &Environment,
         argument: &ValueRef,
-    ) -> Result<Option<ValueRef>, Stop> {
+    ) -> Result<Called, Stop> {
         let ExprKind::Closure {
             parameter, body, ..
         } = self.kind(closure)
         else {
-            return Ok(Some(Rc::new(Value::Later)));
+            return Ok(Called::Result(Rc::new(Value::Later)));
         };
         let environment = match self.fit(closure.sibling(*parameter), argument, environment) {
             Fit::Yes(environment) => environment,
-            Fit::No => return Ok(None),
-            Fit::Unclear => return Ok(Some(Rc::new(Value::Later))),
+            Fit::No => return Ok(Called::Unfit),
+            Fit::Unclear => return Ok(Called::Unclear),
         };
         let body = closure.sibling(*body);
         self.nested(|checker| checker.evaluate(body, &environment))
-            .map(Some)
+            .map(Called::Result)
     }
     /// Computes something inside a call, unless there are too many around it.
     pub(crate) fn nested(

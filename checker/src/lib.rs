@@ -16,6 +16,7 @@
 //! ```
 
 mod actions;
+mod arithmetic;
 mod blocks;
 mod classes;
 mod conversions;
@@ -26,6 +27,7 @@ mod display;
 mod entailment;
 mod evaluate;
 mod examples;
+mod facts;
 pub use examples::{check_example, example_problems, problems_in_example};
 mod generics;
 mod infer;
@@ -38,6 +40,7 @@ mod patterns;
 mod problems;
 mod proofs;
 mod stated;
+mod stuck;
 mod supplied;
 mod unify;
 mod value;
@@ -113,5 +116,7 @@ fn grow<T>(step: impl FnOnce() -> T) -> T {
     stacker::maybe_grow(64 * 1024, 1024 * 1024, step)
 }
 
+#[cfg(test)]
+mod proof_tests;
 #[cfg(test)]
 mod tests;

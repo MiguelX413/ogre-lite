@@ -6,6 +6,7 @@ use crate::evaluate::{Stop, variable};
 use crate::infer::unit;
 use crate::members::Target;
 use crate::numbers::{ObligationKind, parse};
+use crate::stuck::Step;
 use crate::value::{Environment, Lazy, Location, Part, Value, ValueRef};
 use ast::{ExprId, ExprKind};
 use num_bigint::BigInt;
@@ -165,11 +166,19 @@ impl Checker<'_> {
         &mut self,
         at: Location,
         elements: &[ExprId],
-        value: &Value,
+        value: &ValueRef,
         environment: &Environment,
     ) -> Fit {
-        let Value::Tuple(values) = value else {
-            return Fit::Unclear;
+        let parts;
+        let values = match &**value {
+            Value::Tuple(values) => values,
+            _ if value.is_open() => {
+                parts = (0..elements.len())
+                    .map(|index| Rc::new(Step::Part(Rc::clone(value), index).into()))
+                    .collect();
+                &parts
+            }
+            _ => return Fit::Unclear,
         };
         let mut environment = environment.clone();
         let mut unclear = false;
@@ -191,27 +200,31 @@ impl Checker<'_> {
         }
     }
 
-    /// Gives the names in the pattern of a `let` values that are computed when needed.
+    /// Gives the names in the pattern of a `let` values that are computed when needed, and
+    /// that `wrap` can change.
     pub(crate) fn bind(
         &self,
         pattern: Location,
         value: Location,
         environment: &Environment,
+        wrap: impl Fn(Location, Box<Lazy>) -> Lazy,
     ) -> Environment {
         let mut result = environment.clone();
         let mut pending = vec![pattern];
         while let Some(at) = pending.pop() {
             match self.kind(at) {
                 ExprKind::Name(_) if at == pattern => {
-                    return environment.with(at, Lazy::Waiting(value, environment.clone()));
+                    let lazy = Lazy::Waiting(value, environment.clone());
+                    return environment.with(at, wrap(at, Box::new(lazy)));
                 }
                 ExprKind::Name(_) => {
                     let part = Lazy::Part {
+                        name: at,
                         pattern,
                         value,
                         environment: environment.clone(),
                     };
-                    result = result.with(at, part);
+                    result = result.with(at, wrap(at, Box::new(part)));
                 }
                 ExprKind::Group { expression, .. } | ExprKind::Typed { expression, .. } => {
                     pending.push(at.sibling(*expression));
@@ -238,7 +251,7 @@ impl Checker<'_> {
         let Fit::Yes(names) = self.fit(pattern, &value, &Environment::default()) else {
             return Ok(Rc::new(Value::Later));
         };
-        let entry = names.find(name).map(|entry| entry.value.borrow().clone());
+        let entry = names.find(name).map(|entry| entry.borrow().clone());
         Ok(match entry {
             Some(Lazy::Ready(value)) => value,
             _ => Rc::new(Value::Later),

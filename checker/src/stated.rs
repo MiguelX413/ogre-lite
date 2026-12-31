@@ -88,7 +88,7 @@ impl Checker<'_> {
             if *in_parameter && let Some(span) = self.decided_by_body.get(meta).copied() {
                 let ty = Rc::new(Value::Meta(*meta));
                 let is_known = !self.any(&ty, &|value| {
-                    matches!(value, Value::Meta(_) | Value::Unknown | Value::Later)
+                    value.is_later() || matches!(value, Value::Meta(_) | Value::Unknown)
                 });
                 let ty = is_known.then(|| self.show(&ty));
                 self.report(DiagnosticKind::ParameterTypeNeeded { ty }, span);

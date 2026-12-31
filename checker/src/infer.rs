@@ -45,9 +45,13 @@ impl Checker<'_> {
                 ..
             } => {
                 self.condition(*condition);
-                self.check(*then_branch, expected);
+                self.where_given(*condition, true, |checker| {
+                    checker.check(*then_branch, expected);
+                });
                 if let Some(branch) = else_branch {
-                    self.check(branch.expression, expected);
+                    self.where_given(*condition, false, |checker| {
+                        checker.check(branch.expression, expected);
+                    });
                 } else {
                     self.report(DiagnosticKind::MissingElse, self.span(id));
                 }
@@ -185,6 +189,23 @@ impl Checker<'_> {
     pub(crate) fn condition(&mut self, id: ExprId) {
         self.check(id, &boolean_type());
     }
+    /// Remembers the result of a condition for what follows.
+    pub(crate) fn given(&mut self, condition: ExprId, result: bool) {
+        let condition = self.at(condition);
+        self.context.environment = self.context.environment.given(condition, result);
+    }
+    /// Checks something that only runs if a condition has a certain result.
+    pub(crate) fn where_given(
+        &mut self,
+        condition: ExprId,
+        result: bool,
+        check: impl FnOnce(&mut Self),
+    ) {
+        let outer = self.context.environment.clone();
+        self.given(condition, result);
+        check(self);
+        self.context.environment = outer;
+    }
     fn infer_name(&mut self, id: ExprId, name: &Name<'_>) -> ValueRef {
         let at = self.at(id);
         let span = self.span(id);
@@ -263,7 +284,7 @@ impl Checker<'_> {
             return (1, Rc::new(Value::Unknown));
         };
         let value = self.value(id);
-        if self.any(&value, &|value| matches!(value, Value::Later)) {
+        if self.any(&value, &Value::is_later) {
             self.note_later(self.span(id));
         }
         (level, value)

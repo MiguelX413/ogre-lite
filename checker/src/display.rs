@@ -39,7 +39,7 @@ impl Checker<'_> {
             return;
         }
         crate::grow(|| match &*self.force(value) {
-            Value::Unknown | Value::Later | Value::Meta(_) => text.push('_'),
+            Value::Unknown | Value::Later | Value::Stuck(_) | Value::Meta(_) => text.push('_'),
             Value::Universe(level) => text.extend(std::iter::repeat_n('$', *level)),
             Value::Integer { signed, width } => self.write_integer(*signed, width, text),
             Value::Int => text.push_str("Int"),

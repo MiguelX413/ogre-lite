@@ -1,4 +1,5 @@
 use crate::classes::{Constraint, DeclarationId};
+use crate::stuck::Stuck;
 use ast::ExprId;
 use num_bigint::BigInt;
 use resolver::Builtin;
@@ -21,6 +22,8 @@ pub(crate) enum Value {
     Unknown,
     /// Something that a later version will support. It fits anything.
     Later,
+    /// Something that depends on a value that isn't known, such as `n + 1`.
+    Stuck(Stuck),
     /// A type to be worked out, by its index in the checker.
     Meta(usize),
     /// `$`, `$$`, and so on.
@@ -132,15 +135,21 @@ pub(crate) struct Part {
     pub(crate) ty: ValueRef,
 }
 
-/// The values of the local names in scope, innermost first.
+/// The values of the local names in scope and the conditions known there, innermost first.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Environment(Option<Rc<Entry>>);
 
 #[derive(Debug)]
 pub(crate) struct Entry {
-    name: Location,
-    pub(crate) value: RefCell<Lazy>,
-    next: Environment,
+    pub(crate) kind: EntryKind,
+    pub(crate) next: Environment,
+}
+
+#[derive(Debug)]
+pub(crate) enum EntryKind {
+    Name(Location, RefCell<Lazy>),
+    /// A condition that has this result, in the environment around it.
+    Fact(Location, bool),
 }
 
 /// A value that is only computed when something needs it.
@@ -150,13 +159,20 @@ pub(crate) enum Lazy {
     Waiting(Location, Environment),
     /// A name in a pattern, whose value is a part of another one.
     Part {
+        name: Location,
         pattern: Location,
         value: Location,
         environment: Environment,
     },
+    /// A name in the code being checked, which stands for itself if its value can't be computed.
+    Named(Location, Box<Lazy>),
 }
 
 impl Value {
+    /// Whether this can't be used as a type yet.
+    pub(crate) fn is_later(&self) -> bool {
+        matches!(self, Self::Later | Self::Stuck(_))
+    }
     /// Whether this is a type of whole numbers.
     pub(crate) fn has_numbers(&self) -> bool {
         matches!(self, Self::Int | Self::Nat | Self::Integer { .. })
@@ -173,21 +189,24 @@ impl Environment {
         }
     }
     pub(crate) fn with(&self, name: Location, value: Lazy) -> Self {
-        Self(Some(Rc::new(Entry {
-            name,
-            value: RefCell::new(value),
-            next: self.clone(),
-        })))
+        self.entry(EntryKind::Name(name, RefCell::new(value)))
     }
-    pub(crate) fn find(&self, name: Location) -> Option<Rc<Entry>> {
-        let mut entry = self.0.as_ref();
-        while let Some(current) = entry {
-            if current.name == name {
-                return Some(Rc::clone(current));
-            }
-            entry = current.next.0.as_ref();
-        }
-        None
+    /// Remembers the result of a condition.
+    pub(crate) fn given(&self, condition: Location, result: bool) -> Self {
+        self.entry(EntryKind::Fact(condition, result))
+    }
+    fn entry(&self, kind: EntryKind) -> Self {
+        let next = self.clone();
+        Self(Some(Rc::new(Entry { kind, next })))
+    }
+    pub(crate) fn entries(&self) -> impl Iterator<Item = &Rc<Entry>> {
+        std::iter::successors(self.0.as_ref(), |entry| entry.next.0.as_ref())
+    }
+    pub(crate) fn find(&self, name: Location) -> Option<&RefCell<Lazy>> {
+        self.entries().find_map(|entry| match &entry.kind {
+            EntryKind::Name(found, value) if *found == name => Some(value),
+            _ => None,
+        })
     }
 }
 

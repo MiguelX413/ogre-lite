@@ -94,9 +94,13 @@ impl Checker<'_> {
             self.expect(result, &unit(), self.span(id));
         }
         crate::grow(|| {
-            self.check_step(*then_branch, maker, result);
+            self.where_given(*condition, true, |checker| {
+                checker.check_step(*then_branch, maker, result);
+            });
             if let Some(branch) = else_branch {
-                self.check_step(branch.expression, maker, result);
+                self.where_given(*condition, false, |checker| {
+                    checker.check_step(branch.expression, maker, result);
+                });
             }
         });
     }

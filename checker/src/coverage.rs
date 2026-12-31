@@ -261,7 +261,7 @@ impl Checker<'_> {
         let steps = self.context.steps;
         let contents = self.contents(definition, arguments).ok();
         self.context.steps = steps;
-        contents.filter(|contents| !matches!(**contents, Value::Unknown | Value::Later))
+        contents.filter(|contents| !matches!(**contents, Value::Unknown) && !contents.is_later())
     }
 
     /// Finds a value that fits the wanted patterns and none of the rows.

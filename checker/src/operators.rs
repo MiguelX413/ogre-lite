@@ -5,7 +5,8 @@ use crate::evaluate::Stop;
 use crate::infer::function;
 use crate::numbers::{NumberOperator, ObligationKind, fits};
 use crate::proofs::Claim;
-use crate::value::{Environment, Location, Value, ValueRef};
+use crate::stuck::Step;
+use crate::value::{Environment, Lazy, Location, Value, ValueRef};
 use ast::{BinaryOp, ComparisonOp, ExprId, ExprKind, Operator, UnaryOp};
 use num_bigint::{BigInt, Sign};
 use std::rc::Rc;
@@ -60,7 +61,9 @@ impl Checker<'_> {
     ) -> ValueRef {
         if matches!(op, BinaryOp::AndAnd | BinaryOp::OrOr) {
             self.check(left, &boolean_type());
-            self.check(right, &boolean_type());
+            self.where_given(left, op == BinaryOp::AndAnd, |checker| {
+                checker.check(right, &boolean_type());
+            });
             return boolean_type();
         }
         let ty = self.infer(left);
@@ -117,6 +120,9 @@ impl Checker<'_> {
         Ok(Rc::new(match self.kind(at) {
             ExprKind::Unary { op, operand, .. } => {
                 let operand = self.evaluate(inner(*operand), environment)?;
+                if *op == UnaryOp::Plus {
+                    return Ok(operand);
+                }
                 self.compute_unary(at, *op, &operand)?
             }
             ExprKind::Binary {
@@ -128,7 +134,12 @@ impl Checker<'_> {
                         return self.evaluate(inner(*right), environment);
                     }
                     (BinaryOp::AndAnd | BinaryOp::OrOr, Some(_)) => return Ok(left),
-                    (BinaryOp::AndAnd | BinaryOp::OrOr, None) => Value::Later,
+                    (BinaryOp::AndAnd | BinaryOp::OrOr, None) => Step::Short {
+                        continues_if: *op == BinaryOp::AndAnd,
+                        left,
+                        right: Lazy::Waiting(inner(*right), environment.clone()),
+                    }
+                    .into(),
                     _ => {
                         let right = self.evaluate(inner(*right), environment)?;
                         self.compute(at, Operator::Binary(*op), &left, &right)?
@@ -137,15 +148,29 @@ impl Checker<'_> {
             }
             ExprKind::CompareChain { first, links } => {
                 let mut left = self.evaluate(inner(*first), environment)?;
+                let mut all = Rc::new(boolean(true));
                 for link in links {
                     let right = self.evaluate(inner(link.next), environment)?;
                     let result = self.compute(at, Operator::Comparison(link.op), &left, &right)?;
-                    if truth(&result) != Some(true) {
-                        return Ok(Rc::new(result));
+                    let result = Rc::new(result);
+                    match (truth(&all), truth(&result)) {
+                        (_, Some(false)) => return Ok(result),
+                        (_, Some(true)) => {}
+                        (Some(_), None) => all = result,
+                        (None, None) => {
+                            all = Rc::new(
+                                Step::Short {
+                                    continues_if: true,
+                                    left: all,
+                                    right: Lazy::Ready(result),
+                                }
+                                .into(),
+                            );
+                        }
                     }
                     left = right;
                 }
-                boolean(true)
+                return Ok(all);
             }
             _ => Value::Later,
         }))
@@ -161,7 +186,7 @@ impl Checker<'_> {
     ) -> Result<Value, Stop> {
         let (left, right) = (self.force(left), self.force(right));
         let (Value::Number(left), Value::Number(right)) = (&*left, &*right) else {
-            return Ok(Value::Later);
+            return Ok(self.stuck_operator(at, operator, left, right));
         };
         let op = match operator {
             Operator::Binary(op) => op,
@@ -200,6 +225,34 @@ impl Checker<'_> {
         };
         self.wrap(at, result)
     }
+    fn stuck_operator(
+        &self,
+        at: Location,
+        operator: Operator,
+        left: ValueRef,
+        right: ValueRef,
+    ) -> Value {
+        if let Operator::Binary(op @ (BinaryOp::AndAnd | BinaryOp::OrOr)) = operator {
+            let right = Lazy::Ready(right);
+            let continues_if = op == BinaryOp::AndAnd;
+            return Step::Short {
+                continues_if,
+                left,
+                right,
+            }
+            .into();
+        }
+        match self.operands.get(&at) {
+            Some(ty) => Step::Binary {
+                operator,
+                ty: Rc::clone(ty),
+                left,
+                right,
+            }
+            .into(),
+            None => Value::Later,
+        }
+    }
     pub(crate) fn compute_unary(
         &mut self,
         at: Location,
@@ -208,7 +261,20 @@ impl Checker<'_> {
     ) -> Result<Value, Stop> {
         let operand = self.force(operand);
         let Value::Number(number) = &*operand else {
-            return Ok(Value::Later);
+            let ty = self.operands.get(&at).cloned();
+            return Ok(match (op, ty) {
+                (UnaryOp::Not, _) => Step::Not(operand).into(),
+                (UnaryOp::Minus | UnaryOp::Tilde, Some(ty)) => {
+                    let inverts = op == UnaryOp::Tilde;
+                    Step::Negate {
+                        inverts,
+                        ty,
+                        operand,
+                    }
+                    .into()
+                }
+                _ => Value::Later,
+            });
         };
         match op {
             UnaryOp::Plus => Ok(Value::Number(number.clone())),

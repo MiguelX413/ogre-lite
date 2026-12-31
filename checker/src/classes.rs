@@ -288,7 +288,7 @@ impl Checker<'_> {
                 }
                 parts.iter().all(|part| part.name.is_some())
             }
-            Value::Unknown | Value::Later => true,
+            Value::Unknown | Value::Later | Value::Stuck(_) => true,
             _ => false,
         };
         if !is_named {
@@ -325,7 +325,7 @@ impl Checker<'_> {
             return;
         };
         for argument in &constraint.arguments {
-            if self.any(argument, &|value| matches!(value, Value::Later)) {
+            if self.any(argument, &Value::is_later) {
                 self.note_later(self.span(head));
             }
         }

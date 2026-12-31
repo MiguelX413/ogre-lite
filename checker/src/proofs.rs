@@ -1,12 +1,15 @@
-//! Checks what must be proven, such as that a divisor isn't zero. For now this only works
-//! where the compiler can compute the numbers.
+//! Checks what must be proven, such as that a divisor isn't zero.
 
+use crate::arithmetic::{Formula, Linear};
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
+use crate::facts::Proof;
 use crate::numbers::ObligationKind;
+use crate::operators::truth;
 use crate::value::{Environment, Value, ValueRef};
 use ast::{ExprId, ExprKind};
 use num_bigint::{BigInt, Sign};
+use std::rc::Rc;
 use syntax::Span;
 
 /// Something that must be proven about an operation.
@@ -18,6 +21,8 @@ pub(crate) enum Claim {
     NotBelowZero(Option<(ExprId, ExprId)>),
     /// The argument of this conversion fits in its type.
     Fits(ExprId),
+    /// The condition of a `claim` is true.
+    Stated(ExprId),
 }
 
 impl Checker<'_> {
@@ -52,44 +57,126 @@ impl Checker<'_> {
         if !ty.has_numbers() {
             return;
         }
-        let (holds, span, problem) = match claim {
-            Claim::Nonzero(divisor) => {
-                let divisor = divisor.and_then(|id| self.number(id, environment));
-                let holds = divisor.map(|divisor| divisor.sign() != Sign::NoSign);
-                (holds, span, DiagnosticKind::DivisionByZero)
-            }
-            Claim::NotBelowZero(_) if !matches!(*ty, Value::Nat) => return,
-            Claim::NotBelowZero(sides) => {
-                let holds = sides.and_then(|(left, right)| {
-                    let left = self.number(left, environment)?;
-                    Some(left >= self.number(right, environment)?)
-                });
-                (holds, span, DiagnosticKind::BelowZero)
-            }
-            Claim::Fits(conversion) => {
-                let at = self.at(conversion);
-                let Some(target) = self.operands.get(&at).cloned() else {
-                    return;
-                };
-                if self.holds_all(&target, &ty) {
-                    return;
-                }
-                let argument = self.arguments.get(&at).copied();
-                let number = argument.and_then(|id| self.number(id, environment));
-                let holds = number.and_then(|number| self.holds(&target, &number));
-                let ty = self.show(&target);
-                let span = argument.map_or(span, |id| self.span(id));
-                (holds, span, DiagnosticKind::NumberOutOfRange { ty })
-            }
+        match claim {
+            Claim::Nonzero(divisor) => self.prove_nonzero(&ty, span, divisor, environment),
+            Claim::NotBelowZero(_) if !matches!(*ty, Value::Nat) => {}
+            Claim::NotBelowZero(sides) => self.prove_not_below_zero(&ty, span, sides, environment),
+            Claim::Fits(conversion) => self.prove_fits(&ty, span, conversion, environment),
+            Claim::Stated(condition) => self.prove_stated(span, condition, environment),
+        }
+    }
+    fn prove_nonzero(
+        &mut self,
+        ty: &ValueRef,
+        span: Span,
+        divisor: Option<ExprId>,
+        environment: &Environment,
+    ) {
+        let Some(divisor) = divisor else {
+            return self.note_later(span);
         };
-        match holds {
-            Some(true) => {}
-            Some(false) => self.report(problem, span),
-            None => self.note_later(span),
+        if let Some(number) = self.known_number(divisor, environment) {
+            if number.sign() == Sign::NoSign {
+                self.report(DiagnosticKind::DivisionByZero, span);
+            }
+            return;
+        }
+        let proof = self.find_proof(environment, |checker, terms| {
+            let mut all = Vec::new();
+            let divisor = checker.number_of(terms, divisor, ty, environment, &mut all);
+            all.push(Formula::equal(&divisor, &Linear::default()));
+            Formula::All(all)
+        });
+        self.require_proof(proof, DiagnosticKind::MaybeDivisionByZero, span);
+    }
+    fn prove_not_below_zero(
+        &mut self,
+        ty: &ValueRef,
+        span: Span,
+        sides: Option<(ExprId, ExprId)>,
+        environment: &Environment,
+    ) {
+        let Some((left, right)) = sides else {
+            return self.note_later(span);
+        };
+        if let Some(left) = self.known_number(left, environment)
+            && let Some(right) = self.known_number(right, environment)
+        {
+            if left < right {
+                self.report(DiagnosticKind::BelowZero, span);
+            }
+            return;
+        }
+        let proof = self.find_proof(environment, |checker, terms| {
+            let mut all = Vec::new();
+            let left = checker.number_of(terms, left, ty, environment, &mut all);
+            let right = checker.number_of(terms, right, ty, environment, &mut all);
+            all.push(Formula::less(left, &right));
+            Formula::All(all)
+        });
+        self.require_proof(proof, DiagnosticKind::MaybeBelowZero, span);
+    }
+    fn prove_fits(
+        &mut self,
+        source: &ValueRef,
+        span: Span,
+        conversion: ExprId,
+        environment: &Environment,
+    ) {
+        let at = self.at(conversion);
+        let Some(target) = self.operands.get(&at).cloned() else {
+            return;
+        };
+        if self.holds_all(&target, source)
+            || self.is_same(&[Rc::clone(&target)], &[Rc::clone(source)])
+        {
+            return;
+        }
+        let Some(argument) = self.arguments.get(&at).copied() else {
+            return self.note_later(span);
+        };
+        let span = self.span(argument);
+        let ty = self.show(&target);
+        if let Some(number) = self.known_number(argument, environment)
+            && let Some(holds) = self.holds(&target, &number)
+        {
+            if !holds {
+                self.report(DiagnosticKind::NumberOutOfRange { ty }, span);
+            }
+            return;
+        }
+        if !self.has_known_range(&target) {
+            return self.note_later(span);
+        }
+        let proof = self.find_proof(environment, |checker, terms| {
+            let mut all = Vec::new();
+            let number = checker.number_of(terms, argument, source, environment, &mut all);
+            all.push(checker.outside(&number, &target, true));
+            Formula::All(all)
+        });
+        self.require_proof(proof, DiagnosticKind::MaybeOutOfRange { ty }, span);
+    }
+    fn prove_stated(&mut self, span: Span, condition: ExprId, environment: &Environment) {
+        let at = self.at(condition);
+        let value = self.attempt(|checker| checker.evaluate(at, environment));
+        if value.is_some_and(|value| truth(&self.force(&value)) == Some(false)) {
+            return self.report(DiagnosticKind::FalseClaim, span);
+        }
+        let proof = self.find_proof(environment, |checker, terms| {
+            let value = checker.evaluate(at, environment);
+            checker.formula(terms, value, false)
+        });
+        self.require_proof(proof, DiagnosticKind::UnprovenClaim, span);
+    }
+    fn require_proof(&mut self, proof: Proof, problem: DiagnosticKind, span: Span) {
+        match proof {
+            Proof::Found => {}
+            Proof::NotFound => self.report(problem, span),
+            Proof::Later => self.note_later(span),
         }
     }
     /// The number that an expression always gives, if the compiler can compute it.
-    fn number(&mut self, id: ExprId, environment: &Environment) -> Option<BigInt> {
+    fn known_number(&mut self, id: ExprId, environment: &Environment) -> Option<BigInt> {
         let value = self.attempt(|checker| checker.evaluate(checker.at(id), environment))?;
         match &*self.force(&value) {
             Value::Number(number) => Some(number.clone()),

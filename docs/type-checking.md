@@ -101,8 +101,32 @@ Some operators need proofs as well. The right side of `/` and `%` can't be zero,
 subtracting `Nat`s can't go below zero. `/` rounds toward zero, so `-7 / 2` is -3, and `%`
 gives what is left, so `-7 % 2` is -1.
 
-For now, the checker only knows what it can compute. `n / 2` is accepted, `n / 0` is an
-error, and `100 / n` is `NotChecked`.
+## Proofs
+
+Whatever needs a proof must have one, or it's an error. Nothing is checked at run time. A proof
+can use the type of a number, and the conditions that are known to hold where it is needed:
+
+```ogre
+const divide_or_zero := (a: U24) => (b: U24) => if b != 0 then a / b else 0;
+const is_small := (a: U24) => (b: U24) => b != 0 && a / b < 10;
+const third := (n: U24) => {
+    claim n / 3 <= n;
+    n / 3
+};
+```
+
+- The branches of an `if` know what its condition was. The right side of `&&` knows that the left
+  one is true, and that of `||` that it's false. The patterns of a `match` say nothing.
+- `claim condition;` must be proven too. The rest of its block can use it.
+- The compiler understands comparisons, `!`, `&&`, `||`, `if`, `+`, `-`, `~`, conversions,
+  multiplying by a constant, and dividing an unsigned number by one, all with the wrapping that
+  happens at run time. So `n + 1 > n` can be proven for an `Int` but not for a `U8`.
+- Of anything else, such as `a * b` or `f(x)`, it only knows the type and that the same expression
+  has the same value each time.
+- It looks inside functions, so `if is_nonzero(n) then 1 / n else 0` works. A function that calls
+  itself is only followed for a few calls.
+- A proof that takes too much work counts as missing. Stating a step in between with `claim` can
+  help.
 
 ## Products, sums and new types
 
@@ -211,9 +235,10 @@ The compiler never runs actions, so their results can't be used in types.
 
 - `==` and `<` on products and sums, unless someone wrote an instance. Later they will work
   whenever they work on all the parts.
-- Conditions after `where`, other than classes, and those after `claim`.
+- Conditions after `where`, other than classes.
 - Types that depend on the value of an argument, such as `(n: Nat) -> U(n)`.
-- Proofs about numbers that the compiler can't compute.
+- `(/)`, `(%)` and `U8::from` as functions, unless `from` always fits. They need a proof for every
+  argument.
 - Numbers with a fraction, strings and characters.
 
 A declaration that uses one of these gets the warning `NotChecked` at the first such place. The

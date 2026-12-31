@@ -118,7 +118,7 @@ a.ogre:1:16: error: this number doesn't fit in `U8`
 a.ogre:2:13: warning: this name is never used
 a.ogre:2:23: error: nothing has this name
 a.ogre:3:7: error: this name is already declared (the other one is at 1:7)
-a.ogre:4:23: warning: the types here aren't checked yet
+a.ogre:4:23: error: this could divide by zero
 a.ogre:5:18: error: expected `)` to match 5:16
 b.ogre:1:20: error: expected `a number`, found `Unit`
 ";

@@ -71,7 +71,7 @@ impl Checker<'_> {
             return true;
         }
         match (&*left, &*right) {
-            (Value::Later, _) | (_, Value::Later) => {
+            (Value::Later | Value::Stuck(_), _) | (_, Value::Later | Value::Stuck(_)) => {
                 self.saw_later = true;
                 true
             }

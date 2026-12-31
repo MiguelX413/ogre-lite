@@ -95,14 +95,26 @@ pub enum DiagnosticKind {
     NumberOutOfRange {
         ty: String,
     },
+    /// Nothing shows that a number fits in the type it is converted to.
+    MaybeOutOfRange {
+        ty: String,
+    },
     /// A conversion of something other than an integer.
     NotConvertible {
         ty: String,
     },
     /// A divisor is zero.
     DivisionByZero,
+    /// Nothing shows that a divisor isn't zero.
+    MaybeDivisionByZero,
     /// A subtraction of `Nat`s has a negative result.
     BelowZero,
+    /// Nothing shows that the result of a subtraction of `Nat`s isn't negative.
+    MaybeBelowZero,
+    /// The condition of a `claim` is false.
+    FalseClaim,
+    /// Nothing shows that the condition of a `claim` is true.
+    UnprovenClaim,
     /// Patterns don't cover every value, such as the one in the example.
     NotCovered {
         example: String,
@@ -127,74 +139,15 @@ pub enum DiagnosticKind {
     Lint(Lint),
 }
 
-impl Display for DiagnosticKind {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+impl DiagnosticKind {
+    /// The message of a problem that is always described in the same way.
+    fn fixed_message(&self) -> Option<&'static str> {
         let message = match self {
-            Self::Mismatch { expected, found } => {
-                return write!(f, "expected `{expected}`, found `{found}`");
-            }
-            Self::ExpectedType { found } => {
-                return write!(f, "expected a type, found a value of type `{found}`");
-            }
-            Self::ExpectedAction { found } => {
-                return write!(f, "expected an action, found `{found}`");
-            }
-            Self::ParameterTypeNeeded { ty: Some(ty) } => {
-                return write!(f, "this must state its type, which seems to be `{ty}`");
-            }
             Self::ParameterTypeNeeded { ty: None } => "this must state its type",
-            Self::NotAFunction { found } => {
-                return write!(f, "this isn't a function, but has type `{found}`");
-            }
-            Self::NumberOutOfRange { ty } => {
-                return write!(f, "this number doesn't fit in `{ty}`");
-            }
-            Self::NotConvertible { ty } => {
-                return write!(f, "only integers can be converted, not `{ty}`");
-            }
-            Self::NotCovered { example } => {
-                return write!(f, "nothing covers `{example}`");
-            }
-            Self::NoNegatives { ty } => {
-                return write!(f, "`{ty}` has no negative numbers");
-            }
-            Self::UnsupportedOperand { ty } => {
-                return write!(f, "this operator can't be used on `{ty}`");
-            }
             Self::MissingElse => "this `if` needs an `else`, since it has to have a value",
-            Self::Lint(lint) => return lint.fmt(f),
             Self::TypeNeeded => "nothing decides the type of this, so it must be stated",
             Self::RecursiveTypeNeeded => {
                 "this refers to itself, so its declaration must state its type"
-            }
-            Self::NoInstance { ty, class } => {
-                return write!(f, "`{ty}` has no instance of `{class}`");
-            }
-            Self::MissingOperation { name } => {
-                return write!(f, "this instance needs a `{name}`");
-            }
-            Self::NothingToInherit { ty } => {
-                return write!(
-                    f,
-                    "`{ty}` isn't a `type`, so it has no contents to take this from"
-                );
-            }
-            Self::FixedOperator { name } => {
-                return write!(
-                    f,
-                    "no class can have `{name}`: {}",
-                    match name.as_str() {
-                        "(&&)" | "(||)" => "it only works on `Bool`",
-                        "(!=)" => "it is always the opposite of `==`",
-                        _ => "it always follows from `<=`",
-                    }
-                );
-            }
-            Self::UnknownOperation { name } => {
-                return write!(f, "the class has no `{name}`");
-            }
-            Self::AmbiguousMember { classes } => {
-                return write!(f, "{classes} both have this, so the class must be named");
             }
             Self::ClassKind => "a class takes a type, so it needs a kind such as `$ -> $`",
             Self::CircularClass => "a class can't require itself, even through another class",
@@ -212,20 +165,114 @@ impl Display for DiagnosticKind {
             Self::WrongSpelling(Spelling::Kind) => {
                 "this is a kind, so it needs a name like `$Name`"
             }
-            Self::NoSuchMember { ty, member } => {
-                return write!(f, "`{ty}` has no `{member}`");
-            }
             Self::ReservedCase => {
                 "a case can't be called `new`, since every `type` has that already"
             }
             Self::RepeatedPart => "another part already has this name",
             Self::DivisionByZero => "this divides by zero",
+            Self::MaybeDivisionByZero => "this could divide by zero",
             Self::BelowZero => "this goes below zero, which a `Nat` can't",
+            Self::MaybeBelowZero => "this could go below zero, which a `Nat` can't",
+            Self::FalseClaim => "this claim is false",
+            Self::UnprovenClaim => "this claim can't be proven",
             Self::CircularConstant => "the value of this constant depends on itself",
             Self::DependsOnItself => "computing this needs its own result",
             Self::TooManySteps => "computing this at compile time takes too many steps",
+            Self::Mismatch { .. }
+            | Self::ExpectedType { .. }
+            | Self::ExpectedAction { .. }
+            | Self::ParameterTypeNeeded { ty: Some(_) }
+            | Self::NotAFunction { .. }
+            | Self::NumberOutOfRange { .. }
+            | Self::MaybeOutOfRange { .. }
+            | Self::NotConvertible { .. }
+            | Self::NotCovered { .. }
+            | Self::NoNegatives { .. }
+            | Self::UnsupportedOperand { .. }
+            | Self::NoInstance { .. }
+            | Self::MissingOperation { .. }
+            | Self::NothingToInherit { .. }
+            | Self::FixedOperator { .. }
+            | Self::UnknownOperation { .. }
+            | Self::AmbiguousMember { .. }
+            | Self::NoSuchMember { .. }
+            | Self::Lint(_) => return None,
         };
-        f.write_str(message)
+        Some(message)
+    }
+}
+
+impl Display for DiagnosticKind {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Mismatch { expected, found } => {
+                write!(f, "expected `{expected}`, found `{found}`")
+            }
+            Self::ExpectedType { found } => {
+                write!(f, "expected a type, found a value of type `{found}`")
+            }
+            Self::ExpectedAction { found } => {
+                write!(f, "expected an action, found `{found}`")
+            }
+            Self::ParameterTypeNeeded { ty: Some(ty) } => {
+                write!(f, "this must state its type, which seems to be `{ty}`")
+            }
+            Self::NotAFunction { found } => {
+                write!(f, "this isn't a function, but has type `{found}`")
+            }
+            Self::NumberOutOfRange { ty } => {
+                write!(f, "this number doesn't fit in `{ty}`")
+            }
+            Self::MaybeOutOfRange { ty } => {
+                write!(f, "this number might not fit in `{ty}`")
+            }
+            Self::NotConvertible { ty } => {
+                write!(f, "only integers can be converted, not `{ty}`")
+            }
+            Self::NotCovered { example } => {
+                write!(f, "nothing covers `{example}`")
+            }
+            Self::NoNegatives { ty } => {
+                write!(f, "`{ty}` has no negative numbers")
+            }
+            Self::UnsupportedOperand { ty } => {
+                write!(f, "this operator can't be used on `{ty}`")
+            }
+            Self::NoInstance { ty, class } => {
+                write!(f, "`{ty}` has no instance of `{class}`")
+            }
+            Self::MissingOperation { name } => {
+                write!(f, "this instance needs a `{name}`")
+            }
+            Self::NothingToInherit { ty } => {
+                write!(
+                    f,
+                    "`{ty}` isn't a `type`, so it has no contents to take this from"
+                )
+            }
+            Self::FixedOperator { name } => {
+                write!(
+                    f,
+                    "no class can have `{name}`: {}",
+                    match name.as_str() {
+                        "(&&)" | "(||)" => "it only works on `Bool`",
+                        "(!=)" => "it is always the opposite of `==`",
+                        _ => "it always follows from `<=`",
+                    }
+                )
+            }
+            Self::UnknownOperation { name } => {
+                write!(f, "the class has no `{name}`")
+            }
+            Self::AmbiguousMember { classes } => {
+                write!(f, "{classes} both have this, so the class must be named")
+            }
+            Self::NoSuchMember { ty, member } => {
+                write!(f, "`{ty}` has no `{member}`")
+            }
+            Self::Lint(lint) => lint.fmt(f),
+            _ => f.write_str(self.fixed_message().unwrap_or_default()),
+        }
     }
 }
 

@@ -3,6 +3,8 @@
 use crate::declarations::Checker;
 use crate::evaluate::Stop;
 use crate::infer::unit;
+use crate::operators::boolean_type;
+use crate::proofs::Claim;
 use crate::value::{Environment, Lazy, Location, NewType, Value, ValueRef};
 use ast::{Binding, ExprId, ExprKind, StmtId, StmtKind};
 use std::rc::Rc;
@@ -39,7 +41,9 @@ impl<'a> Checker<'a> {
             }
             StmtKind::Claim { condition, .. } => {
                 self.condition(*condition);
-                self.note_later(self.span(*condition));
+                let claim = Claim::Stated(*condition);
+                self.claim(&boolean_type(), self.span(*condition), claim);
+                self.given(*condition, true);
             }
             StmtKind::Empty { .. } => {}
             // The parser reports these outside `@{ }`.
@@ -59,7 +63,7 @@ impl<'a> Checker<'a> {
         self.pattern(binding.pattern, &ty);
         self.require_coverage(&ty, vec![binding.pattern], self.span(binding.pattern));
         let value = self.at(binding.initializer);
-        self.context.environment = self.bind(self.at(binding.pattern), value, &outer);
+        self.context.environment = self.bind(self.at(binding.pattern), value, &outer, Lazy::Named);
     }
     fn check_local_type(&mut self, binding: &Binding) {
         let kind = self.kind_of_type(binding);
@@ -133,7 +137,12 @@ impl<'a> Checker<'a> {
         match self.statement(at.file, statement) {
             StmtKind::Let(binding) => {
                 let value = at.sibling(binding.initializer);
-                self.bind(at.sibling(binding.pattern), value, &environment)
+                self.bind(
+                    at.sibling(binding.pattern),
+                    value,
+                    &environment,
+                    |_, value| *value,
+                )
             }
             StmtKind::Type(binding) => {
                 let name = at.sibling(binding.pattern);

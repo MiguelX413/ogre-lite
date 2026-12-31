@@ -83,6 +83,8 @@ pub(crate) struct Checker<'a> {
     pub(crate) members: HashMap<Location, Target>,
     /// The types that operators work on, by the expression with the operator.
     pub(crate) operands: HashMap<Location, ValueRef>,
+    /// The types that conversions convert from, by the function.
+    pub(crate) converted: HashMap<Location, ValueRef>,
     /// What the functions after `::` are called with, by the function.
     pub(crate) arguments: HashMap<Location, ExprId>,
     signatures: Vec<Vec<Progress<ValueRef>>>,
@@ -129,6 +131,7 @@ impl<'a> Checker<'a> {
             referents: HashMap::new(),
             members: HashMap::new(),
             operands: HashMap::new(),
+            converted: HashMap::new(),
             arguments: HashMap::new(),
             signatures: counts
                 .iter()
@@ -269,9 +272,13 @@ impl<'a> Checker<'a> {
     }
     /// Counts some work. Returns false once a declaration has caused too much.
     pub(crate) fn step(&mut self) -> bool {
-        self.context.steps += 1;
-        self.total_steps += 1;
-        if self.total_steps == MAX_TOTAL_STEPS {
+        self.steps(1)
+    }
+    pub(crate) fn steps(&mut self, count: usize) -> bool {
+        let before = self.total_steps;
+        self.context.steps += count;
+        self.total_steps += count;
+        if before < MAX_TOTAL_STEPS && self.total_steps >= MAX_TOTAL_STEPS {
             // Reported once. Everything after this is cut short.
             self.context.steps = MAX_STEPS + 1;
         }
@@ -281,7 +288,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn look(&mut self, value: &ValueRef, span: Span) -> ValueRef {
         let value = self.normal(value);
         match *value {
-            Value::Later => {
+            Value::Later | Value::Stuck(_) => {
                 self.note_later(span);
                 Rc::new(Value::Unknown)
             }
@@ -303,12 +310,16 @@ impl<'a> Checker<'a> {
         &mut self,
         compute: impl FnOnce(&mut Self) -> Result<ValueRef, Stop>,
     ) -> Option<ValueRef> {
+        self.with_own_steps(|checker| compute(checker).ok())
+    }
+    /// Does something with its own limit on steps.
+    pub(crate) fn with_own_steps<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
         let steps = std::mem::take(&mut self.context.steps);
-        let value = compute(self).ok();
+        let result = work(self);
         if self.total_steps < MAX_TOTAL_STEPS {
             self.context.steps = steps;
         }
-        value
+        result
     }
     /// Reports what stopped a computation.
     pub(crate) fn or_report(&mut self, value: Result<ValueRef, Stop>, span: Span) -> ValueRef {
@@ -410,7 +421,7 @@ impl<'a> Checker<'a> {
             ty = self.force(result);
         }
         match *ty {
-            Value::Unknown | Value::Later | Value::Meta(_) => None,
+            Value::Unknown | Value::Later | Value::Stuck(_) | Value::Meta(_) => None,
             Value::Universe(1) => Some(Spelling::Type),
             Value::Universe(_) => Some(Spelling::Kind),
             _ => Some(Spelling::Value),
@@ -486,7 +497,7 @@ impl<'a> Checker<'a> {
         while let Value::Function { result: inner, .. } = &*result {
             result = self.force(inner);
         }
-        if !matches!(*result, Value::Universe(1) | Value::Unknown | Value::Later) {
+        if !matches!(*result, Value::Universe(1) | Value::Unknown) && !result.is_later() {
             let kind = DiagnosticKind::Mismatch {
                 expected: "$".to_owned(),
                 found: self.show(&result),

@@ -1,0 +1,309 @@
+use super::*;
+use parser::parse_file;
+use resolver::resolve;
+use std::fmt::Write;
+
+/// The text that each problem marks, with its message.
+fn problems(source: &str) -> Vec<(String, usize)> {
+    let file = parse_file(source);
+    assert!(!file.has_errors(), "{source}: {:?}", file.diagnostics());
+    check(&file, &resolve(&file))
+        .diagnostics()
+        .iter()
+        .filter(|diagnostic| diagnostic.severity == syntax::Severity::Error)
+        .map(|diagnostic| (diagnostic.kind.to_string(), diagnostic.span.byte_start))
+        .collect()
+}
+#[track_caller]
+fn assert_proven(functions: &[&str]) {
+    for function in functions {
+        let source = format!("const f := {function};");
+        assert_eq!(problems(&source), [], "{source}");
+    }
+}
+#[track_caller]
+fn assert_unproven(functions: &[&str]) {
+    for function in functions {
+        let source = format!("const f := {function};");
+        let problems = problems(&source);
+        assert_eq!(problems.len(), 1, "{source}: {problems:?}");
+        assert!(
+            problems[0].0.contains("could") || problems[0].0.contains("can't be proven"),
+            "{source}: {problems:?}"
+        );
+    }
+}
+
+#[test]
+fn conditions_prove_what_follows_them() {
+    assert_proven(&[
+        "(n: U24) => if n != 0 then 100 / n else 0",
+        "(n: U24) => if n == 0 then 0 else 100 / n",
+        "(n: U24) => if !(n == 0) then 100 / n else 0",
+        "(a: U24) => (n: U24) => n != 0 && a / n > 1",
+        "(a: U24) => (n: U24) => n == 0 || a / n > 1",
+        "(a: Nat) => (b: Nat) => if a >= b then a - b else b - a",
+        "(a: U8) => (b: U8) => if a < b then 100 / b else 0",
+        "(n: U8) => if 3 < n < 9 then 100 / (n - 3) else 1",
+        "(n: U8) => if n == 0 then 0 else if n == 1 then 1 else 100 / (n - 1)",
+        "(p: U8 × U8) => { let (a, b) := p; if p.1 > 0 then a / b else 0 }",
+        "(n: I8) => if n > 0 && n < 8 then U3::from(n) else 0",
+        "(a: Option(U8)) => @{ let x <- a; let y <- if x != 0 then Option::some(9 / x) else a; ret y; }",
+    ]);
+    assert_unproven(&[
+        "(n: U24) => if n != 1 then 100 / n else 0",
+        "(n: U24) => if n != 0 then 0 else 100 / (n + 0)",
+        "(n: U24) => { let m := if n != 0 then n else 5; let k := 100 / m; k / n }",
+        "(a: U24) => (n: U24) => n != 0 || a / n > 1",
+        "(a: U24) => (n: U24) => a / n > 1 && n != 0",
+        "(a: Nat) => (b: Nat) => if a > 0 then a - b else 0",
+    ]);
+    // Only a condition says something. The patterns of a `match` don't.
+    assert_unproven(&["match { (0: U8) => 0, n => 100 / n }"]);
+}
+
+#[test]
+fn results_wrap_around_in_proofs() {
+    assert_proven(&[
+        "(a: U8) => (b: U8) => { claim (a + b) - b == a; }",
+        "(a: U8) => (b: U8) => if b <= a then { claim a - b <= a; }  else ()",
+        // The usual test for overflow.
+        "(a: U8) => (b: U8) => if a + b >= a then U8::from(Int::from(a) + Int::from(b)) else 0",
+        "(n: I8) => if n != -128 then { claim (n < 0) == (-n > 0); } else ()",
+        "(n: U8) => { claim ~n == 255 - n; claim ~(~n) == n; }",
+        "(n: U24) => if n < 256 then { claim U8::wrapping_from(n) == U8::from(n); } else ()",
+        "(n: Int) => { claim n + 1 > n; claim 2 * n != 2 * n + 1; }",
+    ]);
+    assert_unproven(&[
+        "(n: U8) => { claim n + 1 > n; }",
+        "(n: I8) => { claim -n != n || n == 0; }",
+        "(a: U8) => (b: U8) => { claim a - b <= a; }",
+        "(n: U8) => if n >= 200 then 100 / (n + 56) else 0",
+    ]);
+}
+
+#[test]
+fn proofs_follow_names_and_calls() {
+    assert_proven(&[
+        "(n: U8) => { let d := if n == 0 then 1 else n; 100 / d }",
+        "(n: U8) => { let is_safe := n > 4; if is_safe then 100 / (n - 4) else 0 }",
+        "(n: U24) => { let below := top => (n: U24) => n < top; if below(8)(n) then U3::from(n) else 0 }",
+        "(f: U8 -> U8) => (x: U8) => if f(x) > 2 then 9 / f(x) else 0",
+        "(f: U8 -> Bool) => (x: U8) => if f(x) then { claim f(x); } else { claim !f(x); }",
+        "(n: U8) => U7::from(n / 2) + U7::from(n % 100)",
+        "(a: U8) => (b: U8) => if a * b != 0 then 1 / (a * b) else 0",
+        "(o: Option(U8)) => {
+            let d := match { Option::none() => 1, Option::some(n) => n }(o);
+            if d != 0 then 100 / d else 0
+        }",
+    ]);
+    assert_unproven(&[
+        "(f: U8 -> U8) => (x: U8) => if f(x) > 2 then 9 / f(x + 1) else 0",
+        // The two names hold the results of different calls.
+        "(o: Option(U8)) => (p: Option(U8)) => {
+            let get := match { Option::none() => 1, Option::some(n) => n };
+            let a: U8 := get(o);
+            let b: U8 := get(p);
+            if a != 0 then 100 / b else 0
+        }",
+    ]);
+    let source = "const is_even: U8 -> Bool := n => if n == 0 then true else !is_even(n - 1);
+        const f: U8 -> Unit := n => if n == 4 then { claim is_even(n); } else ();";
+    assert_eq!(problems(source), []);
+    let source = "const f: U8 -> Bool := n => f(n + 1) || f(n + 2);
+        const g: U8 -> Unit := n => { claim f(n); };";
+    assert_eq!(problems(source).len(), 1);
+}
+
+#[test]
+fn claims_hold_for_the_rest_of_a_block() {
+    assert_proven(&[
+        "(n: U8) => if n > 5 then { claim n != 0; claim n + 1 > 1 || n == 255; } else ()",
+        "(n: U8) => if n > 5 then @{ claim n > 4; let _ <- Option::some(9 / n); } else @{ }",
+    ]);
+    // One that can't be proven is only reported once.
+    assert_unproven(&["(n: U8) => { claim n != 0; 100 / n }"]);
+    assert_unproven(&["(n: U8) => { let m: U8 := { claim n < 255; 1 }; m }"]);
+    let source = "const f: U8 -> U8 := n => { { claim n == n; }; 100 / n };";
+    assert_eq!(problems(source).len(), 1);
+    let source = "const f: Unit -> Unit := _ => { claim 1 > 2; };";
+    assert_eq!(problems(source), [("this claim is false".to_owned(), 38)]);
+}
+
+/// Makes programs, and works out what they do.
+struct Random {
+    state: u64,
+    signed: bool,
+}
+
+enum Expression {
+    Number(i32),
+    Name(usize),
+    Binary(&'static str, Box<[Expression; 2]>),
+    If(Box<[Expression; 3]>),
+    Not(Box<Expression>),
+}
+
+impl Random {
+    fn below(&mut self, limit: usize) -> usize {
+        self.state ^= self.state << 13_u32;
+        self.state ^= self.state >> 7_u32;
+        self.state ^= self.state << 17_u32;
+        usize::try_from(self.state % u64::try_from(limit).unwrap()).unwrap()
+    }
+    fn literal(&mut self) -> i32 {
+        let number = i32::try_from(self.below(8)).unwrap();
+        if self.signed { number - 4 } else { number }
+    }
+    fn number(&mut self, depth: usize) -> Expression {
+        match self.below(if depth == 0 { 3 } else { 9 }) {
+            0 => Expression::Number(self.literal()),
+            1 | 2 => Expression::Name(self.below(2)),
+            3 => Expression::If(Box::new([
+                self.condition(depth - 1),
+                self.number(depth - 1),
+                self.number(depth - 1),
+            ])),
+            4 => {
+                let op = ["/", "%"][self.below(2)];
+                let divisor = i32::try_from(1 + self.below(3)).unwrap();
+                let sides = [self.number(depth - 1), Expression::Number(divisor)];
+                Expression::Binary(op, Box::new(sides))
+            }
+            _ => {
+                let op = ["+", "-", "*"][self.below(3)];
+                let sides = [self.number(depth - 1), self.number(depth - 1)];
+                Expression::Binary(op, Box::new(sides))
+            }
+        }
+    }
+    fn condition(&mut self, depth: usize) -> Expression {
+        match self.below(if depth == 0 { 3 } else { 6 }) {
+            3 => Expression::Not(Box::new(self.condition(depth - 1))),
+            4 | 5 => {
+                let op = ["&&", "||"][self.below(2)];
+                let sides = [self.condition(depth - 1), self.condition(depth - 1)];
+                Expression::Binary(op, Box::new(sides))
+            }
+            _ => {
+                let op = ["<", "<=", ">", ">=", "==", "!="][self.below(6)];
+                let depth = depth.saturating_sub(1);
+                let mut sides = [self.number(depth), self.number(depth)];
+                // Without a name, both sides would be an `Int`.
+                if !sides.iter().any(Expression::has_type) {
+                    sides[0] = Expression::Name(0);
+                }
+                Expression::Binary(op, Box::new(sides))
+            }
+        }
+    }
+}
+
+impl Expression {
+    /// Whether something in a number decides its type.
+    fn has_type(&self) -> bool {
+        match self {
+            Self::Number(_) | Self::Not(_) => false,
+            Self::Name(_) => true,
+            Self::Binary(_, sides) => sides.iter().any(Self::has_type),
+            Self::If(parts) => parts[1..].iter().any(Self::has_type),
+        }
+    }
+    fn write(&self, text: &mut String) {
+        match self {
+            Self::Number(number) => write!(text, "{number}").unwrap(),
+            Self::Name(name) => text.push_str(["a", "b"][*name]),
+            Self::Binary(op, sides) => {
+                text.push('(');
+                sides[0].write(text);
+                write!(text, " {op} ").unwrap();
+                sides[1].write(text);
+                text.push(')');
+            }
+            Self::If(parts) => {
+                for (word, part) in ["(if ", " then ", " else "].into_iter().zip(&**parts) {
+                    text.push_str(word);
+                    part.write(text);
+                }
+                text.push(')');
+            }
+            Self::Not(inner) => {
+                text.push('!');
+                inner.write(text);
+            }
+        }
+    }
+    /// The value with three bits, or 0 and 1 for `false` and `true`.
+    fn evaluate(&self, names: [i32; 2], signed: bool) -> i32 {
+        match self {
+            Self::Number(number) => *number,
+            Self::Name(name) => names[*name],
+            Self::Binary(op, sides) => {
+                let [left, right] = [0, 1].map(|side: usize| sides[side].evaluate(names, signed));
+                let result = match *op {
+                    "+" => left + right,
+                    "-" => left - right,
+                    "*" => left * right,
+                    "/" => left / right,
+                    "%" => left % right,
+                    "<" => return i32::from(left < right),
+                    "<=" => return i32::from(left <= right),
+                    ">" => return i32::from(left > right),
+                    ">=" => return i32::from(left >= right),
+                    "==" => return i32::from(left == right),
+                    "!=" => return i32::from(left != right),
+                    "&&" => return left & right,
+                    "||" => return left | right,
+                    _ => unreachable!("{op}"),
+                };
+                let low = result.rem_euclid(8);
+                if signed && low > 3 { low - 8 } else { low }
+            }
+            Self::If(parts) => {
+                let branch = if parts[0].evaluate(names, signed) == 1 {
+                    1
+                } else {
+                    2
+                };
+                parts[branch].evaluate(names, signed)
+            }
+            Self::Not(inner) => 1 - inner.evaluate(names, signed),
+        }
+    }
+}
+
+#[test]
+fn proven_claims_are_true() {
+    let (mut proven, mut missed, mut wrong) = (0_u32, 0_u32, 0_u32);
+    for signed in [false, true] {
+        let mut random = Random {
+            state: 0x5eed,
+            signed,
+        };
+        for _ in 0..600_u32 {
+            let [given, claimed] = [random.condition(2), random.condition(2)];
+            let mut source = String::from("const f := (a: T) => (b: T) => if ")
+                .replace('T', if signed { "I3" } else { "U3" });
+            given.write(&mut source);
+            source.push_str(" then { claim ");
+            claimed.write(&mut source);
+            source.push_str("; } else ();");
+            let numbers = if signed { -4_i32..4_i32 } else { 0_i32..8_i32 };
+            let mut pairs = numbers
+                .clone()
+                .flat_map(|a| numbers.clone().map(move |b| [a, b]));
+            let is_true = pairs.all(|names| {
+                given.evaluate(names, signed) == 0_i32 || claimed.evaluate(names, signed) == 1_i32
+            });
+            let is_proven = problems(&source).is_empty();
+            assert!(is_true || !is_proven, "{source}");
+            match (is_true, is_proven) {
+                (true, true) => proven += 1,
+                (true, false) => missed += 1,
+                _ => wrong += 1,
+            }
+        }
+    }
+    assert!(proven > 150 && wrong > 150, "{proven} {missed} {wrong}");
+    assert!(missed * 4 < proven, "missed {missed}, proved {proven}");
+}

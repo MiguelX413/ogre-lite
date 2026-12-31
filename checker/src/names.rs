@@ -66,7 +66,7 @@ impl Checker<'_> {
     fn describe(&self, id: ExprId, ty: &ValueRef) -> NameInfo {
         let at = Location { file: MAIN, id };
         let ty = self.force(ty);
-        let is_known = !matches!(*ty, Value::Unknown | Value::Later | Value::Meta(_));
+        let is_known = !matches!(*ty, Value::Unknown | Value::Meta(_)) && !ty.is_later();
         let mut result = ty.clone();
         while let Value::ForAll(ForAll { shown, .. }) = &*result {
             result = self.force(shown);

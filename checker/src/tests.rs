@@ -553,8 +553,7 @@ fn claims_are_boolean() {
         const g: U8 -> U8 := n => { claim n < 5; n };",
         &[
             ("expected `Bool`, found `U8`", "n"),
-            ("the types here aren't checked yet", "n"),
-            ("the types here aren't checked yet", "n < 5"),
+            ("this claim can't be proven", "n < 5"),
         ],
     );
 }
@@ -632,6 +631,7 @@ fn blocks_have_the_type_of_their_end() {
 fn divisors_must_not_be_zero() {
     let later = "the types here aren't checked yet";
     let zero = "this divides by zero";
+    let possible = "this could divide by zero";
     assert_eq!(
         last_type("const f := (n: U24) => n / 2 + n % 3;"),
         "U24 -> U24"
@@ -646,10 +646,10 @@ fn divisors_must_not_be_zero() {
         // The divisor wraps around to zero.
         ("n => n / (128 + 128)", (zero, "n / (128 + 128)")),
         ("n => { let d := 0; n / d }", (zero, "n / d")),
-        ("n => 100 / n", (later, "100 / n")),
+        ("n => 100 / n", (possible, "100 / n")),
         ("(/)(1)", (later, "(/)")),
-        ("n => n / f(1)", (later, "n / f(1)")),
-        ("n => n / forever(1)", (later, "n / forever(1)")),
+        ("n => n / f(1)", (possible, "n / f(1)")),
+        ("n => n / forever(1)", (possible, "n / forever(1)")),
     ] {
         let source = format!(
             "const forever: U8 -> U8 := n => forever(n + 1); const f: U8 -> U8 := {function};"
@@ -712,7 +712,7 @@ fn nat_subtraction_stays_above_zero() {
     );
     assert_problems(
         "const f := (n: Nat) => n - 1;",
-        &[("the types here aren't checked yet", "n - 1")],
+        &[("this could go below zero, which a `Nat` can't", "n - 1")],
     );
     assert_computes("U8", "2 - 3", "255");
 }
@@ -763,11 +763,12 @@ fn integers_can_be_converted() {
 fn conversions_must_fit() {
     let later = "the types here aren't checked yet";
     let range = "this number doesn't fit in `U8`";
+    let possible = "this number might not fit in `U8`";
     for (function, problem) in [
         ("U8::from(256)", (range, "256")),
         ("{ let n: I8 := -1; U8::from(n) }", (range, "n")),
-        ("(n: U24) => U8::from(n)", (later, "n")),
-        ("(n: I8) => U8::from(n)", (later, "n")),
+        ("(n: U24) => U8::from(n)", (possible, "n")),
+        ("(n: I8) => U8::from(n)", (possible, "n")),
         ("{ let f: U24 -> U8 := U8::from; f }", (later, "U8::from")),
         (
             "U8::from(())",
