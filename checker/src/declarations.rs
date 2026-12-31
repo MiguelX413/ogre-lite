@@ -19,7 +19,7 @@ const MAX_STEPS: usize = 200_000;
 const MAX_TOTAL_STEPS: usize = 20_000_000;
 
 /// The file being checked and the standard file, by index.
-const MAIN: usize = 0;
+pub(crate) const MAIN: usize = 0;
 pub(crate) const PRELUDE: usize = 1;
 
 #[derive(Copy, Clone)]
@@ -73,6 +73,10 @@ pub(crate) struct Checker<'a> {
     pub(crate) decided_by_body: HashMap<usize, Span>,
     /// The types of local names.
     pub(crate) locals: HashMap<Location, ValueRef>,
+    /// The types of the names in the main file.
+    pub(crate) name_types: HashMap<ExprId, ValueRef>,
+    /// The names of parts, cases and types that other names refer to.
+    pub(crate) referents: HashMap<Location, Location>,
     /// What the names after `.` and `::` refer to, by the whole expression.
     pub(crate) members: HashMap<Location, Target>,
     /// The types that operators work on, by the expression with the operator.
@@ -116,6 +120,8 @@ impl<'a> Checker<'a> {
             numeric: HashSet::new(),
             decided_by_body: HashMap::new(),
             locals: HashMap::new(),
+            name_types: HashMap::new(),
+            referents: HashMap::new(),
             members: HashMap::new(),
             operands: HashMap::new(),
             arguments: HashMap::new(),
@@ -150,6 +156,7 @@ impl<'a> Checker<'a> {
             .sort_by_key(|diagnostic| diagnostic.span.byte_start);
         Checked {
             types,
+            names: self.describe_names(),
             diagnostics: self.diagnostics,
         }
     }
@@ -354,6 +361,7 @@ impl<'a> Checker<'a> {
     }
     /// Remembers to check how a name is written once its type is known.
     pub(crate) fn name(&mut self, name: Location, ty: &ValueRef) {
+        self.note_type(name, ty);
         self.context.names.push((name, Rc::clone(ty)));
     }
     fn check_spelling(&mut self) {
@@ -412,7 +420,7 @@ impl<'a> Checker<'a> {
                     Declaration::Class(binding) => checker.class_kind(id, binding),
                     Declaration::Instance(_) | Declaration::Inherited(_) => {
                         checker.instance_head(id, name);
-                        Rc::new(Value::Unknown)
+                        return Rc::new(Value::Unknown);
                     }
                 };
                 checker.name(checker.at(name), &ty);

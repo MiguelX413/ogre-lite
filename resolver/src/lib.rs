@@ -70,10 +70,28 @@ pub enum Definition {
     Local(ExprId),
 }
 
+/// How a local name is introduced.
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub enum LocalKind {
+    /// In the pattern of a closure.
+    Parameter,
+    /// In the pattern of a `let`.
+    Variable,
+    /// In a block, by `type`.
+    Type,
+    /// By `∀`.
+    Quantified,
+    /// Before `->`, as in `(n: Nat) -> U(n)`.
+    Argument,
+    /// As a part of a product, which can also be used from outside, as in `point.x`.
+    Part,
+}
+
 /// The meaning of the names in one file.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Resolution {
     definitions: HashMap<ExprId, Definition>,
+    locals: HashMap<ExprId, LocalKind>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -83,6 +101,11 @@ impl Resolution {
     #[must_use]
     pub fn definition(&self, name: ExprId) -> Option<Definition> {
         self.definitions.get(&name).copied()
+    }
+    /// How a Name node introduces a local name. This is `None` for every other name.
+    #[must_use]
+    pub fn local(&self, name: ExprId) -> Option<LocalKind> {
+        self.locals.get(&name).copied()
     }
     /// The diagnostics in source order.
     #[must_use]

@@ -86,7 +86,9 @@ impl Checker<'_> {
     }
     pub(crate) fn infer(&mut self, id: ExprId) -> ValueRef {
         let ty = crate::grow(|| self.infer_inner(id));
-        self.instantiate(ty, self.span(id))
+        let ty = self.instantiate(ty, self.span(id));
+        self.note_member(self.at(id), &ty);
+        ty
     }
     fn infer_inner(&mut self, id: ExprId) -> ValueRef {
         let span = self.span(id);

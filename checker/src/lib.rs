@@ -29,6 +29,7 @@ mod generics;
 mod infer;
 mod matches;
 mod members;
+mod names;
 mod numbers;
 mod operators;
 mod patterns;
@@ -38,19 +39,23 @@ mod supplied;
 mod unify;
 mod value;
 
+use ast::ExprId;
 pub use diagnostics::{Diagnostic, DiagnosticKind, Spelling};
+pub use names::{Member, NameInfo};
 use parser::ParsedFile;
 use resolver::{Resolution, prelude, resolve};
+use std::collections::HashMap;
 use std::sync::LazyLock;
 use syntax::{LintLevels, Severity};
 
 /// Stack for checking one file. Types can nest deeply even in a short file.
 const STACK: usize = 256 * 1024 * 1024;
 
-/// The types of a file's declarations, and the problems found.
+/// The types of a file's declarations and names, and the problems found.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Checked {
     types: Vec<Option<String>>,
+    names: HashMap<ExprId, NameInfo>,
     diagnostics: Vec<Diagnostic>,
 }
 

@@ -26,8 +26,18 @@ syntax on
 ## Language server
 
 `ogre lsp` is a language server: an editor starts it and talks to it over standard input and
-output. It shows the problems that `ogre check` finds while you type, and formats files like
-`ogre fmt`. A file with syntax errors isn't formatted.
+output. It gives the editor:
+
+- The problems that `ogre check` finds, while you type.
+- Formatting, in the style of `ogre fmt`. A file with syntax errors isn't formatted.
+- The type of the name under the mouse.
+- Where a name is defined, and everywhere it is used. This includes the parts of a type, such as
+  `x` in `point.x`. The standard file can't be opened yet.
+- Renaming, which is refused if another name would change its meaning. The names of parts can't be
+  renamed yet, because types with equal parts are the same type.
+- An outline of the file.
+- Colours that tell functions, arguments, types, classes and cases apart.
+- The types of constants, arguments and `let` names, where the code doesn't state them.
 
 ## Changing the colours
 

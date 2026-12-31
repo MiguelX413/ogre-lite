@@ -99,6 +99,7 @@ impl Checker<'_> {
             Value::Product(parts) => {
                 if let Some(index) = find(parts, member, false) {
                     self.members.insert(self.at(id), Target::Part(index));
+                    self.refer(self.at(id), parts[index].origin);
                     return Rc::clone(&parts[index].ty);
                 }
             }
@@ -163,6 +164,7 @@ impl Checker<'_> {
             let contents = self.or_report(contents, span);
             let contents = self.look(&contents, span);
             self.members.insert(self.at(id), Target::New);
+            self.refer(self.at(id), Some(definition.name));
             return function(contents, ty);
         }
         if let Some(conversion) = self.conversion(id, &ty, member.text) {
@@ -173,6 +175,7 @@ impl Checker<'_> {
             Value::Sum(parts) => {
                 if let Some(index) = find(parts, member, true) {
                     self.members.insert(self.at(id), Target::Case(index));
+                    self.refer(self.at(id), parts[index].origin);
                     return function(Rc::clone(&parts[index].ty), ty);
                 }
             }
@@ -213,7 +216,7 @@ impl Checker<'_> {
             return None;
         }
         let span = self.span(id);
-        let Some(ty) = self.operation(&constraint, member.text, span) else {
+        let Some(operation) = self.operation(&constraint, member.text, span) else {
             let class = constraint.class;
             return Some(self.no_such_member(
                 &Rc::new(Value::Class {
@@ -223,25 +226,26 @@ impl Checker<'_> {
                 member,
             ));
         };
+        self.refer(self.at(id), operation.origin);
         self.require_instance(constraint, span);
-        Some(ty)
+        Some(operation.ty)
     }
-    /// The type of an operation of a class.
+    /// An operation of a class.
     pub(crate) fn operation(
         &mut self,
         constraint: &Constraint,
         name: &str,
         span: Span,
-    ) -> Option<ValueRef> {
+    ) -> Option<Part> {
         let operations = self.operations(constraint);
         let operations = self.or_report(operations, span);
         let Value::Product(parts) = &*operations else {
             return None;
         };
-        let part = parts
-            .iter()
-            .find(|part| part.name.as_deref() == Some(name))?;
-        Some(Rc::clone(&part.ty))
+        let mut parts = parts.iter();
+        parts
+            .find(|part| part.name.as_deref() == Some(name))
+            .cloned()
     }
     /// Finds a member that one of the classes of a type has.
     fn class_member(
@@ -259,7 +263,8 @@ impl Checker<'_> {
             self.report(DiagnosticKind::AmbiguousMember { classes }, member.span);
             return Some(Rc::new(Value::Unknown));
         }
-        let (constraint, answer, ty) = found.pop()?;
+        let (constraint, answer, operation) = found.pop()?;
+        self.refer(self.at(id), operation.origin);
         if answer == Answer::Later {
             self.note_later(span);
         } else {
@@ -270,17 +275,17 @@ impl Checker<'_> {
             }
             self.require_instance(constraint, span);
         }
-        Some(ty)
+        Some(operation.ty)
     }
     /// The classes with an operation that a type of some kind has an instance of, with the
-    /// type of the operation.
+    /// operation.
     pub(crate) fn classes_with(
         &mut self,
         ty: &ValueRef,
         kind: &ValueRef,
         name: &str,
         span: Span,
-    ) -> Vec<(Constraint, Answer, ValueRef)> {
+    ) -> Vec<(Constraint, Answer, Part)> {
         let mut found = Vec::new();
         for id in self.all_classes() {
             let Some(class) = self.classes.get(&id).cloned() else {
@@ -299,10 +304,10 @@ impl Checker<'_> {
                 class: id,
                 arguments,
             };
-            if let Some(ty) = self.operation(&constraint, name, span) {
+            if let Some(operation) = self.operation(&constraint, name, span) {
                 match self.has_instance(&constraint) {
                     Answer::No => {}
-                    answer => found.push((constraint, answer, ty)),
+                    answer => found.push((constraint, answer, operation)),
                 }
             }
         }

@@ -93,6 +93,16 @@ mod tests {
             });
             self.request("textDocument/formatting", params)
         }
+        /// Asks about the `^` in a line under the code, which is opened without that line.
+        fn at(&mut self, method: &str, source: &str, extra: &Value) -> Response {
+            let (source, position) = marked(source);
+            self.did_open(&source);
+            let mut params = json!({ "textDocument": { "uri": FILE }, "position": position });
+            for (key, value) in extra.as_object().unwrap() {
+                params[key] = value.clone();
+            }
+            self.respond(&format!("textDocument/{method}"), params)
+        }
         fn stop(mut self) {
             self.request("shutdown", Value::Null);
             self.notify("exit", Value::Null);
@@ -105,6 +115,25 @@ mod tests {
             "start": { "line": line, "character": start },
             "end": { "line": line, "character": end },
         })
+    }
+
+    /// Removes the line with only a `^`, and returns the position above it.
+    fn marked(source: &str) -> (String, Value) {
+        let mut lines: Vec<_> = source.lines().collect();
+        let mark = lines.iter().position(|line| line.trim() == "^").unwrap();
+        let character = lines.remove(mark).len() - 1;
+        let position = json!({ "line": mark - 1, "character": character });
+        (lines.join("\n"), position)
+    }
+    /// The text of a range on one line.
+    fn text<'a>(source: &'a str, range: &Value) -> &'a str {
+        let number = |place: &str, key: &str| {
+            let value = range[place][key].as_u64().unwrap();
+            usize::try_from(value).unwrap()
+        };
+        assert_eq!(number("start", "line"), number("end", "line"));
+        let line = source.lines().nth(number("start", "line")).unwrap();
+        &line[number("start", "character")..number("end", "character")]
     }
 
     #[test]
@@ -196,5 +225,311 @@ mod tests {
 
         let Editor { mut server, .. } = Editor::start(&json!({}));
         assert_eq!(server.wait().unwrap().code(), Some(1_i32));
+    }
+
+    #[test]
+    fn hovering_shows_types() {
+        let mut editor = Editor::start(&json!({}));
+        for (source, expected) in [
+            (
+                "const f: U8 -> U8 := x => x;\nconst a := f(1);\n           ^",
+                "const f: U8 -> U8",
+            ),
+            (
+                "const f: U8 -> U8 := x => x;\n                          ^",
+                "x: U8",
+            ),
+            (
+                "const same: ∀T. T -> T := x => x;\n      ^",
+                "const same: ∀T. T -> T",
+            ),
+            (
+                "const a: Option(U8) := Option::some(5);\n         ^",
+                "type Option: $ -> $",
+            ),
+            (
+                "const a: Option(U8) := Option::some(5);\n                               ^",
+                "some: U8 -> Option(U8)",
+            ),
+            ("const a: U8 := 1;\n         ^", "U8: $"),
+            // The end of a name counts too.
+            ("const a: U8 := 1;\n       ^", "const a: U8"),
+        ] {
+            let response = editor.at("hover", source, &json!({}));
+            let hover = response.response_result.unwrap();
+            let expected = format!("```ogre\n{expected}\n```");
+            assert_eq!(hover["contents"]["value"], expected, "{source}");
+        }
+        for source in ["const a: U8 := 1;\n ^", "const a := missing;\n           ^"] {
+            let response = editor.at("hover", source, &json!({}));
+            assert_eq!(response.response_result.unwrap(), Value::Null, "{source}");
+        }
+        editor.stop();
+    }
+
+    #[test]
+    fn names_lead_to_their_definition() {
+        let mut editor = Editor::start(&json!({}));
+        let point = "type Point := (x: U8) × (y: U8);\nconst p := Point::new(x := 1, y := 2);";
+        for (source, expected) in [
+            ("const a := b;\n           ^\nconst b := 1;", range(1, 6, 7)),
+            (
+                "const f := (x: U8) => x;\n                      ^",
+                range(0, 12, 13),
+            ),
+            (
+                &format!("{point}\nconst a := p.y;\n             ^"),
+                range(0, 25, 26),
+            ),
+            (
+                &format!("{point}\nconst a := p.1;\n             ^"),
+                range(0, 25, 26),
+            ),
+            (
+                &format!("{point}\nconst q := Point::new;\n                  ^"),
+                range(0, 5, 10),
+            ),
+        ] {
+            let response = editor.at("definition", source, &json!({}));
+            let location = response.response_result.unwrap();
+            assert_eq!(
+                location,
+                json!({ "uri": FILE, "range": expected }),
+                "{source}"
+            );
+        }
+        // This one is in the standard file.
+        let source = "const a: Option(U8) := Option::none();\n         ^";
+        let response = editor.at("definition", source, &json!({}));
+        assert_eq!(response.response_result.unwrap(), Value::Null);
+        editor.stop();
+    }
+
+    #[test]
+    fn uses_are_found() {
+        let mut editor = Editor::start(&json!({}));
+        let source = "type Point := (x: U8) × (y: U8);
+               ^
+const p := Point::new(x := 1, y := 2);
+const x := p.x;
+const f: Point -> U8 := Point::new(x := a, y := _) => a;";
+        for (with_definition, expected) in [
+            (true, vec![(0, 15), (1, 22), (2, 13), (3, 35)]),
+            (false, vec![(1, 22), (2, 13), (3, 35)]),
+        ] {
+            let context = json!({ "context": { "includeDeclaration": with_definition } });
+            let response = editor.at("references", source, &context);
+            let expected: Vec<_> = expected
+                .into_iter()
+                .map(|(line, start)| json!({ "uri": FILE, "range": range(line, start, start + 1) }))
+                .collect();
+            assert_eq!(response.response_result.unwrap(), json!(expected));
+        }
+        editor.stop();
+    }
+
+    #[test]
+    fn renaming_keeps_meanings() {
+        let mut editor = Editor::start(&json!({}));
+        let source = "const a: U8 := 1;
+      ^
+const f: U8 -> U8 := b => a + b;
+const g := (a: U8) => a;";
+        let prepared = editor.at("prepareRename", source, &json!({}));
+        assert_eq!(prepared.response_result.unwrap(), range(0, 6, 7));
+        let response = editor.at("rename", source, &json!({ "newName": "longer" }));
+        let expected = json!({ "changes": { FILE: [
+            { "range": range(0, 6, 7), "newText": "longer" },
+            { "range": range(1, 26, 27), "newText": "longer" },
+        ] } });
+        assert_eq!(response.response_result.unwrap(), expected);
+        // `f` is taken, and `b` would be the argument of `f`.
+        for (new, expected) in [
+            ("f", "`f` already has another meaning here"),
+            ("b", "`b` already has another meaning here"),
+            ("U9", "`U9` already has another meaning here"),
+            ("if", "`if` isn't a name"),
+            ("c d", "`c d` isn't a name"),
+            ("", "`` isn't a name"),
+        ] {
+            let response = editor.at("rename", source, &json!({ "newName": new }));
+            assert_eq!(response.response_result.unwrap_err().message, expected);
+        }
+        for (source, expected) in [
+            (
+                "type P := (x: U8) × (y: U8);\n           ^",
+                "the names of parts can't be renamed yet",
+            ),
+            (
+                "const a := (b: U8) × (c: U8) -> U8;\n            ^",
+                "the names of parts can't be renamed yet",
+            ),
+            (
+                "const a: U8 := 1;\n         ^",
+                "this name comes with the language",
+            ),
+            (
+                "const a: Bool := 1;\n         ^",
+                "this name comes with the language",
+            ),
+        ] {
+            let response = editor.at("prepareRename", source, &json!({}));
+            assert_eq!(response.response_result.unwrap_err().message, expected);
+        }
+        editor.stop();
+    }
+
+    #[test]
+    fn the_outline_lists_declarations() {
+        fn lines(symbols: &Value, depth: usize, source: &str, found: &mut Vec<String>) {
+            for symbol in symbols.as_array().unwrap() {
+                let name = symbol["name"].as_str().unwrap();
+                assert_eq!(text(source, &symbol["selectionRange"]), name);
+                let (kind, detail) = (&symbol["kind"], symbol["detail"].as_str());
+                let detail = detail.unwrap_or("?");
+                found.push(format!("{}{kind} {name}: {detail}", "  ".repeat(depth)));
+                lines(&symbol["children"], depth + 1, source, found);
+            }
+        }
+        let source = "const a: U8 := 1;
+const f: U8 -> U8 := x => x;
+const Word := U8;
+type Point := (x: U8) >< Word;
+type Maybe: $ -> $ := T => (none: Unit) <+> (some: T);
+type Meters := (length: U8);
+class Default: $ -> $ := T => (default: T);
+instance Default(U8) := (default := 1);
+instance Eq(Meters);";
+        let mut editor = Editor::open(source);
+        let document = json!({ "textDocument": { "uri": FILE } });
+        let symbols = editor.request("textDocument/documentSymbol", document);
+        let mut found = Vec::new();
+        lines(&symbols, 0, source, &mut found);
+        assert_eq!(
+            found,
+            [
+                "14 a: U8",
+                "12 f: U8 -> U8",
+                "5 Word: $",
+                "23 Point: $",
+                "  8 x: U8",
+                "10 Maybe: $ -> $",
+                "  22 none: Unit",
+                "  22 some: T",
+                "23 Meters: $",
+                "  8 length: U8",
+                "11 Default: $ -> $",
+                "  6 default: T",
+                "19 Default(U8): ?",
+                "19 Eq(Meters): ?",
+            ]
+        );
+        editor.stop();
+    }
+
+    #[test]
+    fn names_are_coloured_by_what_they_are() {
+        let source = "type Maybe: $ -> $ := T => (none: Unit) <+> (some: T);
+const f: ∀A. A -> U8 := x => { let y := 1; one };
+const one: U8 := 1; const yes := true;
+const m := Maybe::some(one); const n := missing;";
+        let mut editor = Editor::start(&json!({}));
+        let provider = "semanticTokensProvider";
+        let started = Editor::new().respond("initialize", json!({ "capabilities": {} }));
+        let legend = started.response_result.unwrap()["capabilities"][provider]["legend"].clone();
+        editor.did_open(source);
+        let document = json!({ "textDocument": { "uri": FILE } });
+        let tokens = editor.request("textDocument/semanticTokens/full", document);
+        let numbers = tokens["data"].as_array().unwrap().iter();
+        let numbers: Vec<_> = numbers
+            .map(|number| usize::try_from(number.as_u64().unwrap()).unwrap())
+            .collect();
+        let (mut line, mut start) = (0, 0);
+        let mut found = Vec::new();
+        for token in numbers.chunks(5) {
+            line += token[0];
+            start = if token[0] == 0 {
+                start + token[1]
+            } else {
+                token[1]
+            };
+            let text: Vec<_> = source.lines().nth(line).unwrap().encode_utf16().collect();
+            let text = String::from_utf16(&text[start..start + token[2]]).unwrap();
+            let mut words = vec![
+                text,
+                legend["tokenTypes"][token[3]].as_str().unwrap().to_owned(),
+            ];
+            for (index, modifier) in legend["tokenModifiers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .enumerate()
+            {
+                if token[4] >> index & 1 == 1 {
+                    words.push(modifier.as_str().unwrap().to_owned());
+                }
+            }
+            found.push(words.join(" "));
+        }
+        assert_eq!(
+            found,
+            [
+                "Maybe type declaration",
+                "T type declaration",
+                "none enumMember declaration",
+                "Unit type defaultLibrary",
+                "some enumMember declaration",
+                "T type",
+                "f function declaration",
+                "A typeParameter declaration",
+                "A typeParameter",
+                "U8 type defaultLibrary",
+                "x parameter declaration",
+                "y variable declaration",
+                "one variable readonly",
+                "one variable declaration readonly",
+                "U8 type defaultLibrary",
+                "yes variable declaration readonly",
+                "m variable declaration readonly",
+                "Maybe type",
+                "some enumMember",
+                "one variable readonly",
+                "n variable declaration readonly",
+            ]
+        );
+        editor.stop();
+    }
+
+    #[test]
+    fn types_that_are_left_out_are_shown() {
+        let source = "const a: U8 := 1;
+const b := a;
+const Word := U8;
+const f: U8 -> U8 -> Option(U8) -> U8 := x => y => match {
+    Option::some(z) => { let w := z; let v: U8 := w; v },
+    Option::none() => { let g := (u: U8) => u; g(x) },
+};
+const n := missing;";
+        let mut editor = Editor::open(source);
+        let mut hints = |first: usize, last: usize| {
+            let params = json!({
+                "textDocument": { "uri": FILE },
+                "range": {
+                    "start": { "line": first, "character": 0_i32 },
+                    "end": { "line": last, "character": 0_i32 },
+                },
+            });
+            let hints = editor.request("textDocument/inlayHint", params);
+            let hints = hints.as_array().unwrap().iter().map(|hint| {
+                let position = &hint["position"];
+                let label = hint["label"].as_str().unwrap();
+                format!("{}:{}{label}", position["line"], position["character"])
+            });
+            hints.collect::<Vec<_>>()
+        };
+        let expected = ["1:7: U8", "4:18: U8", "4:30: U8", "5:29: U8 -> U8"];
+        assert_eq!(hints(0, 9), expected);
+        assert_eq!(hints(2, 5), expected[1..3]);
+        editor.stop();
     }
 }

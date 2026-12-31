@@ -1,5 +1,5 @@
 use crate::scopes::{Mark, Scopes};
-use crate::{Builtin, Definition, Diagnostic, DiagnosticKind, Resolution, is_integer};
+use crate::{Builtin, Definition, Diagnostic, DiagnosticKind, LocalKind, Resolution, is_integer};
 use ast::{Ast, Binding, CompoundOp, Declaration, ExprId, ExprKind, StmtId, StmtKind};
 use parser::ParsedFile;
 use std::collections::HashMap;
@@ -18,6 +18,7 @@ pub(crate) struct Resolver<'file, 'src> {
     prelude: Option<&'static ParsedFile<'static>>,
     scopes: Scopes<'src>,
     definitions: HashMap<ExprId, Definition>,
+    locals: HashMap<ExprId, LocalKind>,
     diagnostics: Vec<Diagnostic>,
     lints: LintLevels,
 }
@@ -35,6 +36,7 @@ impl<'file, 'src> Resolver<'file, 'src> {
             prelude,
             scopes: Scopes::default(),
             definitions: HashMap::new(),
+            locals: HashMap::new(),
             diagnostics: Vec::new(),
             lints,
         }
@@ -68,6 +70,7 @@ impl<'file, 'src> Resolver<'file, 'src> {
             .sort_by_key(|diagnostic| diagnostic.span.byte_start);
         Resolution {
             definitions: self.definitions,
+            locals: self.locals,
             diagnostics: self.diagnostics,
         }
     }
@@ -129,11 +132,11 @@ impl<'file, 'src> Resolver<'file, 'src> {
             StmtKind::Let(binding) | StmtKind::Bind(binding) => {
                 self.binding(binding);
                 let start = self.scopes.mark();
-                self.pattern(binding.pattern, start);
+                self.pattern(binding.pattern, start, LocalKind::Variable);
             }
             StmtKind::Type(binding) => {
                 self.binding(binding);
-                self.introduce(binding.pattern, false);
+                self.introduce(binding.pattern, LocalKind::Type);
             }
             StmtKind::Return {
                 value: Some(expression),
@@ -174,42 +177,44 @@ impl<'file, 'src> Resolver<'file, 'src> {
         }
     }
     /// Adds a local name.
-    fn introduce(&mut self, name: ExprId, report_unused: bool) {
+    fn introduce(&mut self, name: ExprId, kind: LocalKind) {
         let ExprKind::Name(text) = self.kind(name) else {
             return;
         };
         if is_integer(text.text) {
             self.report(DiagnosticKind::ReservedInteger, name, None);
         } else {
-            let report_unused = report_unused && !text.text.starts_with('_');
+            let is_in_pattern = matches!(kind, LocalKind::Parameter | LocalKind::Variable);
+            let report_unused = is_in_pattern && !text.text.starts_with('_');
+            self.locals.insert(name, kind);
             self.scopes.add(text.text, name, report_unused);
         }
     }
     /// Adds the names in a pattern that began at the mark.
-    fn pattern(&mut self, id: ExprId, start: Mark) {
+    fn pattern(&mut self, id: ExprId, start: Mark, kind: LocalKind) {
         grow(|| match self.kind(id) {
             ExprKind::Name(name) => {
                 if let Some(first) = self.scopes.find_since(start, name.text) {
                     let earlier = self.span(first);
                     self.report(DiagnosticKind::RepeatedInPattern, id, Some(earlier));
                 } else {
-                    self.introduce(id, true);
+                    self.introduce(id, kind);
                 }
             }
-            ExprKind::Group { expression, .. } => self.pattern(*expression, start),
+            ExprKind::Group { expression, .. } => self.pattern(*expression, start, kind),
             ExprKind::Typed { expression, ty, .. } => {
                 self.expression(*ty);
-                self.pattern(*expression, start);
+                self.pattern(*expression, start, kind);
             }
-            ExprKind::Named { value, .. } => self.pattern(*value, start),
+            ExprKind::Named { value, .. } => self.pattern(*value, start, kind),
             ExprKind::Tuple { elements, .. } => {
                 for element in elements {
-                    self.pattern(*element, start);
+                    self.pattern(*element, start, kind);
                 }
             }
             ExprKind::Call { callee, argument } => {
                 self.expression(*callee);
-                self.pattern(*argument, start);
+                self.pattern(*argument, start, kind);
             }
             // Literals, and expressions that the parser has already reported.
             _ => self.expression(id),
@@ -218,25 +223,25 @@ impl<'file, 'src> Resolver<'file, 'src> {
     /// Resolves the binder of a `∀`, and leaves its names in scope.
     fn quantified(&mut self, binder: ExprId) {
         grow(|| match self.kind(binder) {
-            ExprKind::Name(_) => self.introduce(binder, false),
+            ExprKind::Name(_) => self.introduce(binder, LocalKind::Quantified),
             ExprKind::Where {
                 base, condition, ..
             } => {
                 self.quantified(*base);
                 self.expression(*condition);
             }
-            _ => self.named_values(binder),
+            _ => self.named_values(binder, LocalKind::Quantified),
         });
     }
     /// Resolves a type, and leaves the values that it names in scope. These are the `n` in
     /// `(n: Nat)` and the names of a product's parts, which later parts, a `where`, and the
-    /// result of a function type can use.
-    fn named_values(&mut self, ty: ExprId) {
+    /// result of a function type can use. The kind is that of a name for the whole value.
+    fn named_values(&mut self, ty: ExprId, kind: LocalKind) {
         grow(|| match self.kind(ty) {
             ExprKind::Group { expression, .. } => {
                 if let ExprKind::Typed { expression, ty, .. } = self.kind(*expression) {
                     self.expression(*ty);
-                    self.introduce(*expression, false);
+                    self.introduce(*expression, kind);
                 } else {
                     self.expression(*expression);
                 }
@@ -247,13 +252,13 @@ impl<'file, 'src> Resolver<'file, 'src> {
                 ..
             } => {
                 for part in parts {
-                    self.named_values(*part);
+                    self.named_values(*part, LocalKind::Part);
                 }
             }
             ExprKind::Where {
                 base, condition, ..
             } => {
-                self.named_values(*base);
+                self.named_values(*base, kind);
                 self.expression(*condition);
             }
             _ => self.expression(ty),
@@ -268,7 +273,7 @@ impl<'file, 'src> Resolver<'file, 'src> {
                 ExprKind::Closure {
                     parameter, body, ..
                 } => {
-                    self.pattern(*parameter, mark);
+                    self.pattern(*parameter, mark, LocalKind::Parameter);
                     self.expression(*body);
                 }
                 ExprKind::ForAll { binder, body, .. } => {
@@ -278,14 +283,14 @@ impl<'file, 'src> Resolver<'file, 'src> {
                 ExprKind::Arrow {
                     parameter, result, ..
                 } => {
-                    self.named_values(*parameter);
+                    self.named_values(*parameter, LocalKind::Argument);
                     self.expression(*result);
                 }
                 ExprKind::Where { .. }
                 | ExprKind::Compound {
                     op: CompoundOp::Product,
                     ..
-                } => self.named_values(id),
+                } => self.named_values(id, LocalKind::Part),
                 ExprKind::Block {
                     marker,
                     statements,

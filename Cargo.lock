@@ -198,6 +198,7 @@ dependencies = [
 name = "ogre"
 version = "0.1.0"
 dependencies = [
+ "ast",
  "checker",
  "formatter",
  "lsp-server",

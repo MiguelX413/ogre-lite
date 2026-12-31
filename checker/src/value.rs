@@ -126,6 +126,8 @@ pub(crate) struct NewType {
 #[derive(Clone, Debug)]
 pub(crate) struct Part {
     pub(crate) name: Option<Rc<str>>,
+    /// Where a type gives the name.
+    pub(crate) origin: Option<Location>,
     pub(crate) ty: ValueRef,
 }
 

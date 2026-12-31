@@ -1,0 +1,392 @@
+//! Works out what the server can say about a file. This is done once for each version.
+
+use super::outline::{Symbol, outline};
+use crate::check::{Problem, problems};
+use ast::{Ast, CompoundOp, Declaration, ExprId, ExprKind, NameKind, StmtKind};
+use checker::{Checked, Member, check};
+use lsp_types::SemanticTokenType;
+use parser::{ParsedFile, parse_file};
+use resolver::{Builtin, Definition, LocalKind, Resolution, prelude, resolve};
+use std::collections::HashSet;
+use std::sync::LazyLock;
+use syntax::Span;
+
+pub(super) struct Analysis {
+    pub(super) problems: Vec<Problem>,
+    /// Every name whose meaning is known, in source order.
+    pub(super) names: Vec<Name>,
+    /// Types that the source leaves out, with the end of the name that has them.
+    pub(super) hints: Vec<(Span, String)>,
+    pub(super) outline: Vec<Symbol>,
+}
+
+/// A name, where it is introduced or used.
+pub(super) struct Name {
+    pub(super) span: Span,
+    /// What it means, which all uses share. A part of a type is identified by its Name node,
+    /// like a local name.
+    pub(super) meaning: Option<Definition>,
+    /// Whether this is where the name gets its meaning.
+    pub(super) introduces: bool,
+    /// Where the name is introduced, if that is in this file.
+    pub(super) definition: Option<Span>,
+    pub(super) origin: Origin,
+    /// The declaration as it would look in the source, if its type is known.
+    pub(super) description: Option<String>,
+    pub(super) role: SemanticTokenType,
+    pub(super) is_constant: bool,
+}
+
+#[derive(Copy, Clone, Eq, PartialEq)]
+pub(super) enum Origin {
+    /// Introduced for one meaning in this file.
+    File,
+    /// The name of a part, which several types can share.
+    Part,
+    /// Comes with the language.
+    Language,
+}
+
+impl Analysis {
+    pub(super) fn new(source: &str) -> Self {
+        let file = parse_file(source);
+        let resolution = resolve(&file);
+        let checked = check(&file, &resolution);
+        let mut names = Names::new(&file, &resolution, &checked).collect();
+        names.sort_by_key(|name| name.span.byte_start);
+        Self {
+            problems: problems(&file, &resolution, &checked),
+            names,
+            hints: hints(&file, &resolution, &checked),
+            outline: outline(&file, &checked),
+        }
+    }
+    /// The name at a byte offset, or right before it.
+    pub(super) fn name_at(&self, offset: usize) -> Option<&Name> {
+        self.names
+            .iter()
+            .find(|name| name.span.byte_start <= offset && offset <= name.span.byte_end)
+    }
+    /// Every name with the same meaning.
+    pub(super) fn uses(&self, name: &Name) -> impl Iterator<Item = &Name> {
+        let meaning = name.meaning;
+        self.names
+            .iter()
+            .filter(move |other| meaning.is_some() && other.meaning == meaning)
+    }
+}
+
+/// The keyword and the name of a declaration. An instance has no name.
+pub(super) fn declared(declaration: &Declaration) -> Option<(&'static str, ExprId)> {
+    match declaration {
+        Declaration::Const(binding) => Some(("const", binding.pattern)),
+        Declaration::Type(binding) => Some(("type", binding.pattern)),
+        Declaration::Class(binding) => Some(("class", binding.pattern)),
+        Declaration::Instance(_) | Declaration::Inherited(_) => None,
+    }
+}
+
+pub(super) fn is_type(kind: NameKind) -> bool {
+    !matches!(kind, NameKind::Ordinary { .. })
+}
+
+/// The names given to types in `(name: Type)`, and which of them are cases of a sum.
+#[derive(Default)]
+struct Typed {
+    all: HashSet<ExprId>,
+    cases: HashSet<ExprId>,
+}
+
+impl Typed {
+    fn new(ast: &Ast<'_>) -> Self {
+        let mut typed = Self::default();
+        for (_, node) in ast.iter() {
+            match &node.kind {
+                ExprKind::Typed { expression, .. } => {
+                    typed.all.insert(*expression);
+                }
+                ExprKind::Compound {
+                    op: CompoundOp::Coproduct,
+                    parts,
+                    ..
+                } => typed
+                    .cases
+                    .extend(parts.iter().filter_map(|part| part_name(ast, *part))),
+                _ => {}
+            }
+        }
+        typed
+    }
+}
+
+/// The name in `(name: Type)`.
+pub(super) fn part_name(ast: &Ast<'_>, part: ExprId) -> Option<ExprId> {
+    let ExprKind::Group { expression, .. } = ast.get(part)?.kind else {
+        return None;
+    };
+    match ast.get(expression)?.kind {
+        ExprKind::Typed { expression, .. } => Some(expression),
+        _ => None,
+    }
+}
+
+/// The standard file and what is known about it.
+struct Standard {
+    file: &'static ParsedFile<'static>,
+    checked: Checked,
+}
+
+static STANDARD: LazyLock<Standard> = LazyLock::new(|| {
+    let file = prelude();
+    Standard {
+        file,
+        checked: check(file, &resolve(file)),
+    }
+});
+
+struct Names<'a> {
+    file: &'a ParsedFile<'a>,
+    resolution: &'a Resolution,
+    checked: &'a Checked,
+    typed: Typed,
+}
+
+impl<'a> Names<'a> {
+    fn new(file: &'a ParsedFile<'a>, resolution: &'a Resolution, checked: &'a Checked) -> Self {
+        Self {
+            file,
+            resolution,
+            checked,
+            typed: Typed::new(file.ast()),
+        }
+    }
+    fn collect(&self) -> Vec<Name> {
+        let declared: std::collections::HashMap<_, _> = self
+            .file
+            .declarations()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, declaration)| Some((declared(declaration)?.1, index)))
+            .collect();
+        let nodes = self.file.ast().iter();
+        nodes
+            .filter_map(|(id, node)| match &node.kind {
+                ExprKind::Name(name) => {
+                    if let Some(index) = declared.get(&id) {
+                        return self.defined(id, name, Definition::Declaration(*index), true);
+                    }
+                    if self.resolution.local(id).is_some() {
+                        return self.defined(id, name, Definition::Local(id), true);
+                    }
+                    match self.resolution.definition(id) {
+                        Some(definition) => self.defined(id, name, definition, false),
+                        None => self.part(id, name),
+                    }
+                }
+                ExprKind::Member {
+                    member: Some(member),
+                    ..
+                }
+                | ExprKind::Associated {
+                    member: Some(member),
+                    ..
+                } => self.member(id, member.text, member.span),
+                _ => None,
+            })
+            .collect()
+    }
+    fn span(&self, id: ExprId) -> Option<Span> {
+        Some(self.file.ast().get(id)?.span)
+    }
+
+    /// A name that the resolver knows.
+    fn defined(
+        &self,
+        id: ExprId,
+        name: &ast::Name<'_>,
+        definition: Definition,
+        introduces: bool,
+    ) -> Option<Name> {
+        let mut keyword = None;
+        let mut ty = None;
+        let mut is_function = false;
+        let mut target = None;
+        let mut describe = |checked: &Checked, at| {
+            if let Some(info) = checked.name(at) {
+                ty.clone_from(&info.ty);
+                is_function = info.is_function;
+            }
+        };
+        match definition {
+            Definition::Local(local) => {
+                describe(self.checked, local);
+                target = Some(local);
+            }
+            Definition::Declaration(index) => {
+                let (word, at) = declared(&self.file.declarations()[index])?;
+                describe(self.checked, at);
+                keyword = Some(word);
+                target = Some(at);
+            }
+            Definition::Prelude(index) => {
+                let (word, at) = declared(&STANDARD.file.declarations()[index])?;
+                describe(&STANDARD.checked, at);
+                keyword = Some(word);
+            }
+            Definition::Builtin(builtin) => ty = Some(builtin_type(builtin).to_owned()),
+        }
+        let local = match definition {
+            Definition::Local(local) => self.resolution.local(local),
+            _ => None,
+        };
+        let role = match (keyword, local) {
+            (Some("class"), _) => SemanticTokenType::INTERFACE,
+            (_, Some(LocalKind::Quantified)) => SemanticTokenType::TYPE_PARAMETER,
+            (_, Some(LocalKind::Part)) => SemanticTokenType::PROPERTY,
+            _ if is_type(name.kind) => SemanticTokenType::TYPE,
+            (_, Some(LocalKind::Parameter | LocalKind::Argument)) => SemanticTokenType::PARAMETER,
+            _ if is_function => SemanticTokenType::FUNCTION,
+            _ => SemanticTokenType::VARIABLE,
+        };
+        Some(Name {
+            span: self.span(id)?,
+            // Each of these is a type of its own, so `U8` and `U24` have different meanings.
+            meaning: (definition != Definition::Builtin(Builtin::Integer)).then_some(definition),
+            introduces,
+            definition: target.and_then(|target| self.span(target)),
+            origin: match definition {
+                Definition::Prelude(_) | Definition::Builtin(_) => Origin::Language,
+                _ if local == Some(LocalKind::Part) => Origin::Part,
+                _ => Origin::File,
+            },
+            description: ty.map(|ty| match keyword {
+                Some(keyword) => format!("{keyword} {}: {ty}", name.text),
+                None => format!("{}: {ty}", name.text),
+            }),
+            is_constant: keyword.is_some() && role == SemanticTokenType::VARIABLE,
+            role,
+        })
+    }
+    /// The name of a part, in a type or in a tuple.
+    fn part(&self, id: ExprId, name: &ast::Name<'_>) -> Option<Name> {
+        let info = self.checked.name(id);
+        let introduces = self.typed.all.contains(&id);
+        let part = if introduces {
+            Some(id)
+        } else {
+            // Anything else without a meaning is unknown to the resolver.
+            info?.definition
+        };
+        let role = if self.typed.cases.contains(&id) {
+            SemanticTokenType::ENUM_MEMBER
+        } else {
+            SemanticTokenType::PROPERTY
+        };
+        Some(Name {
+            span: self.span(id)?,
+            meaning: part.map(Definition::Local),
+            introduces,
+            definition: part.and_then(|part| self.span(part)),
+            origin: Origin::Part,
+            description: info
+                .and_then(|info| info.ty.as_ref())
+                .map(|ty| format!("{}: {ty}", name.text)),
+            role,
+            is_constant: false,
+        })
+    }
+    /// What follows `.` or `::`.
+    fn member(&self, id: ExprId, text: &str, span: Span) -> Option<Name> {
+        let info = self.checked.name(id)?;
+        // Nothing is known about one that doesn't exist.
+        let ty = info.ty.as_ref()?;
+        let role = match info.member? {
+            Member::Case => SemanticTokenType::ENUM_MEMBER,
+            Member::New | Member::Operation if info.is_function => SemanticTokenType::METHOD,
+            Member::Part | Member::New | Member::Operation => SemanticTokenType::PROPERTY,
+        };
+        Some(Name {
+            span,
+            // `new` leads to its type, but isn't a use of the type's name.
+            meaning: info
+                .definition
+                .filter(|_| info.member != Some(Member::New))
+                .map(Definition::Local),
+            introduces: false,
+            definition: info.definition.and_then(|definition| self.span(definition)),
+            origin: Origin::Part,
+            description: Some(format!("{text}: {ty}")),
+            role,
+            is_constant: false,
+        })
+    }
+}
+
+fn builtin_type(builtin: Builtin) -> &'static str {
+    match builtin {
+        Builtin::Unsigned | Builtin::Signed => "Nat -> $",
+        Builtin::Io => "$ -> $",
+        Builtin::Integer | Builtin::Unit | Builtin::Nat => "$",
+    }
+}
+
+/// The types of values whose type isn't written next to them.
+fn hints(file: &ParsedFile<'_>, resolution: &Resolution, checked: &Checked) -> Vec<(Span, String)> {
+    let ast = file.ast();
+    let mut stated = Typed::new(ast).all;
+    let mut constants = HashSet::new();
+    for declaration in file.declarations() {
+        if let Declaration::Const(binding) = declaration {
+            constants.insert(binding.pattern);
+        }
+        if let Declaration::Const(binding)
+        | Declaration::Type(binding)
+        | Declaration::Class(binding) = declaration
+        {
+            state(ast, binding, &mut stated);
+        }
+    }
+    for (_, statement) in ast.statements() {
+        if let StmtKind::Let(binding) | StmtKind::Bind(binding) | StmtKind::Type(binding) =
+            &statement.kind
+        {
+            state(ast, binding, &mut stated);
+        }
+    }
+    let mut hints: Vec<_> = ast
+        .iter()
+        .filter_map(|(id, node)| {
+            let ExprKind::Name(name) = node.kind else {
+                return None;
+            };
+            let has_value = constants.contains(&id)
+                || matches!(
+                    resolution.local(id),
+                    Some(LocalKind::Parameter | LocalKind::Variable)
+                );
+            if !has_value || is_type(name.kind) || stated.contains(&id) {
+                return None;
+            }
+            Some((node.span, checked.name(id)?.ty.clone()?))
+        })
+        .collect();
+    hints.sort_by_key(|(span, _)| span.byte_start);
+    hints
+}
+
+/// Adds the names whose type a binding states: its own, and those of the first arguments, as
+/// in `const add: U8 -> U8 -> U8 := x => y => x + y;`.
+fn state(ast: &Ast<'_>, binding: &ast::Binding, stated: &mut HashSet<ExprId>) {
+    if binding.annotation.is_none() {
+        return;
+    }
+    stated.insert(binding.pattern);
+    let mut value = binding.initializer;
+    while let Some(ExprKind::Closure {
+        parameter, body, ..
+    }) = ast.get(value).map(|node| &node.kind)
+    {
+        stated.insert(*parameter);
+        value = *body;
+    }
+}

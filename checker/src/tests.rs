@@ -1760,3 +1760,101 @@ fn actions_must_fit_together() {
         )],
     );
 }
+
+/// Describes each name that has a type, with the text that it refers to.
+fn names(source: &str) -> Vec<String> {
+    let file = parse_file(source);
+    let checked = check(&file, &resolve(&file));
+    assert_eq!(checked.diagnostics(), [], "{source}");
+    let text = |id| {
+        let node = file.ast().get(id).unwrap();
+        let span = match &node.kind {
+            ast::ExprKind::Member { member, .. } | ast::ExprKind::Associated { member, .. } => {
+                member.unwrap().span
+            }
+            _ => node.span,
+        };
+        (span.byte_start, &source[span.byte_start..span.byte_end])
+    };
+    let mut found: Vec<_> = file
+        .ast()
+        .iter()
+        .filter_map(|(id, _)| Some((id, checked.name(id)?)))
+        .map(|(id, name)| {
+            let (start, text_here) = text(id);
+            let mut line = format!("{text_here}: {}", name.ty.as_deref().unwrap_or("?"));
+            if let Some(member) = name.member {
+                line = format!("{line}, {member:?}");
+            }
+            if let Some(definition) = name.definition {
+                let (start, text) = text(definition);
+                line = format!("{line}, {text} at {start}");
+            }
+            (start, line)
+        })
+        .collect();
+    found.sort();
+    found.into_iter().map(|(_, line)| line).collect()
+}
+
+#[test]
+fn names_have_types_and_refer_to_parts() {
+    assert_eq!(
+        names(
+            "type Point := (x: U24) × (y: U8);
+const f: Point -> U24 := Point::new(x := a, y := _) => { let b := a + 1; b };
+const start := Point::new(x := 1, y := 2); const a := start.0;"
+        ),
+        [
+            "Point: $",
+            "x: U24",
+            "y: U8",
+            "f: Point -> U24",
+            "new: (x: U24) × (y: U8) -> Point, New, Point at 5",
+            "x: U24, x at 15",
+            "a: U24",
+            "y: U8, y at 27",
+            "b: U24",
+            "start: Point",
+            "new: (x: U24) × (y: U8) -> Point, New, Point at 5",
+            "x: U24, x at 15",
+            "y: U8, y at 27",
+            "a: U24",
+            "0: U24, Part, x at 15",
+        ]
+    );
+    assert_eq!(
+        names(
+            "type Maybe: $ -> $ := T => (none: Unit) ⨿ (some: T);
+const a: Maybe(U8) := Maybe::some(5);
+class Default: $ -> $ := T => (default: T); instance Default(U8) := (default := 1);
+const b: U8 := U8::default; const c := U8::wrapping_from(300); const d: Option(U8) := Option::none();"
+        ),
+        [
+            "Maybe: $ -> $",
+            "T: $",
+            "none: Unit",
+            "some: T",
+            "a: Maybe(U8)",
+            "some: U8 -> Maybe(U8), Case, some at 45",
+            "Default: $ -> $",
+            "T: $",
+            "default: T",
+            "default: U8, default at 124",
+            "b: U8",
+            "default: U8, Operation, default at 124",
+            "c: U8",
+            "wrapping_from: Nat -> U8, Operation",
+            "d: Option(U8)",
+            "none: Unit -> Option(U8), Case",
+        ]
+    );
+}
+
+#[test]
+fn values_can_have_fewer_parts_than_their_type() {
+    assert_problems(
+        "const a: U8 × U8 := (); const b := a.1;",
+        &[("expected `U8 × U8`, found `Unit`", "()")],
+    );
+}

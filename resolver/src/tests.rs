@@ -408,3 +408,43 @@ fn deep_and_long_files_do_not_exhaust_the_stack_or_time() {
         assert!(!resolve(&file).has_errors());
     }
 }
+
+#[test]
+fn local_names_have_a_kind() {
+    let source =
+        "const f: ∀T. ∀(n: Nat). (a: U(n)) × T -> T := (b, c) => { let d := b; type E := U8; c };
+        const g: (h: U8) where h > 1 -> U8 := (i: U8) => i; const P := (j: U8) × (k: U8);
+        const S := (l: U8) ⨿ (m: U8);";
+    let file = parse_file(source);
+    let resolution = resolve(&file);
+    let mut found: Vec<_> = file
+        .ast()
+        .iter()
+        .filter_map(|(id, node)| {
+            let kind = resolution.local(id)?;
+            let text = &source[node.span.byte_start..node.span.byte_end];
+            Some((node.span.byte_start, text, kind))
+        })
+        .collect();
+    found.sort_by_key(|(start, ..)| *start);
+    let found: Vec<_> = found
+        .into_iter()
+        .map(|(_, text, kind)| (text, kind))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("T", LocalKind::Quantified),
+            ("n", LocalKind::Quantified),
+            ("a", LocalKind::Part),
+            ("b", LocalKind::Parameter),
+            ("c", LocalKind::Parameter),
+            ("d", LocalKind::Variable),
+            ("E", LocalKind::Type),
+            ("h", LocalKind::Argument),
+            ("i", LocalKind::Parameter),
+            ("j", LocalKind::Part),
+            ("k", LocalKind::Part),
+        ]
+    );
+}

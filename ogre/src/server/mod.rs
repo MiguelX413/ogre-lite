@@ -3,22 +3,30 @@
 //! Messages are handled in order on one thread. Checking waits for a pause in the typing, so
 //! that it doesn't repeat for every letter.
 
+mod analysis;
+mod answers;
+mod outline;
 mod positions;
+mod rename;
 
-use crate::check::{Problem, problems};
-use formatter::{FormatError, format};
+use crate::check::Problem;
+use answers::{Document, legend};
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response, ResponseError};
 use lsp_types::notification::{
     DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, Exit,
     Notification as NotificationKind, PublishDiagnostics,
 };
-use lsp_types::request::{Formatting, Request as RequestKind};
-use lsp_types::{
-    Diagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, DocumentFormattingParams,
-    Location, OneOf, PublishDiagnosticsParams, ServerCapabilities, TextDocumentSyncCapability,
-    TextDocumentSyncKind, TextEdit, Uri,
+use lsp_types::request::{
+    DocumentSymbolRequest, Formatting, GotoDefinition, HoverRequest, InlayHintRequest,
+    PrepareRenameRequest, References, Rename, Request as RequestKind, SemanticTokensFullRequest,
 };
-use positions::{everything, range};
+use lsp_types::{
+    Diagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, HoverProviderCapability,
+    Location, OneOf, PublishDiagnosticsParams, RenameOptions, SemanticTokensFullOptions,
+    SemanticTokensOptions, ServerCapabilities, TextDocumentSyncCapability, TextDocumentSyncKind,
+    Uri, WorkDoneProgressOptions, WorkspaceEdit,
+};
+use positions::range;
 use std::collections::HashMap;
 use std::error::Error;
 use std::time::Duration;
@@ -28,15 +36,6 @@ type AnyError = Box<dyn Error + Send + Sync>;
 
 /// How long to wait for another change before checking.
 const PAUSE: Duration = Duration::from_millis(100);
-
-/// An open file, as the editor has it.
-struct Document {
-    uri: Uri,
-    version: i32,
-    source: String,
-    /// Whether the editor has the problems of this version.
-    is_checked: bool,
-}
 
 struct Server {
     connection: Connection,
@@ -72,6 +71,23 @@ fn capabilities() -> ServerCapabilities {
     ServerCapabilities {
         text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
         document_formatting_provider: Some(OneOf::Left(true)),
+        hover_provider: Some(HoverProviderCapability::Simple(true)),
+        definition_provider: Some(OneOf::Left(true)),
+        references_provider: Some(OneOf::Left(true)),
+        rename_provider: Some(OneOf::Right(RenameOptions {
+            prepare_provider: Some(true),
+            work_done_progress_options: WorkDoneProgressOptions::default(),
+        })),
+        document_symbol_provider: Some(OneOf::Left(true)),
+        semantic_tokens_provider: Some(
+            SemanticTokensOptions {
+                legend: legend(),
+                full: Some(SemanticTokensFullOptions::Bool(true)),
+                ..SemanticTokensOptions::default()
+            }
+            .into(),
+        ),
+        inlay_hint_provider: Some(OneOf::Left(true)),
         ..ServerCapabilities::default()
     }
 }
@@ -115,7 +131,48 @@ impl Server {
     fn answer(&self, request: Request) -> Response {
         let Request { id, method, params } = request;
         let result = match method.as_str() {
-            Formatting::METHOD => reply::<Formatting>(params, |params| self.format(&params)),
+            Formatting::METHOD => reply::<Formatting>(params, |params| {
+                self.document(&params.text_document.uri)?.format()
+            }),
+            HoverRequest::METHOD => reply::<HoverRequest>(params, |params| {
+                let at = params.text_document_position_params;
+                Ok(self.document(&at.text_document.uri)?.hover(at.position))
+            }),
+            GotoDefinition::METHOD => reply::<GotoDefinition>(params, |params| {
+                let at = params.text_document_position_params;
+                let document = self.document(&at.text_document.uri)?;
+                Ok(document.definition(at.position).map(Into::into))
+            }),
+            References::METHOD => reply::<References>(params, |params| {
+                let at = params.text_document_position;
+                let document = self.document(&at.text_document.uri)?;
+                Ok(document.uses(at.position, params.context.include_declaration))
+            }),
+            PrepareRenameRequest::METHOD => reply::<PrepareRenameRequest>(params, |at| {
+                self.document(&at.text_document.uri)?.renamed(at.position)
+            }),
+            Rename::METHOD => reply::<Rename>(params, |params| {
+                let at = params.text_document_position;
+                let document = self.document(&at.text_document.uri)?;
+                let edits = document.rename(at.position, &params.new_name)?;
+                Ok(edits.map(|edits| {
+                    WorkspaceEdit::new([(document.uri.clone(), edits)].into_iter().collect())
+                }))
+            }),
+            DocumentSymbolRequest::METHOD => reply::<DocumentSymbolRequest>(params, |params| {
+                let document = self.document(&params.text_document.uri)?;
+                Ok(Some(document.outline().into()))
+            }),
+            SemanticTokensFullRequest::METHOD => {
+                reply::<SemanticTokensFullRequest>(params, |params| {
+                    let document = self.document(&params.text_document.uri)?;
+                    Ok(Some(document.colours().into()))
+                })
+            }
+            InlayHintRequest::METHOD => reply::<InlayHintRequest>(params, |params| {
+                let document = self.document(&params.text_document.uri)?;
+                Ok(Some(document.hints(params.range)))
+            }),
             _ => Err(failure(
                 ErrorCode::MethodNotFound,
                 format!("unknown request `{method}`"),
@@ -154,12 +211,7 @@ impl Server {
     }
 
     fn update(&mut self, uri: Uri, version: i32, source: String) {
-        let document = Document {
-            uri,
-            version,
-            source,
-            is_checked: false,
-        };
+        let document = Document::new(uri, version, source);
         self.documents
             .insert(document.uri.as_str().to_owned(), document);
     }
@@ -170,7 +222,9 @@ impl Server {
         for document in self.documents.values_mut() {
             if !document.is_checked {
                 document.is_checked = true;
-                let diagnostics = problems(&document.source)
+                let diagnostics = document
+                    .analysis()
+                    .problems
                     .iter()
                     .map(|problem| diagnostic(document, problem, self.shows_related))
                     .collect();
@@ -198,22 +252,6 @@ impl Server {
             let message = format!("`{}` isn't open", uri.as_str());
             failure(ErrorCode::InvalidParams, message)
         })
-    }
-
-    /// A file with syntax errors stays as it is. The errors are already shown.
-    fn format(
-        &self,
-        params: &DocumentFormattingParams,
-    ) -> Result<Option<Vec<TextEdit>>, ResponseError> {
-        let source = &self.document(&params.text_document.uri)?.source;
-        match format(source) {
-            Ok(formatted) if formatted == *source => Ok(Some(Vec::new())),
-            Ok(formatted) => Ok(Some(vec![TextEdit::new(everything(source), formatted)])),
-            Err(FormatError::Syntax(_)) => Ok(None),
-            Err(error @ FormatError::Changed) => {
-                Err(failure(ErrorCode::RequestFailed, error.to_string()))
-            }
-        }
     }
 }
 

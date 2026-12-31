@@ -109,7 +109,9 @@ impl Checker<'_> {
                 let base = self.evaluate(inner(*base), environment)?;
                 match (&*self.force(&base), self.members.get(&at)) {
                     (Value::Tuple(values), Some(Target::Part(index))) => {
-                        return Ok(Rc::clone(&values[*index]));
+                        // A value with an error can have fewer parts than its type.
+                        let value = values.get(*index).cloned();
+                        return Ok(value.unwrap_or_else(|| Rc::new(Value::Unknown)));
                     }
                     _ => Value::Later,
                 }
@@ -224,11 +226,20 @@ impl Checker<'_> {
     ) -> Result<(Part, Option<Location>), Stop> {
         if let Some((name, ty)) = self.named_type(at) {
             let ty = self.evaluate(ty, environment)?;
-            let text = Some(self.part_name(name));
-            return Ok((Part { name: text, ty }, Some(name)));
+            let part = Part {
+                name: Some(self.part_name(name)),
+                origin: Some(name),
+                ty,
+            };
+            return Ok((part, Some(name)));
         }
         let ty = self.evaluate(at, environment)?;
-        Ok((Part { name: None, ty }, None))
+        let part = Part {
+            name: None,
+            origin: None,
+            ty,
+        };
+        Ok((part, None))
     }
     /// Evaluates what comes before `->`.
     fn evaluate_binder(&mut self, at: Location, environment: &Environment) -> Result<Binder, Stop> {

@@ -1,8 +1,9 @@
 //! `ogre check`
 
 use crate::files::{self, Input};
-use parser::parse_file;
-use resolver::resolve;
+use checker::Checked;
+use parser::{ParsedFile, parse_file};
+use resolver::{Resolution, resolve};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use syntax::{Severity, Span};
@@ -35,7 +36,9 @@ pub(crate) fn run(paths: &[PathBuf], errors: &mut impl Write) -> io::Result<bool
 }
 
 fn check_input(input: &Input, errors: &mut impl Write) -> io::Result<bool> {
-    let problems = problems(&input.source);
+    let file = parse_file(&input.source);
+    let resolution = resolve(&file);
+    let problems = problems(&file, &resolution, &checker::check(&file, &resolution));
     for problem in &problems {
         files::report(
             &input.name,
@@ -51,10 +54,11 @@ fn check_input(input: &Input, errors: &mut impl Write) -> io::Result<bool> {
 }
 
 /// The problems with syntax, names and types, in source order.
-pub(crate) fn problems(source: &str) -> Vec<Problem> {
-    let file = parse_file(source);
-    let resolution = resolve(&file);
-    let checked = checker::check(&file, &resolution);
+pub(crate) fn problems(
+    file: &ParsedFile<'_>,
+    resolution: &Resolution,
+    checked: &Checked,
+) -> Vec<Problem> {
     let mut problems = Vec::new();
     for diagnostic in file.diagnostics() {
         problems.push(Problem {

@@ -95,6 +95,7 @@ impl Checker<'_> {
                 let (name, value) = self.element(*element);
                 parts.push(Part {
                     name: name.map(|name| self.part_name(name)),
+                    origin: None,
                     ty: self.open_type(self.span(value)),
                 });
             }
@@ -103,7 +104,10 @@ impl Checker<'_> {
             types
         };
         for (element, ty) in elements.iter().zip(&types) {
-            let (_, pattern) = self.element(*element);
+            let (name, pattern) = self.element(*element);
+            if let Some(name) = name {
+                self.note_type(name, ty);
+            }
             self.pattern(pattern, ty);
         }
     }
@@ -242,9 +246,10 @@ impl Checker<'_> {
         })
     }
 
-    /// The parts of a product, if a tuple with these elements can have that type.
+    /// The parts of a product, if a tuple with these elements can have that type. The names of
+    /// the elements then refer to the parts.
     pub(crate) fn matching_parts(
-        &self,
+        &mut self,
         elements: &[ExprId],
         product: &Value,
     ) -> Option<Vec<ValueRef>> {
@@ -255,8 +260,15 @@ impl Checker<'_> {
             let (name, _) = self.element(*element);
             name.map(|name| self.part_name(name)) == part.name
         };
-        (elements.len() == parts.len() && elements.iter().zip(parts).all(same_names))
-            .then(|| parts.iter().map(|part| Rc::clone(&part.ty)).collect())
+        if elements.len() != parts.len() || !elements.iter().zip(parts).all(same_names) {
+            return None;
+        }
+        for (element, part) in elements.iter().zip(parts) {
+            if let (Some(name), _) = self.element(*element) {
+                self.refer(name, part.origin);
+            }
+        }
+        Some(parts.iter().map(|part| Rc::clone(&part.ty)).collect())
     }
     /// The name and the contents of an element of a tuple.
     pub(crate) fn element(&self, id: ExprId) -> (Option<Location>, ExprId) {
@@ -303,7 +315,11 @@ impl Checker<'_> {
             {
                 self.report(DiagnosticKind::RepeatedPart, self.span(name.id));
             }
-            parts.push(Part { name: text, ty });
+            parts.push(Part {
+                name: text,
+                origin: None,
+                ty,
+            });
         }
         Rc::new(Value::Product(parts))
     }
