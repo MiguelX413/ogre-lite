@@ -12,7 +12,8 @@ expression APIs, diagnostics, and recovery. The
 [Lite syntax specification](docs/lite-syntax-design.md) covers declarations,
 closures, types, classes, blocks, returns, and file parsing. The
 [semantics](docs/semantics.md) describe what each form means, and
-[name resolution](docs/name-resolution.md) describes scopes. The main program in the
+[name resolution](docs/name-resolution.md) describes scopes.
+[Formatting](docs/formatting.md) describes the style of `ogre fmt`. The main program in the
 [example catalog](docs/lite-syntax-examples.md) is parsed by the tests. The demo
 prints tokens, declarations, and syntax arenas; it does not execute Ogre Lite
 programs.
@@ -45,6 +46,7 @@ Run the same checks as CI:
 
 ```sh
 cargo fmt --all -- --check
+cargo run --locked --package ogre -- fmt --check resolver
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace --all-features
 ```

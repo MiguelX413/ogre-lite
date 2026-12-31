@@ -31,6 +31,9 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      - name: Check Ogre formatting
+        run: cargo run --locked --package ogre -- fmt --check resolver
+
       - name: Lint workspace
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 

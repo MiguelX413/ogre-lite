@@ -9,9 +9,8 @@ type Option: $ -> $ := T => (none: Unit) ⨿ (some: T);
 
 # Types whose actions `@{ }` can join. `pure` gives a value without doing anything, and
 # `>>=` passes the result of an action to a function that returns the next one.
-class Monad: ($ -> $) -> $ := M =>
-    (pure: ∀A. A -> M(A))
-    × ((>>=): ∀A. ∀B. M(A) -> (A -> M(B)) -> M(B));
+class Monad: ($ -> $) -> $ :=
+    M => (pure: ∀A. A -> M(A)) × ((>>=): ∀A. ∀B. M(A) -> (A -> M(B)) -> M(B));
 
 # Joining stops at the first `none`.
 instance Monad(Option) := (
