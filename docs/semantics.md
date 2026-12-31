@@ -1,7 +1,7 @@
 # Ogre Lite semantics
 
-What each form means, what type it has, and when two are equal. This covers pure code;
-Actions are not designed yet. The compiler only parses for now.
+What each form means, what type it has, and when two are equal. The compiler only parses
+for now.
 
 ## Names
 
@@ -35,7 +35,7 @@ Actions are not designed yet. The compiler only parses for now.
 - `(a, b)` takes a product apart, and `Type::name(a)` takes apart what the same call makes.
 - `match { p => a, q => b }` is a function that calls the first closure whose pattern fits.
 - The patterns of a `match` must cover every value, and so must the single pattern of a
-  closure or `let`. Otherwise it's an error.
+  closure, or of `let` with either `:=` or `<-`. Otherwise it's an error.
 - A closure that can never be called, because earlier ones cover everything, is a warning.
 
 ## Arithmetic
@@ -109,8 +109,60 @@ instance Num(U24 × U24) := (
 const add_zero: ∀T where T is Num. T -> T := x => T::zero + x;
 ```
 
+## Actions
+
+- An action is an ordinary value, such as an `IO(U24)`, which produces a `U24` when run.
+  Naming or passing an action doesn't run it.
+- `Monad` is the class of types whose actions can be joined. `M::pure(x)` does nothing but
+  give `x`. `a >>= f` runs `a`, passes its result to `f`, and runs the action `f` returns.
+- `@{ ... }` joins steps into one action, for any type `M` where `M is Monad`. `M` follows
+  from the steps or from the type expected of the block, and all steps share it.
+
+| In `@{ }` | Meaning |
+| --- | --- |
+| `let x <- a; rest` | `a >>= x => rest` |
+| `a; rest` | `a >>= _ => rest` |
+| `let x := v; rest` | names `v`, as in `{ }` |
+| final `a` | `a` |
+| `ret x;` | `M::pure(x)` |
+| `ret;`, or no final action | `M::pure(())` |
+| `if c then a` as a step or final action | `if c then a else M::pure(())` |
+
+- `ret` ends only the block directly around it. Statements after it never run, which is a
+  warning.
+- A plain block inside `@{ }` is pure and can't use `<-` or `ret`.
+- With `Option`, a step that is `none` ends the block with `none`.
+- Running a program runs its constant `main: IO(Unit)`.
+
+```ogre
+class Monad: ($ -> $) -> $ := M =>
+    (pure: ∀A. A -> M(A))
+    × ((>>=): ∀A. ∀B. M(A) -> (A -> M(B)) -> M(B));
+
+instance Monad(Option) := (
+    pure := x => Option::some(x),
+    (>>=) := maybe => next => match {
+        Option::none() => Option::none(),
+        Option::some(x) => next(x),
+    }(maybe),
+);
+
+const add_both: Option(U24) -> Option(U24) -> Option(U24) := a => b => @{
+    let x <- a;
+    let y <- b;
+    ret x + y;
+};
+```
+
+## Warnings
+
+A warning doesn't stop a program from compiling, but programmers can choose to treat any
+warning as an error. How they choose isn't designed yet.
+
 ## Deliberate differences
 
+- `{ a; b }` discards the value `a` and has the value `b`. `@{ a; b }` runs `a`, discards
+  its result, and then runs `b`.
 - A named product can still be read by position, but a named sum's cases are chosen only
   by name.
 - Names are part of a product's or sum's type. Everywhere else, renaming changes nothing.

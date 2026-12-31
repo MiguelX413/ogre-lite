@@ -23,7 +23,7 @@ increment. Preserve existing lint preferences. The runtime syntax foundation was
 Primitive integer names are U or I followed by a positive arbitrary bit width,
 not restricted to powers of two: U1, U3, U24, U257, I13. Unsigned N-bit values
 range from 0 to 2^N-1; signed N-bit values use the two's-complement range.
-Maximum supported width, canonical width spelling, overflow, conversions, and
+Maximum supported width, canonical width spelling, conversions, and
 literal defaults remain later semantic decisions.
 
 `const` and `let` name types the same way they name values: after
@@ -53,8 +53,9 @@ instance, where, is, let, ret, if, then, else, and match are keywords.
 ## Constants and local bindings
 
 Files contain source-ordered const, type, class, and instance declarations, not
-executable statements or named-function declarations. Empty files are valid; main has no
-parser-specific status. There are no prototypes or bodyless declarations.
+executable statements or named-function declarations. Empty files are valid; a program runs
+its constant `main: IO(Unit)`, which has no parser-specific status. There are no
+prototypes or bodyless declarations.
 
 Constants use `const name: Type := expression;`, with a type that
 can be omitted when it can be inferred. Type checking will report where it can't,
@@ -244,8 +245,10 @@ blocks or conditional branches. Write
 action block, so `<-` and `ret` are errors directly inside it. `ret` ends only the
 action block that directly contains it, never an enclosing block or closure.
 
-The syntax isn't tied to IO. Which types it accepts is a later type-checking rule,
-as is checking that steps are actions. Parsing retains unreachable syntax.
+The syntax isn't tied to IO: it works for any type with an instance of `Monad`, whose
+`pure` and `>>=` join the steps. See the [semantics](semantics.md#actions). Checking that
+steps are actions is part of type checking. Parsing retains statements after `ret`, which
+will be a warning.
 
 ## Conditionals
 

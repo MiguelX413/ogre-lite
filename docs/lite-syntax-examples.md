@@ -4,10 +4,9 @@ The parser accepts the main program below. Type checking and execution are not
 implemented yet.
 
 These examples avoid undecided string and floating-point types.
-Integer operations illustrate syntax; overflow, conversions, and code generation
-remain later semantic design. This is a definition catalog, not an executable:
-entry points are not specified yet, and names such as `IO`, `Text`, `Nat`,
-`print`, and `read_number` stand for a future library.
+Integer operations illustrate syntax; conversions and code generation
+remain later semantic design. Names such as `IO`, `Text`, `Nat`, `print`, and
+`read_number` stand for a future library.
 
 ```ogre
 # `const` names values and types alike. Bool is an ordinary library definition.
@@ -238,6 +237,31 @@ const countdown: U24 -> IO(Unit) := n => @{
     # Unmarked blocks are pure, including here.
     let doubled := { let copy := n; copy + n };
     show(doubled)
+};
+
+# Action blocks work for any type with an instance of `Monad`, not only IO.
+class Monad: ($ -> $) -> $ := M =>
+    (pure: ∀A. A -> M(A))
+    × ((>>=): ∀A. ∀B. M(A) -> (A -> M(B)) -> M(B));
+instance Monad(Option) := (
+    pure := x => Option::some(x),
+    (>>=) := maybe => next => match {
+        Option::none() => Option::none(),
+        Option::some(x) => next(x),
+    }(maybe),
+);
+# A step that is `none` ends the block with `none`.
+const add_both: Option(U24) -> Option(U24) -> Option(U24) := a => b => @{
+    let x <- a;
+    let y <- b;
+    ret x + y;
+};
+const run_twice: ∀M where M is Monad. M(Unit) -> M(Unit) := action => @{ action; action };
+
+# Running a program runs `main`.
+const main: IO(Unit) := @{
+    let n <- read_sum("Two numbers?");
+    countdown(n)
 };
 
 # Conditions and branches may be any expression, with or without braces.
