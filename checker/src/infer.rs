@@ -74,10 +74,12 @@ impl Checker<'_> {
             },
             ExprKind::Call { callee, argument } if self.is_match(*callee) => {
                 self.match_value(*callee, *argument, expected);
+                self.require_layout(expected, id);
             }
             ExprKind::Call { callee, argument } => {
                 let found = self.call(*callee, *argument, Some(expected));
                 let found = self.inferred(id, found);
+                self.require_layout(&found, id);
                 self.expect(expected, &found, self.span(id));
             }
             _ => {
@@ -171,12 +173,7 @@ impl Checker<'_> {
                     self.infer(*expression)
                 }
             }
-            ExprKind::Call { callee, argument } if self.is_match(*callee) => {
-                let result = self.open_type(span);
-                self.match_value(*callee, *argument, &result);
-                result
-            }
-            ExprKind::Call { callee, argument } => self.call(*callee, *argument, None),
+            ExprKind::Call { callee, argument } => self.infer_call(id, *callee, *argument),
             ExprKind::Arrow {
                 parameter, result, ..
             } => {
@@ -297,6 +294,17 @@ impl Checker<'_> {
         let ty = self.signature(file, index);
         self.look_whole(&ty, span)
     }
+    fn infer_call(&mut self, id: ExprId, callee: ExprId, argument: ExprId) -> ValueRef {
+        let result = if self.is_match(callee) {
+            let result = self.open_type(self.span(id));
+            self.match_value(callee, argument, &result);
+            result
+        } else {
+            self.call(callee, argument, None)
+        };
+        self.require_layout(&result, id);
+        result
+    }
     fn is_match(&self, id: ExprId) -> bool {
         let id = self.without_parentheses(id);
         matches!(self.kind(self.at(id)), ExprKind::Match { .. })
@@ -305,6 +313,7 @@ impl Checker<'_> {
     /// can rule out some cases.
     fn match_value(&mut self, callee: ExprId, argument: ExprId, result: &ValueRef) {
         let ty = self.infer_whole(argument);
+        self.require_layout(&ty, argument);
         self.check(callee, &function(ty, Rc::clone(result)));
     }
     /// The type of an expression with its conditions.
@@ -326,16 +335,15 @@ impl Checker<'_> {
                     self.unify(expected, result);
                 }
                 self.check(argument, parameter);
+                self.require_argument(parameter, argument, result);
                 Rc::clone(result)
             }
             Value::Dependent(dependent) => {
                 self.check(argument, &dependent.parameter);
-                let environment = self.context.environment.clone();
-                let at = self.at(argument);
-                let value = self.attempt(|checker| checker.evaluate(at, &environment));
-                let value = value.unwrap_or_else(|| Rc::new(Value::Later));
+                let value = self.value_or_later(argument);
                 let result = self.result_of(&ty, &value);
                 let result = result.unwrap_or_else(|| Rc::new(Value::Unknown));
+                self.require_argument(&dependent.parameter, argument, &result);
                 let argument = self.without_parentheses(argument);
                 if self.is_unsupported(&result) {
                     self.note_later(self.span(argument));
@@ -357,6 +365,16 @@ impl Checker<'_> {
                 self.infer(argument);
                 Rc::new(Value::Unknown)
             }
+        }
+    }
+    /// Requires the compiler to know what it has to about an argument.
+    fn require_argument(&mut self, parameter: &ValueRef, argument: ExprId, result: &ValueRef) {
+        if !matches!(*self.normal(parameter), Value::Universe(_)) {
+            self.require_layout(parameter, argument);
+        } else if !self.is_type_level(result) {
+            let choice = self.value_or_later(argument);
+            let span = self.span(argument);
+            self.require(parameter, span, ObligationKind::Chosen(choice));
         }
     }
     pub(crate) fn introduce(&mut self, name: Location, ty: &ValueRef, value: Lazy) {

@@ -24,6 +24,8 @@ const MAX_ROWS: usize = 5_000_000;
 const MAX_UNLISTED: usize = 50;
 /// How many numbers to try as an example of a missing value.
 const MAX_EXAMPLES: usize = 40;
+/// How many numbers to try for each part, if all parts having similar ones doesn't work.
+const MAX_CHOICES: usize = 5;
 /// How many rows a proof counts as.
 const PROOF_ROWS: usize = 5_000;
 /// Longer examples of missing values are cut off.
@@ -462,11 +464,20 @@ impl<'a> Checker<'a> {
     }
     /// Whether the conditions of a type can't be true for the values of this shape.
     fn is_ruled_out(&mut self, shape: &Shape, ty: &ValueRef, budget: &mut usize) -> bool {
-        let Value::Where(Constrained { condition, .. }) = &*self.normal(ty) else {
-            return false;
+        let at = match &*self.normal(ty) {
+            Value::Where(Constrained { condition, .. }) => Some(*condition),
+            // The type of a part can have a condition about earlier ones.
+            Value::Product(parts) => {
+                let mut bodies = parts.iter().filter_map(|part| part.body.as_ref());
+                bodies.next().map(|body| body.at)
+            }
+            _ => None,
         };
+        if at.is_none() {
+            return false;
+        }
         let mut known = Known {
-            at: Some(*condition),
+            at,
             ..Known::default()
         };
         self.value_of(shape, ty, &mut known);
@@ -506,9 +517,13 @@ impl<'a> Checker<'a> {
         let value = match (shape, &*ty) {
             (Shape::Number(number), _) => Rc::new(Value::Number(number.clone())),
             (Shape::Parts(shapes), Value::Product(parts)) => {
-                let parts = shapes.iter().zip(parts);
-                let values = parts.map(|(shape, part)| self.value_of(shape, &part.ty, known));
-                Rc::new(Value::Tuple(values.collect()))
+                let mut values = Vec::with_capacity(parts.len());
+                for (index, shape) in shapes.iter().enumerate().take(parts.len()) {
+                    let earlier = Rc::new(Value::Tuple(values.clone()));
+                    let ty = self.part_type(parts, index, &earlier);
+                    values.push(self.value_of(shape, &ty, known));
+                }
+                Rc::new(Value::Tuple(values))
             }
             (Shape::Case(index, contents), Value::Sum(parts)) => Rc::new(Value::Case {
                 index: *index,
@@ -534,20 +549,57 @@ impl<'a> Checker<'a> {
     }
     /// Picks numbers for an example of a missing value.
     fn example(&mut self, shape: &Shape, ty: &ValueRef) -> Shape {
+        let mut budget = MAX_ROWS;
         for index in 0..MAX_EXAMPLES {
-            let Some(example) = self.with_numbers(shape, ty, index) else {
-                break;
-            };
-            let mut known = Known::default();
-            self.value_of(&example, ty, &mut known);
-            if self.meets_known(&known) != Some(false) {
+            let example = self.with_numbers(shape, ty, &mut || index);
+            if let Some(example) = example
+                && !self.is_impossible(&example, ty, &mut budget)
+            {
+                return example;
+            }
+        }
+        for index in 0..MAX_CHOICES.pow(3) {
+            let mut rest = index;
+            let example = self.with_numbers(shape, ty, &mut || {
+                let choice = rest % MAX_CHOICES;
+                rest /= MAX_CHOICES;
+                choice
+            });
+            if let Some(example) = example
+                && !self.is_impossible(&example, ty, &mut budget)
+            {
                 return example;
             }
         }
         shape.clone()
     }
-    /// Uses a certain one of the numbers that aren't listed, or `None` if there are too few.
-    fn with_numbers(&mut self, shape: &Shape, ty: &ValueRef, index: usize) -> Option<Shape> {
+    /// Whether a condition anywhere in a value of this shape can't be true.
+    fn is_impossible(&mut self, shape: &Shape, ty: &ValueRef, budget: &mut usize) -> bool {
+        if self.is_ruled_out(shape, ty, budget) {
+            return true;
+        }
+        let ty = self.unconstrained(ty);
+        match (shape, &*ty) {
+            (Shape::Parts(shapes), Value::Product(parts)) => shapes
+                .iter()
+                .zip(parts)
+                .any(|(shape, part)| self.is_impossible(shape, &part.ty, budget)),
+            (Shape::Case(case, contents), Value::Sum(parts)) => {
+                self.is_impossible(contents, &parts[*case].ty, budget)
+            }
+            (Shape::New(contents), _) => self
+                .opened(&ty)
+                .is_some_and(|inner| self.is_impossible(contents, &inner, budget)),
+            _ => false,
+        }
+    }
+    /// Uses the chosen ones of the numbers that aren't listed, or `None` if there are too few.
+    fn with_numbers(
+        &mut self,
+        shape: &Shape,
+        ty: &ValueRef,
+        choose: &mut dyn FnMut() -> usize,
+    ) -> Option<Shape> {
         let ty = self.unconstrained(ty);
         Some(match (shape, &*ty) {
             (Shape::Except(listed), _) => {
@@ -560,20 +612,20 @@ impl<'a> Checker<'a> {
                 let mut numbers = numbers.chain(near).filter(|number| {
                     !listed.contains(number) && self.holds(&ty, number) != Some(false)
                 });
-                Shape::Number(numbers.nth(index)?)
+                Shape::Number(numbers.nth(choose())?)
             }
             (Shape::Parts(shapes), Value::Product(parts)) => {
                 let parts = shapes.iter().zip(parts);
-                let shapes = parts.map(|(shape, part)| self.with_numbers(shape, &part.ty, index));
+                let shapes = parts.map(|(shape, part)| self.with_numbers(shape, &part.ty, choose));
                 Shape::Parts(shapes.collect::<Option<_>>()?)
             }
             (Shape::Case(case, contents), Value::Sum(parts)) => {
-                let contents = self.with_numbers(contents, &parts[*case].ty, index)?;
+                let contents = self.with_numbers(contents, &parts[*case].ty, choose)?;
                 Shape::Case(*case, Rc::new(contents))
             }
             (Shape::New(contents), _) => {
                 let inner = self.opened(&ty)?;
-                Shape::New(Rc::new(self.with_numbers(contents, &inner, index)?))
+                Shape::New(Rc::new(self.with_numbers(contents, &inner, choose)?))
             }
             _ => shape.clone(),
         })

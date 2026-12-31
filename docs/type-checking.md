@@ -204,6 +204,20 @@ const subtract: (a: U24) -> (b: U24) where b <= a -> U24 := a => b => a - b;
 - Two widths such as `n + 1` and `1 + n` are equal if there is a [proof](#proofs) that they are.
 - `(n: Nat) -> U(n)` can't be used as a `Nat -> U8`, or the other way around.
 
+The later parts of a product can use earlier ones in the same way:
+
+```ogre
+type Sized := (n: Nat) × (value: U(n));
+const seven: Sized := Sized::new((n := 3, value := 7));    # `seven.value` is a `U3`
+type Range := (low: U8) × (high: (high: U8) where high >= low);
+```
+
+- The `n` of every `Sized` must be known when compiling, although its `value` can be known only at
+  run time. An `IO(Sized)` can't be used, since nothing is known about the result of an action.
+- A function that takes a `Sized` can use its `n` in types, just like a `(n: Nat) -> U(n) -> A` can.
+  Every call must then know it.
+- `low` and `high` can both be known only at run time, since only a condition uses them.
+
 ## Generics
 
 - Using a value of type `∀T. T -> T` leaves `T` open, and the use decides it. This also works
@@ -286,7 +300,7 @@ The compiler never runs actions, so their results can't be used in types.
 - `==` and `<` on products and sums, unless someone wrote an instance. Later they will work
   whenever they work on all the parts.
 - Conditions about values in `∀`, as in `∀(n: Nat) where n != 0.`
-- Products where the type of a part depends on an earlier one, such as `(n: Nat) × U(n)`.
+- Generic code used with a type such as `(n: Nat) × U(n)`, whose values have different layouts.
 - `(/)`, `(%)` and `U8::from` as functions, unless `from` always fits. They need a proof for every
   argument.
 - Numbers with a fraction, strings and characters.

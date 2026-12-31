@@ -82,7 +82,7 @@ impl Checker<'_> {
     pub(crate) fn operator_function(&mut self, id: ExprId, op: Operator) -> ValueRef {
         let span = self.span(id);
         let (ty, result) = match op {
-            Operator::Binary(BinaryOp::Bind) => return self.join_function(span),
+            Operator::Binary(BinaryOp::Bind) => return self.join_function(id),
             Operator::Binary(BinaryOp::AndAnd | BinaryOp::OrOr) => (boolean_type(), boolean_type()),
             Operator::Binary(op) => {
                 let ty = self.open_type(span);

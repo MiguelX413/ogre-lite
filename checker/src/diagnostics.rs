@@ -285,6 +285,9 @@ impl Display for DiagnosticKind {
             Self::NoSuchMember { ty, member } => {
                 write!(f, "`{ty}` has no `{member}`")
             }
+            Self::RunTimeValue { name } if name == "_" => {
+                write!(f, "this type needs a value that is only known at run time")
+            }
             Self::RunTimeValue { name } => {
                 write!(
                     f,

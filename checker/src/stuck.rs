@@ -178,7 +178,7 @@ impl Checker<'_> {
         }
         self.step() && crate::grow(|| self.is_same_inner(&left, &right))
     }
-    fn without_promise(&self, value: &ValueRef) -> ValueRef {
+    pub(crate) fn without_promise(&self, value: &ValueRef) -> ValueRef {
         let mut value = self.force(value);
         while let Value::Stuck(Stuck {
             step: Step::Promised(inner, _),

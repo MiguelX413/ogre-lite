@@ -323,6 +323,13 @@ impl<'a> Checker<'a> {
         let value = self.evaluate(self.at(id), &environment);
         self.or_report(value, self.span(id))
     }
+    /// Evaluates an expression where it is, if that is possible.
+    pub(crate) fn value_or_later(&mut self, id: ExprId) -> ValueRef {
+        let environment = self.context.environment.clone();
+        let at = self.at(id);
+        self.attempt(|checker| checker.evaluate(at, &environment))
+            .unwrap_or_else(|| Rc::new(Value::Later))
+    }
     /// Computes something that doesn't have to be known. It has its own limit on steps.
     pub(crate) fn attempt(
         &mut self,

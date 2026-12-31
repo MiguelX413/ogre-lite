@@ -33,6 +33,7 @@ mod facts;
 pub use examples::{check_example, example_problems, problems_in_example};
 mod generics;
 mod infer;
+mod layouts;
 mod matches;
 mod members;
 mod names;

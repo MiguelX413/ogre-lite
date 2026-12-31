@@ -100,12 +100,32 @@ impl Checker<'_> {
                 if let Some(index) = find(parts, member, false) {
                     self.members.insert(self.at(id), Target::Part(index));
                     self.refer(self.at(id), parts[index].origin);
-                    return Rc::clone(&parts[index].ty);
+                    self.require_layout(&ty, base);
+                    return self.type_of_member(id, base, parts, index);
                 }
             }
             _ => {}
         }
         self.no_such_member(&ty, member)
+    }
+    /// The type of a part of an expression, which can depend on earlier parts.
+    fn type_of_member(
+        &mut self,
+        id: ExprId,
+        base: ExprId,
+        parts: &[Part],
+        index: usize,
+    ) -> ValueRef {
+        if parts[index].body.is_none() {
+            return Rc::clone(&parts[index].ty);
+        }
+        let value = self.value_or_later(base);
+        let ty = self.part_type(parts, index, &value);
+        if self.is_unsupported(&ty) {
+            self.note_later(self.span(id));
+        }
+        self.require_known(&ty, self.span(id));
+        ty
     }
     fn no_such_member(&mut self, ty: &ValueRef, member: &MemberName<'_>) -> ValueRef {
         let kind = DiagnosticKind::NoSuchMember {

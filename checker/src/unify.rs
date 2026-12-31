@@ -107,8 +107,8 @@ impl Checker<'_> {
                     parameter: other, ..
                 },
             ) => self.unify(parameter, other) && self.unify_results(&left, &right),
-            (Value::Product(left), Value::Product(right))
-            | (Value::Sum(left), Value::Sum(right)) => self.unify_parts(left, right),
+            (Value::Product(left), Value::Product(right)) => self.unify_products(left, right),
+            (Value::Sum(left), Value::Sum(right)) => self.unify_parts(left, right),
             (
                 Value::New {
                     definition,
@@ -277,6 +277,11 @@ impl Checker<'_> {
             }
             Value::Dependent(dependent) => {
                 bound.borrow_mut().extend(dependent.names.iter().copied());
+                false
+            }
+            Value::Product(parts) => {
+                let names = parts.iter().filter_map(|part| part.origin);
+                bound.borrow_mut().extend(names);
                 false
             }
             Value::Variable(variable) => !bound.borrow().contains(&variable.name),

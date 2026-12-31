@@ -147,6 +147,10 @@ impl Checker<'_> {
     fn write_step(&self, step: &Step, place: Place, text: &mut String) {
         match step {
             Step::Promised(value, _) => self.write(value, place, text),
+            Step::Part(value, index) => {
+                self.write(value, Place::Callee, text);
+                let _ = write!(text, ".{index}");
+            }
             Step::Binary {
                 operator,
                 left,

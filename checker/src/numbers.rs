@@ -2,7 +2,7 @@ use crate::classes::Constraint;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
 use crate::proofs::Claim;
-use crate::value::{Environment, Value, ValueRef};
+use crate::value::{Environment, Lazy, Value, ValueRef};
 use ast::{ExprId, Operator};
 use num_bigint::{BigInt, Sign};
 use std::rc::Rc;
@@ -37,6 +37,10 @@ pub(crate) enum ObligationKind {
     /// The type of the result of a function with this pattern, and whether it is stated to
     /// depend on the argument.
     Returned(ExprId, bool),
+    /// The type of the argument of a function with this pattern.
+    Taken(ExprId),
+    /// The layout of this value must be known when compiling.
+    Layout(Lazy),
     /// The type can't depend on anything that is only known at run time.
     Known,
     /// This must be true wherever the names in scope have these values.
@@ -104,9 +108,13 @@ impl Checker<'_> {
             if let ObligationKind::Returned(pattern, is_stated) = kind {
                 self.allow_in_types(*pattern, ty, *is_stated);
             }
+            if let ObligationKind::Taken(pattern) = kind {
+                self.allow_layout(*pattern, ty);
+            }
         }
         let mut patterns = Vec::new();
         let mut claims = Vec::new();
+        let mut layouts = Vec::new();
         for Obligation { ty, span, kind } in obligations {
             match kind {
                 ObligationKind::Holds(number) => self.check_number(&ty, span, &number),
@@ -124,13 +132,17 @@ impl Checker<'_> {
                 }
                 ObligationKind::Dropped => self.check_dropped(&ty, span),
                 ObligationKind::Converted => self.check_converted(&ty, span),
-                ObligationKind::Returned(..) => {}
+                ObligationKind::Returned(..) | ObligationKind::Taken(_) => {}
+                ObligationKind::Layout(value) => layouts.push((ty, span, value)),
                 ObligationKind::Known => self.check_known(&ty, span),
                 ObligationKind::Chosen(choice) => self.check_choice(&ty, span, &choice),
                 ObligationKind::Proven(claim, environment) => {
                     claims.push((ty, span, claim, environment));
                 }
             }
+        }
+        for (ty, span, value) in layouts {
+            self.check_layout(&ty, span, &value);
         }
         // These only make sense once the numbers in them are known to be right.
         for (ty, span, ids) in patterns {

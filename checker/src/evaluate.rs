@@ -5,6 +5,7 @@ use crate::constraints::Constrained;
 use crate::declarations::{Checker, Progress};
 use crate::dependent::Dependent;
 use crate::entailment::Answer;
+use crate::layouts::PartBody;
 use crate::members::Target;
 use crate::operators::{boolean, truth};
 use crate::patterns::Fit;
@@ -268,19 +269,29 @@ impl Checker<'_> {
         parts: &[ExprId],
         environment: &Environment,
     ) -> Result<ValueRef, Stop> {
+        let outer = environment;
         let mut environment = environment.clone();
-        let mut names = Vec::new();
+        let (mut names, mut earlier) = (Vec::new(), Vec::new());
         let mut values = Vec::with_capacity(parts.len());
-        for part_id in parts {
-            let (part, name) = self.evaluate_part(at.sibling(*part_id), &environment)?;
-            if self.depends_on(at.sibling(*part_id), &part.ty, &names) {
-                return Ok(Rc::new(Value::Later));
+        for (index, part_id) in parts.iter().enumerate() {
+            let at = at.sibling(*part_id);
+            let (mut part, name) = self.evaluate_part(at, &environment)?;
+            if self.depends_on(at, &part.ty, &earlier) {
+                if part.ty.is_later() {
+                    return Ok(Rc::new(Value::Later));
+                }
+                part.body = Some(Rc::new(PartBody {
+                    at: self.named_type(at).map_or(at, |(_, ty)| ty),
+                    names: names.clone(),
+                    environment: outer.clone(),
+                }));
             }
             if let Some(name) = name
                 && op == CompoundOp::Product
             {
                 environment = environment.with(name, variable(name));
-                names.push(name);
+                names.push((index, name));
+                earlier.push(name);
             }
             values.push(part);
         }
@@ -301,6 +312,7 @@ impl Checker<'_> {
                 name: Some(self.part_name(name)),
                 origin: Some(name),
                 ty,
+                body: None,
             };
             return Ok((part, Some(name)));
         }
@@ -309,6 +321,7 @@ impl Checker<'_> {
             name: None,
             origin: None,
             ty,
+            body: None,
         };
         Ok((part, None))
     }

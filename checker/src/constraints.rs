@@ -152,6 +152,10 @@ impl Checker<'_> {
     /// Checks what a name in `∀` stands for, once that is decided.
     pub(crate) fn check_choice(&mut self, ty: &ValueRef, span: Span, choice: &ValueRef) {
         let choice = self.force(choice);
+        // Something generic would treat all values of the type as if they had one layout.
+        if matches!(*self.normal(ty), Value::Universe(_)) && self.has_open_layout(&choice) {
+            self.note_later(span);
+        }
         if matches!(*self.normal(ty), Value::Where(_))
             && !matches!(*choice, Value::Meta(_) | Value::Unknown)
         {
@@ -323,7 +327,7 @@ impl Checker<'_> {
         }
     }
     /// The type of something that isn't known, if it can be found without checking it again.
-    fn type_of(&mut self, value: &Value) -> Option<ValueRef> {
+    pub(crate) fn type_of(&mut self, value: &Value) -> Option<ValueRef> {
         match value {
             Value::Variable(variable) => self.locals.get(&variable.name).cloned(),
             Value::Apply { function, argument } => {
@@ -343,7 +347,8 @@ impl Checker<'_> {
                                 arguments,
                             } => self.contents(definition, arguments).ok()?,
                             Value::Product(parts) => {
-                                return Some(Rc::clone(&parts.get(*index)?.ty));
+                                parts.get(*index)?;
+                                return Some(self.part_type(parts, *index, base));
                             }
                             _ => return None,
                         };

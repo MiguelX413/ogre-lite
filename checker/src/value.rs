@@ -1,6 +1,7 @@
 use crate::classes::{Constraint, DeclarationId};
 use crate::constraints::Constrained;
 use crate::dependent::Dependent;
+use crate::layouts::PartBody;
 use crate::stuck::Stuck;
 use ast::ExprId;
 use num_bigint::BigInt;
@@ -137,7 +138,10 @@ pub(crate) struct Part {
     pub(crate) name: Option<Rc<str>>,
     /// Where a type gives the name.
     pub(crate) origin: Option<Location>,
+    /// Its type, where the names of earlier parts are only variables.
     pub(crate) ty: ValueRef,
+    /// How to compute its type, if that depends on earlier parts.
+    pub(crate) body: Option<Rc<PartBody>>,
 }
 
 /// The values of the local names in scope and the conditions known there, innermost first.

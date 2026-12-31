@@ -395,10 +395,10 @@ fn names_show_what_they_stand_for() {
 fn unsupported_declarations_are_reported_once() {
     let message = "the types here aren't checked yet";
     assert_problems(
-        "const same: (x: Nat) × U(x) -> U24 := _ => 1; const a: U24 := same((2, 1));
+        "const same: ∀(n: Nat) where n != 0. U(n) -> U24 := _ => 1; const a: U24 := same(U8::from(1));
         const b: U24 := ();",
         &[
-            (message, "(x: Nat) × U(x) -> U24"),
+            (message, "n != 0"),
             (message, "same"),
             ("expected `U24`, found `Unit`", "()"),
         ],
@@ -449,6 +449,95 @@ fn results_can_depend_on_an_argument() {
         ),
     ] {
         assert_problems(&format!("{zero} {source}"), &[problem]);
+    }
+}
+
+#[test]
+fn parts_can_depend_on_earlier_ones() {
+    let vec = "type Vec := (n: Nat) × (v: U(n)); const three: Vec := Vec::new((n := 3, v := 7));";
+    for source in [
+        "const p: (n: Nat) × U(n) := (n := 3, 7); const a: U3 := p.1; const c: U3 := { let (n := k, w) := p; w };",
+        "const a: U3 := three.v; const len: Vec -> Nat := v => v.n; const b := len(three);",
+        // Every call has to know the layout of its argument, so the function does as well.
+        "const f: Vec -> U8 := v => { let w: U(v.n) := v.v; let k := v; 0 };
+        const g: Vec -> U8 := Vec::new((n := n, v := v)) => { let w: U(n) := v; 0 }; const a := (f(three), g(three));",
+        "const f: (v: Vec) -> U(v.n) := v => v.v; const a: U3 := f(three);",
+        // Only the width is known here, and not the number.
+        "const wrap: U3 -> Vec := x => Vec::new((n := 3, v := x)); const f: U3 -> U3 := x => wrap(x).v;
+        const g: U3 -> U3 := x => { let Vec::new((n := n, v := w)) := wrap(x); w };",
+        "const f: Option(Vec) -> U8 := match { Option::none() => 0, Option::some(v) => { let w: U(v.n) := v.v; 1 } };
+        const a := f(Option::some(three));",
+        "const p: (n: Nat) × ((m: Nat) × U(n + m)) := (n := 3, (m := 4, 100)); const a: U7 := p.1.1;",
+        "const any: (T: $) × T := (T := U8, 5); const a: U8 := any.1;",
+        "const f: (n: Nat) × (m: U(n)) -> U(n) := (n := n, m := m) => m; const a: U3 := f((n := 3, m := 2));",
+    ] {
+        assert_problems(&format!("{vec} {source}"), &[]);
+    }
+    let run_time = |name: &str| {
+        format!("this type needs the value of `{name}`, which is only known at run time")
+    };
+    for (source, message, place) in [
+        (
+            "const p: (n: Nat) × U(n) := (n := 3, 8);",
+            "this number doesn't fit in `U3`".to_owned(),
+            "8",
+        ),
+        (
+            "const f: Vec -> U3 := v => v.v;",
+            "expected `U3`, found `U(v.0)`".to_owned(),
+            "v.v",
+        ),
+        (
+            "const f: Vec -> Vec -> U8 := a => b => { let x: U(a.n) := b.v; 0 };",
+            "expected `U(a.0)`, found `U(b.0)`".to_owned(),
+            "b.v",
+        ),
+        (
+            "const f: Nat -> Vec := n => Vec::new((n := n, v := 0));",
+            run_time("n"),
+            "0",
+        ),
+        (
+            "const f: IO(Vec) -> IO(Unit) := r => @{ let v <- r; };",
+            run_time("v"),
+            "v",
+        ),
+        (
+            "const f: IO(Vec) -> IO(Unit) := r => r >>= (v => @{ });",
+            run_time("r"),
+            "r",
+        ),
+        (
+            "const f: IO(Vec) -> IO(Unit) := r => @{ let _ <- r; };",
+            "this type needs a value that is only known at run time".to_owned(),
+            "_",
+        ),
+        (
+            "const pick: Bool -> Vec := b => if b then three else Vec::new((n := 4, v := 0));
+            const f: Bool -> U8 := b => { let v := pick(b); 0 };",
+            run_time("b"),
+            "pick(b)",
+        ),
+        (
+            "const f: Bool -> Nat := b => (if b then three else Vec::new((n := 4, v := 0))).n;",
+            run_time("b"),
+            "if b then three else Vec::new((n := 4, v := 0))",
+        ),
+        // Something generic would use one layout for every `T`.
+        (
+            "const same: ∀T. T -> T := x => x; const v := same(three);",
+            "the types here aren't checked yet".to_owned(),
+            "same",
+        ),
+        (
+            "const same: (T: $) -> T -> T := T => x => x; const v := same(Vec)(three);",
+            "the types here aren't checked yet".to_owned(),
+            "(Vec)",
+        ),
+    ] {
+        let source = format!("{vec} {source}");
+        let found = problems(&source);
+        assert_eq!(found[0], (message, place), "{source}: {found:?}");
     }
 }
 

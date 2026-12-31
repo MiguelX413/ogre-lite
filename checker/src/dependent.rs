@@ -81,8 +81,8 @@ impl Checker<'_> {
         self.saw_later |= proof == Proof::Later;
         proof != Proof::NotFound
     }
-    /// Whether this is the result of arithmetic, and not something like a type chosen by `if`.
-    fn is_calculation(&self, value: &ValueRef) -> bool {
+    /// Whether this is certainly a number, and not something like a type chosen by `if`.
+    fn is_calculation(&mut self, value: &ValueRef) -> bool {
         let value = self.force(value);
         let Value::Stuck(stuck) = &*value else {
             return matches!(*value, Value::Number(_));
@@ -90,6 +90,9 @@ impl Checker<'_> {
         match &stuck.step {
             Step::Promised(value, _) => self.is_calculation(value),
             Step::Binary { .. } | Step::Negate { .. } | Step::Convert { .. } => true,
+            Step::Part(..) => self
+                .type_of(&value)
+                .is_some_and(|ty| self.unconstrained(&ty).has_numbers()),
             _ => false,
         }
     }
@@ -243,7 +246,7 @@ impl Checker<'_> {
         }
     }
     /// Whether this is `$`, or the type of a function that finally returns a type.
-    fn is_type_level(&mut self, ty: &ValueRef) -> bool {
+    pub(crate) fn is_type_level(&mut self, ty: &ValueRef) -> bool {
         let mut ty = self.normal(ty);
         while let Value::Function { result, .. }
         | Value::Dependent(Dependent { shown: result, .. })
@@ -254,7 +257,7 @@ impl Checker<'_> {
         matches!(*ty, Value::Universe(_))
     }
     /// The names that a type needs the values of, apart from its conditions.
-    fn names_in(&mut self, ty: &ValueRef) -> HashSet<Location> {
+    pub(crate) fn names_in(&mut self, ty: &ValueRef) -> HashSet<Location> {
         let mut found = HashSet::new();
         let mut pending = vec![Rc::clone(ty)];
         while let Some(value) = pending.pop() {

@@ -166,6 +166,12 @@ fn impossible_cases_can_be_left_out() {
             "const f: Option(NonZero) -> U8 := match { Option::some(n) => n };",
             "Option::none()",
         ),
+        // An example has to be possible, whatever its other parts are.
+        (
+            "type P := (a: U2) × (b: (b: U2) where b <= a) × (c: (c: U2) where c < b);
+            const f: P -> U8 := match { P::new((a := _, b := 1, c := 0)) => 1, P::new((a := 3, b := _, c := _)) => 2 };",
+            "P::new(a := 2, b := 2, c := _)",
+        ),
         // A condition that can't be decided doesn't rule anything out.
         (
             "const f: (n: U8) where n * n != 4 -> U8 := match { 0 => 1, 1 => 2 };",
@@ -397,6 +403,15 @@ fn conditions_of_types_are_proven_and_used() {
         // The type under the condition decides what can be done with a value.
         "const f: NonZero -> U8 := n => n + 1; const g: NonZero -> NonZero -> Bool := a => b => a == b;",
         "const f: NonZero -> Option(U8) := n => U8::checked_from(n); const g: NonZero -> U24 := n => U24::from(n);",
+        // So can the conditions of a part use earlier parts.
+        "type Range2 := (low: U8) × (high: (high: U8) where high > low);
+         const f: Range2 -> U8 := r => 100 / (r.high - r.low);
+         const g: U8 -> Option(Range2) := x =>
+             if x < 9 then Option::some(Range2::new((low := x, high := x + 1))) else Option::none();
+         const h: IO(Range2) -> IO(U8) := read => @{ let r <- read; ret f(r); };
+         const k: Range2 -> U8 := r => { let Range2::new((low := a, high := b)) := r; 9 / (b - a) };",
+        "type Pair := (a: U1) × (b: (b: U1) where b <= a);
+         const f: Pair -> U8 := match { Pair::new((a := 0, b := 0)) => 1, Pair::new((a := 1, b := _)) => 2 };",
         // Conditions can use earlier arguments, whether or not those are known when compiling.
         "const subtract: (a: U24) -> (b: U24) where b <= a -> U24 := a => b => a - b; const a := subtract(5)(3);
          const f: U24 -> U24 -> U24 := a => b => if b <= a then subtract(a)(b) else 0;
@@ -473,6 +488,18 @@ fn values_must_meet_the_conditions_of_their_type() {
         (
             "const f: (a: U8) -> (b: U8) where b <= a -> U8 := a => b => a - b; const g: U8 -> U8 -> U8 := a => b => f(b)(a);",
             "this might not meet the condition of `(b: U8) where b <= a`",
+        ),
+        (
+            "const p: (a: U8) × ((b: U8) where b <= a) := (a := 1, 2);",
+            "this doesn't meet the condition of `(b: U8) where b <= a`",
+        ),
+        (
+            "const f: U8 -> U8 -> (a: U8) × ((b: U8) where b <= a) := a => b => (a := a, b);",
+            "this might not meet the condition of `(b: U8) where b <= a`",
+        ),
+        (
+            "const f: ((a: U8) × ((b: U8) where b <= a)) -> ((a: U8) × ((b: U8) where b < a)) := p => p;",
+            "expected `(a: U8) × ((b: U8) where b < a)`, found `(a: U8) × ((b: U8) where b <= a)`",
         ),
         (
             "const f: (a: U8) -> (b: U8) where b > a := a => a + 1;",

@@ -60,7 +60,13 @@ impl<'a> Checker<'a> {
             self.infer_whole(binding.initializer)
         };
         // The names have a type first, and then the values that the pattern gives them.
-        self.pattern(binding.pattern, &ty);
+        let is_name = matches!(
+            self.kind(self.at(binding.pattern)),
+            ExprKind::Name(_) | ExprKind::Discard
+        );
+        let value = (!is_name).then(|| self.value_or_later(binding.initializer));
+        self.require_layout(&ty, binding.initializer);
+        self.pattern(binding.pattern, &ty, value.as_ref());
         self.require_coverage(&ty, vec![binding.pattern], self.span(binding.pattern));
         let value = self.at(binding.initializer);
         self.context.environment = self.bind(self.at(binding.pattern), value, &outer, Lazy::Named);

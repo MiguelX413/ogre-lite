@@ -61,7 +61,9 @@ impl Checker<'_> {
         expected: &Value,
     ) {
         let outer = self.context.environment.clone();
-        self.pattern(parameter, parameter_type);
+        self.pattern(parameter, parameter_type, None);
+        let span = self.span(parameter);
+        self.require(parameter_type, span, ObligationKind::Taken(parameter));
         // The type of the result can depend on what fits the pattern.
         let value = self.pattern_value(self.at(parameter));
         let result = self.result_of(expected, &value);

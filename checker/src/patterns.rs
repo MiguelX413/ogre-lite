@@ -1,5 +1,6 @@
 //! Checks patterns, and matches values against them.
 
+use crate::constraints::part_of;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
 use crate::evaluate::{Stop, variable};
@@ -23,9 +24,10 @@ pub(crate) enum Fit {
 }
 
 impl Checker<'_> {
-    /// Checks a pattern and introduces its names, whose values aren't known.
-    pub(crate) fn pattern(&mut self, id: ExprId, ty: &ValueRef) {
-        crate::grow(|| self.pattern_inner(id, ty));
+    /// Checks a pattern and introduces its names. The types of later parts can depend on the
+    /// value that it takes apart, if there is one already.
+    pub(crate) fn pattern(&mut self, id: ExprId, ty: &ValueRef, value: Option<&ValueRef>) {
+        crate::grow(|| self.pattern_inner(id, ty, value));
         // A name keeps the whole type, and so does the pattern inside parentheses.
         let whole = self.normal(ty);
         if matches!(*whole, Value::Where(_))
@@ -42,7 +44,7 @@ impl Checker<'_> {
             _ => None,
         }
     }
-    fn pattern_inner(&mut self, id: ExprId, ty: &ValueRef) {
+    fn pattern_inner(&mut self, id: ExprId, ty: &ValueRef, value: Option<&ValueRef>) {
         let at = self.at(id);
         let span = self.span(id);
         if self.number_in(at).is_some() {
@@ -64,18 +66,18 @@ impl Checker<'_> {
                 self.note_run_time(at);
                 self.introduce(at, ty, variable(at));
             }
-            ExprKind::Discard => {}
+            ExprKind::Discard => self.note_run_time(at),
             ExprKind::Unit { .. } => {
                 self.expect(ty, &unit(), span);
             }
             ExprKind::Group { expression, .. } => {
                 if self.is_named(*expression) {
-                    self.tuple_pattern(id, &[*expression], ty);
+                    self.tuple_pattern(id, &[*expression], ty, value);
                 } else {
-                    self.pattern(*expression, ty);
+                    self.pattern(*expression, ty, value);
                 }
             }
-            ExprKind::Tuple { elements, .. } => self.tuple_pattern(id, elements, ty),
+            ExprKind::Tuple { elements, .. } => self.tuple_pattern(id, elements, ty, value),
             ExprKind::Typed {
                 expression,
                 ty: stated,
@@ -89,9 +91,9 @@ impl Checker<'_> {
                     self.unconstrained(ty)
                 };
                 if self.expect(&ty, &stated_type, self.span(*stated)) {
-                    self.pattern(*expression, &stated_type);
+                    self.pattern(*expression, &stated_type, value);
                 } else {
-                    self.pattern(*expression, &Rc::new(Value::Unknown));
+                    self.pattern(*expression, &Rc::new(Value::Unknown), None);
                 }
             }
             ExprKind::Call { callee, argument } => {
@@ -111,19 +113,33 @@ impl Checker<'_> {
                 } else {
                     Rc::new(Value::Unknown)
                 };
-                self.pattern(*argument, &contents);
+                let is_case = matches!(
+                    self.members.get(&at.sibling(*callee)),
+                    Some(Target::Case(_))
+                );
+                let value = value.map(|value| self.without_promise(value));
+                let value = match value.as_deref() {
+                    Some(Value::Case { contents, .. }) if is_case => Some(Rc::clone(contents)),
+                    _ if is_case => None,
+                    _ => value,
+                };
+                self.pattern(*argument, &contents, value.as_ref());
             }
             ExprKind::Error => self.note_unknown(),
             // A literal without a type yet, such as a string.
             _ => self.note_later(span),
         }
     }
-    fn tuple_pattern(&mut self, id: ExprId, elements: &[ExprId], ty: &ValueRef) {
+    fn tuple_pattern(
+        &mut self,
+        id: ExprId,
+        elements: &[ExprId],
+        ty: &ValueRef,
+        value: Option<&ValueRef>,
+    ) {
         let span = self.span(id);
         let ty = self.look(ty, span);
-        let types = if let Some(types) = self.matching_parts(elements, &ty) {
-            types
-        } else {
+        let parts = self.matching_parts(elements, &ty).unwrap_or_else(|| {
             let mut parts = Vec::with_capacity(elements.len());
             for element in elements {
                 let (name, value) = self.element(*element);
@@ -131,18 +147,21 @@ impl Checker<'_> {
                     name: name.map(|name| self.part_name(name)),
                     origin: None,
                     ty: self.open_type(self.span(value)),
+                    body: None,
                 });
             }
-            let types = parts.iter().map(|part| Rc::clone(&part.ty)).collect();
-            self.expect(&ty, &Rc::new(Value::Product(parts)), span);
-            types
-        };
-        for (element, ty) in elements.iter().zip(&types) {
+            self.expect(&ty, &Rc::new(Value::Product(parts.clone())), span);
+            parts
+        });
+        for (index, element) in elements.iter().enumerate() {
             let (name, pattern) = self.element(*element);
+            let whole = value.map_or_else(|| self.pattern_value(self.at(id)), Rc::clone);
+            let ty = self.part_type(&parts, index, &whole);
             if let Some(name) = name {
-                self.note_type(name, ty);
+                self.note_type(name, &ty);
             }
-            self.pattern(pattern, ty);
+            let value = value.map(|value| part_of(&self.force(value), index));
+            self.pattern(pattern, &ty, value.as_ref());
         }
     }
     /// The number that a literal pattern fits.
@@ -297,7 +316,7 @@ impl Checker<'_> {
         &mut self,
         elements: &[ExprId],
         product: &Value,
-    ) -> Option<Vec<ValueRef>> {
+    ) -> Option<Vec<Part>> {
         let Value::Product(parts) = product else {
             return None;
         };
@@ -313,7 +332,7 @@ impl Checker<'_> {
                 self.refer(name, part.origin);
             }
         }
-        Some(parts.iter().map(|part| Rc::clone(&part.ty)).collect())
+        Some(parts.clone())
     }
     /// The name and the contents of an element of a tuple.
     pub(crate) fn element(&self, id: ExprId) -> (Option<Location>, ExprId) {
@@ -332,12 +351,24 @@ impl Checker<'_> {
     /// Checks `(a, b)`, or `(name := a)` with a single element.
     pub(crate) fn check_tuple(&mut self, id: ExprId, elements: &[ExprId], expected: &ValueRef) {
         let expected = self.look(expected, self.span(id));
-        if let Some(types) = self.matching_parts(elements, &expected) {
-            for (element, ty) in elements.iter().zip(&types) {
+        if let Some(parts) = self.matching_parts(elements, &expected) {
+            let is_dependent = parts.iter().any(|part| part.body.is_some());
+            let mut values = Vec::new();
+            for (index, element) in elements.iter().enumerate() {
                 let (name, value) = self.element(*element);
+                let ty = &self.part_type(&parts, index, &Rc::new(Value::Tuple(values.clone())));
+                if parts[index].body.is_some() {
+                    if self.is_unsupported(ty) {
+                        self.note_later(self.span(value));
+                    }
+                    self.require_known(ty, self.span(value));
+                }
                 self.check(value, ty);
                 if let Some(name) = name {
                     self.name(name, ty);
+                }
+                if is_dependent {
+                    values.push(self.value_or_later(value));
                 }
             }
             return;
@@ -364,6 +395,7 @@ impl Checker<'_> {
                 name: text,
                 origin: None,
                 ty,
+                body: None,
             });
         }
         Rc::new(Value::Product(parts))

@@ -293,6 +293,9 @@ impl Checker<'_> {
         }
         let is_named = match &*self.normal(&contents) {
             Value::Product(parts) => {
+                if parts.iter().any(|part| part.body.is_some()) {
+                    self.note_later(self.span(initializer));
+                }
                 if let Some(subject) = arguments.last() {
                     self.check_class_operators(initializer, parts, subject);
                 }
