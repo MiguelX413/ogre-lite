@@ -3,7 +3,6 @@
 mod check;
 mod files;
 mod fmt;
-mod server;
 
 use std::ffi::OsString;
 use std::io::{self, Write};

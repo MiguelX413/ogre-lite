@@ -1,9 +1,9 @@
 //! Answers what an editor asks about an open file.
 
-use super::analysis::{Analysis, Name, Origin};
-use super::outline::Symbol;
-use super::positions::{everything, offset, range};
-use super::{failure, rename};
+use crate::analysis::{Analysis, Name, Origin};
+use crate::outline::Symbol;
+use crate::positions::{everything, offset, range};
+use crate::{failure, rename};
 use formatter::{FormatError, format};
 use lsp_server::{ErrorCode, ResponseError};
 use lsp_types::{
@@ -14,12 +14,12 @@ use lsp_types::{
 use std::cell::OnceCell;
 
 /// An open file, as the editor has it.
-pub(super) struct Document {
-    pub(super) uri: Uri,
-    pub(super) version: i32,
-    pub(super) source: String,
+pub(crate) struct Document {
+    pub(crate) uri: Uri,
+    pub(crate) version: i32,
+    pub(crate) source: String,
     /// Whether the editor has the problems of this version.
-    pub(super) is_checked: bool,
+    pub(crate) is_checked: bool,
     analysis: OnceCell<Analysis>,
 }
 
@@ -41,7 +41,7 @@ const MODIFIERS: [SemanticTokenModifier; 3] = [
 ];
 
 /// The names of the roles and modifiers, which tokens refer to by index.
-pub(super) fn legend() -> SemanticTokensLegend {
+pub(crate) fn legend() -> SemanticTokensLegend {
     SemanticTokensLegend {
         token_types: ROLES.to_vec(),
         token_modifiers: MODIFIERS.to_vec(),
@@ -49,7 +49,7 @@ pub(super) fn legend() -> SemanticTokensLegend {
 }
 
 impl Document {
-    pub(super) fn new(uri: Uri, version: i32, source: String) -> Self {
+    pub(crate) fn new(uri: Uri, version: i32, source: String) -> Self {
         Self {
             uri,
             version,
@@ -58,7 +58,7 @@ impl Document {
             analysis: OnceCell::new(),
         }
     }
-    pub(super) fn analysis(&self) -> &Analysis {
+    pub(crate) fn analysis(&self) -> &Analysis {
         self.analysis.get_or_init(|| Analysis::new(&self.source))
     }
     fn name_at(&self, position: Position) -> Option<&Name> {
@@ -66,7 +66,7 @@ impl Document {
     }
 
     /// A file with syntax errors stays as it is. The errors are already shown.
-    pub(super) fn format(&self) -> Result<Option<Vec<TextEdit>>, ResponseError> {
+    pub(crate) fn format(&self) -> Result<Option<Vec<TextEdit>>, ResponseError> {
         match format(&self.source) {
             Ok(formatted) if formatted == self.source => Ok(Some(Vec::new())),
             Ok(formatted) => Ok(Some(vec![TextEdit::new(
@@ -79,7 +79,7 @@ impl Document {
             }
         }
     }
-    pub(super) fn hover(&self, position: Position) -> Option<Hover> {
+    pub(crate) fn hover(&self, position: Position) -> Option<Hover> {
         let name = self.name_at(position)?;
         let description = name.description.as_ref()?;
         Some(Hover {
@@ -90,11 +90,11 @@ impl Document {
             range: Some(range(&self.source, name.span)),
         })
     }
-    pub(super) fn definition(&self, position: Position) -> Option<Location> {
+    pub(crate) fn definition(&self, position: Position) -> Option<Location> {
         let span = self.name_at(position)?.definition?;
         Some(Location::new(self.uri.clone(), range(&self.source, span)))
     }
-    pub(super) fn uses(&self, position: Position, with_definition: bool) -> Option<Vec<Location>> {
+    pub(crate) fn uses(&self, position: Position, with_definition: bool) -> Option<Vec<Location>> {
         let name = self.name_at(position)?;
         let uses = self
             .analysis()
@@ -104,7 +104,7 @@ impl Document {
         Some(uses.collect())
     }
     /// The name that a rename would change.
-    pub(super) fn renamed(
+    pub(crate) fn renamed(
         &self,
         position: Position,
     ) -> Result<Option<PrepareRenameResponse>, ResponseError> {
@@ -119,7 +119,7 @@ impl Document {
             )))),
         }
     }
-    pub(super) fn rename(
+    pub(crate) fn rename(
         &self,
         position: Position,
         new: &str,
@@ -134,7 +134,7 @@ impl Document {
             .map(|span| TextEdit::new(range(&self.source, span), new.to_owned()));
         Ok(Some(edits.collect()))
     }
-    pub(super) fn outline(&self) -> Vec<DocumentSymbol> {
+    pub(crate) fn outline(&self) -> Vec<DocumentSymbol> {
         let symbols = self.analysis().outline.iter();
         symbols.map(|symbol| self.symbol(symbol)).collect()
     }
@@ -155,7 +155,7 @@ impl Document {
             children: Some(children.map(|child| self.symbol(child)).collect()),
         }
     }
-    pub(super) fn colours(&self) -> SemanticTokens {
+    pub(crate) fn colours(&self) -> SemanticTokens {
         let mut data = Vec::new();
         let mut last = Position::default();
         for name in &self.analysis().names {
@@ -185,7 +185,7 @@ impl Document {
             data,
         }
     }
-    pub(super) fn hints(&self, within: Range) -> Vec<InlayHint> {
+    pub(crate) fn hints(&self, within: Range) -> Vec<InlayHint> {
         let hints = self.analysis().hints.iter();
         hints
             .map(|(span, ty)| (range(&self.source, *span).end, ty))

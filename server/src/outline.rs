@@ -1,24 +1,24 @@
 //! Lists the declarations of a file.
 
-use super::analysis::{declared, is_type, part_name};
+use crate::analysis::{declared, is_type, part_name};
 use ast::{Ast, CompoundOp, Declaration, ExprId, ExprKind};
 use checker::Checked;
 use lsp_types::SymbolKind;
 use parser::ParsedFile;
 use syntax::Span;
 
-pub(super) struct Symbol {
-    pub(super) name: String,
+pub(crate) struct Symbol {
+    pub(crate) name: String,
     /// Its type.
-    pub(super) detail: Option<String>,
-    pub(super) kind: SymbolKind,
-    pub(super) span: Span,
+    pub(crate) detail: Option<String>,
+    pub(crate) kind: SymbolKind,
+    pub(crate) span: Span,
     /// The part to select, within the span.
-    pub(super) name_span: Span,
-    pub(super) children: Vec<Symbol>,
+    pub(crate) name_span: Span,
+    pub(crate) children: Vec<Symbol>,
 }
 
-pub(super) fn outline(file: &ParsedFile<'_>, checked: &Checked) -> Vec<Symbol> {
+pub(crate) fn outline(file: &ParsedFile<'_>, checked: &Checked) -> Vec<Symbol> {
     let declarations = file.declarations().iter();
     declarations
         .filter_map(|declaration| symbol(file, checked, declaration))

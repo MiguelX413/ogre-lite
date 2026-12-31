@@ -1,0 +1,18 @@
+[package]
+name = "server"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+lsp-server.workspace = true
+lsp-types.workspace = true
+serde_json.workspace = true
+syntax = { path = "../syntax" }
+ast = { path = "../ast" }
+parser = { path = "../parser" }
+resolver = { path = "../resolver" }
+checker = { path = "../checker" }
+formatter = { path = "../formatter" }
+
+[lints]
+workspace = true

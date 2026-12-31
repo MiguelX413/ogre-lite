@@ -1,4 +1,4 @@
-//! `ogre lsp`, the language server.
+//! A language server for Ogre files, which `ogre lsp` runs.
 //!
 //! Messages are handled in order on one thread. Checking waits for a pause in the typing, so
 //! that it doesn't repeat for every letter.
@@ -9,8 +9,8 @@ mod outline;
 mod positions;
 mod rename;
 
-use crate::check::Problem;
 use answers::{Document, legend};
+use checker::Problem;
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response, ResponseError};
 use lsp_types::notification::{
     DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, Exit,
@@ -45,10 +45,11 @@ struct Server {
     shows_related: bool,
 }
 
-/// Serves an editor until it asks to stop. Returns whether it did that in the right order.
+/// Serves an editor over standard input and output until it asks to stop. Returns whether it
+/// did that in the right order.
 /// # Errors
 /// Returns an error if the editor stops following the protocol.
-pub(crate) fn run() -> Result<bool, AnyError> {
+pub fn run() -> Result<bool, AnyError> {
     let (connection, threads) = Connection::stdio();
     let capabilities = serde_json::to_value(capabilities())?;
     let parameters = connection.initialize(capabilities)?;

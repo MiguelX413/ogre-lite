@@ -1,9 +1,8 @@
 //! Works out what the server can say about a file. This is done once for each version.
 
-use super::outline::{Symbol, outline};
-use crate::check::{Problem, problems};
+use crate::outline::{Symbol, outline};
 use ast::{Ast, CompoundOp, Declaration, ExprId, ExprKind, NameKind, StmtKind};
-use checker::{Checked, Member, check};
+use checker::{Checked, Member, Problem, check, problems};
 use lsp_types::SemanticTokenType;
 use parser::{ParsedFile, parse_file};
 use resolver::{Builtin, Definition, LocalKind, Resolution, prelude, resolve};
@@ -11,34 +10,34 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 use syntax::Span;
 
-pub(super) struct Analysis {
-    pub(super) problems: Vec<Problem>,
+pub(crate) struct Analysis {
+    pub(crate) problems: Vec<Problem>,
     /// Every name whose meaning is known, in source order.
-    pub(super) names: Vec<Name>,
+    pub(crate) names: Vec<Name>,
     /// Types that the source leaves out, with the end of the name that has them.
-    pub(super) hints: Vec<(Span, String)>,
-    pub(super) outline: Vec<Symbol>,
+    pub(crate) hints: Vec<(Span, String)>,
+    pub(crate) outline: Vec<Symbol>,
 }
 
 /// A name, where it is introduced or used.
-pub(super) struct Name {
-    pub(super) span: Span,
+pub(crate) struct Name {
+    pub(crate) span: Span,
     /// What it means, which all uses share. A part of a type is identified by its Name node,
     /// like a local name.
-    pub(super) meaning: Option<Definition>,
+    pub(crate) meaning: Option<Definition>,
     /// Whether this is where the name gets its meaning.
-    pub(super) introduces: bool,
+    pub(crate) introduces: bool,
     /// Where the name is introduced, if that is in this file.
-    pub(super) definition: Option<Span>,
-    pub(super) origin: Origin,
+    pub(crate) definition: Option<Span>,
+    pub(crate) origin: Origin,
     /// The declaration as it would look in the source, if its type is known.
-    pub(super) description: Option<String>,
-    pub(super) role: SemanticTokenType,
-    pub(super) is_constant: bool,
+    pub(crate) description: Option<String>,
+    pub(crate) role: SemanticTokenType,
+    pub(crate) is_constant: bool,
 }
 
 #[derive(Copy, Clone, Eq, PartialEq)]
-pub(super) enum Origin {
+pub(crate) enum Origin {
     /// Introduced for one meaning in this file.
     File,
     /// The name of a part, which several types can share.
@@ -48,7 +47,7 @@ pub(super) enum Origin {
 }
 
 impl Analysis {
-    pub(super) fn new(source: &str) -> Self {
+    pub(crate) fn new(source: &str) -> Self {
         let file = parse_file(source);
         let resolution = resolve(&file);
         let checked = check(&file, &resolution);
@@ -62,13 +61,13 @@ impl Analysis {
         }
     }
     /// The name at a byte offset, or right before it.
-    pub(super) fn name_at(&self, offset: usize) -> Option<&Name> {
+    pub(crate) fn name_at(&self, offset: usize) -> Option<&Name> {
         self.names
             .iter()
             .find(|name| name.span.byte_start <= offset && offset <= name.span.byte_end)
     }
     /// Every name with the same meaning.
-    pub(super) fn uses(&self, name: &Name) -> impl Iterator<Item = &Name> {
+    pub(crate) fn uses(&self, name: &Name) -> impl Iterator<Item = &Name> {
         let meaning = name.meaning;
         self.names
             .iter()
@@ -77,7 +76,7 @@ impl Analysis {
 }
 
 /// The keyword and the name of a declaration. An instance has no name.
-pub(super) fn declared(declaration: &Declaration) -> Option<(&'static str, ExprId)> {
+pub(crate) fn declared(declaration: &Declaration) -> Option<(&'static str, ExprId)> {
     match declaration {
         Declaration::Const(binding) => Some(("const", binding.pattern)),
         Declaration::Type(binding) => Some(("type", binding.pattern)),
@@ -86,7 +85,7 @@ pub(super) fn declared(declaration: &Declaration) -> Option<(&'static str, ExprI
     }
 }
 
-pub(super) fn is_type(kind: NameKind) -> bool {
+pub(crate) fn is_type(kind: NameKind) -> bool {
     !matches!(kind, NameKind::Ordinary { .. })
 }
 
@@ -120,7 +119,7 @@ impl Typed {
 }
 
 /// The name in `(name: Type)`.
-pub(super) fn part_name(ast: &Ast<'_>, part: ExprId) -> Option<ExprId> {
+pub(crate) fn part_name(ast: &Ast<'_>, part: ExprId) -> Option<ExprId> {
     let ExprKind::Group { expression, .. } = ast.get(part)?.kind else {
         return None;
     };

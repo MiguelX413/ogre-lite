@@ -4,7 +4,7 @@
 use lsp_types::{Position, Range};
 use syntax::{LineColumn, Span};
 
-pub(super) fn range(source: &str, span: Span) -> Range {
+pub(crate) fn range(source: &str, span: Span) -> Range {
     Range {
         start: position(source, span.start.line, span.byte_start),
         end: position(source, span.end.line, span.byte_end),
@@ -12,7 +12,7 @@ pub(super) fn range(source: &str, span: Span) -> Range {
 }
 
 /// The range of the whole source.
-pub(super) fn everything(source: &str) -> Range {
+pub(crate) fn everything(source: &str) -> Range {
     let mut end = LineColumn::default();
     end.advance(source);
     Range {
@@ -31,7 +31,7 @@ fn position(source: &str, line: usize, byte: usize) -> Position {
 }
 
 /// The byte offset of a position. One past the end of a line stands for the end.
-pub(super) fn offset(source: &str, position: Position) -> usize {
+pub(crate) fn offset(source: &str, position: Position) -> usize {
     let mut start = 0;
     for _ in 0..position.line {
         let Some(length) = source[start..].find(['\n', '\r']) else {

@@ -1,13 +1,13 @@
 //! Changes a name everywhere, as long as every name keeps its meaning.
 
-use super::analysis::{Analysis, Name, Origin};
+use crate::analysis::{Analysis, Name, Origin};
 use ast::ExprKind;
 use parser::{ParsedFile, parse_expression, parse_file};
 use resolver::{Resolution, resolve};
 use syntax::{Severity, Span};
 
 /// Why a name can't change, or `None` if it can.
-pub(super) fn obstacle(name: &Name) -> Option<&'static str> {
+pub(crate) fn obstacle(name: &Name) -> Option<&'static str> {
     match name.origin {
         Origin::File => None,
         // Two types with equal parts are the same type, so a part isn't only one type's.
@@ -17,7 +17,7 @@ pub(super) fn obstacle(name: &Name) -> Option<&'static str> {
 }
 
 /// The places to put the new name.
-pub(super) fn rename(
+pub(crate) fn rename(
     source: &str,
     analysis: &Analysis,
     name: &Name,

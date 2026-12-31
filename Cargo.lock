@@ -198,14 +198,13 @@ dependencies = [
 name = "ogre"
 version = "0.1.0"
 dependencies = [
- "ast",
  "checker",
  "formatter",
  "lsp-server",
- "lsp-types",
  "parser",
  "resolver",
  "serde_json",
+ "server",
  "syntax",
 ]
 
@@ -309,6 +308,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn",
+]
+
+[[package]]
+name = "server"
+version = "0.1.0"
+dependencies = [
+ "ast",
+ "checker",
+ "formatter",
+ "lsp-server",
+ "lsp-types",
+ "parser",
+ "resolver",
+ "serde_json",
+ "syntax",
 ]
 
 [[package]]
