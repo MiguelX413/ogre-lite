@@ -1,6 +1,7 @@
 //! Runs expressions at compile time.
 
 use crate::classes::{Constraint, DeclarationId};
+use crate::constraints::Constrained;
 use crate::declarations::{Checker, Progress};
 use crate::entailment::Answer;
 use crate::members::Target;
@@ -93,22 +94,15 @@ impl Checker<'_> {
             ExprKind::Call { callee, argument } => {
                 let callee = self.evaluate(inner(*callee), environment)?;
                 let argument = self.evaluate(inner(*argument), environment)?;
-                return self.apply(&callee, &argument);
+                let result = self.apply(&callee, &argument)?;
+                return Ok(self.with_promise(at, result));
             }
             ExprKind::Arrow {
                 parameter, result, ..
-            } => {
-                let binder = self.evaluate_binder(inner(*parameter), environment)?;
-                let result = self.evaluate(inner(*result), &binder.environment)?;
-                if self.mentions(&result, &binder.names) {
-                    Value::Later
-                } else {
-                    Value::Function {
-                        parameter: binder.ty,
-                        result,
-                    }
-                }
-            }
+            } => return self.evaluate_arrow(inner(*parameter), inner(*result), environment),
+            ExprKind::Where {
+                base, condition, ..
+            } => return self.evaluate_where(inner(*base), inner(*condition), environment),
             ExprKind::ForAll { binder, body, .. } => {
                 return self.evaluate_for_all(inner(*binder), inner(*body), environment);
             }
@@ -164,6 +158,42 @@ impl Checker<'_> {
             ExprKind::Block { .. } => return self.evaluate_block(at, environment),
             _ => Value::Later,
         }))
+    }
+    fn evaluate_arrow(
+        &mut self,
+        parameter: Location,
+        result: Location,
+        environment: &Environment,
+    ) -> Result<ValueRef, Stop> {
+        let binder = self.evaluate_binder(parameter, environment)?;
+        let ty = self.evaluate(result, &binder.environment)?;
+        Ok(Rc::new(if self.depends_on(result, &ty, &binder.names) {
+            Value::Later
+        } else {
+            Value::Function {
+                parameter: binder.ty,
+                result: ty,
+            }
+        }))
+    }
+    fn evaluate_where(
+        &mut self,
+        subject: Location,
+        condition: Location,
+        environment: &Environment,
+    ) -> Result<ValueRef, Stop> {
+        let base = self.evaluate_binder(subject, environment)?.ty;
+        let under = self.normal(&base);
+        Ok(match &*under {
+            Value::Unknown | Value::Later | Value::Stuck(_) => under,
+            Value::Universe(_) => Rc::new(Value::Later),
+            _ => Rc::new(Value::Where(Constrained {
+                base,
+                subject,
+                condition,
+                environment: environment.clone(),
+            })),
+        })
     }
     /// Whether a type has an instance, unless that depends on what an argument is.
     fn evaluate_is(
@@ -231,9 +261,9 @@ impl Checker<'_> {
         let mut environment = environment.clone();
         let mut names = Vec::new();
         let mut values = Vec::with_capacity(parts.len());
-        for part in parts {
-            let (part, name) = self.evaluate_part(at.sibling(*part), &environment)?;
-            if self.mentions(&part.ty, &names) {
+        for part_id in parts {
+            let (part, name) = self.evaluate_part(at.sibling(*part_id), &environment)?;
+            if self.depends_on(at.sibling(*part_id), &part.ty, &names) {
                 return Ok(Rc::new(Value::Later));
             }
             if let Some(name) = name
@@ -274,24 +304,25 @@ impl Checker<'_> {
     }
     /// Evaluates what comes before `->`.
     fn evaluate_binder(&mut self, at: Location, environment: &Environment) -> Result<Binder, Stop> {
-        let mut names = Vec::new();
-        let ty = if let Some((name, ty)) = self.named_type(at) {
-            names.push(name);
-            self.evaluate(ty, environment)?
-        } else {
-            if let ExprKind::Compound {
-                op: CompoundOp::Product,
-                parts,
-                ..
-            } = self.kind(at)
-            {
-                names.extend(parts.iter().filter_map(|part| {
-                    let (name, _) = self.named_type(at.sibling(*part))?;
-                    Some(name)
-                }));
-            }
-            self.evaluate(at, environment)?
+        let ty = match self.named_type(at) {
+            Some((_, ty)) => self.evaluate(ty, environment)?,
+            None => self.evaluate(at, environment)?,
         };
+        let mut names = Vec::new();
+        let subject = self.before_where(at);
+        if let Some((name, _)) = self.named_type(subject) {
+            names.push(name);
+        } else if let ExprKind::Compound {
+            op: CompoundOp::Product,
+            parts,
+            ..
+        } = self.kind(subject)
+        {
+            names.extend(parts.iter().filter_map(|part| {
+                let (name, _) = self.named_type(at.sibling(*part))?;
+                Some(name)
+            }));
+        }
         let mut environment = environment.clone();
         for name in &names {
             environment = environment.with(*name, variable(*name));

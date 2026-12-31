@@ -83,6 +83,9 @@ pub(crate) struct Checker<'a> {
     pub(crate) members: HashMap<Location, Target>,
     /// The types that operators work on, by the expression with the operator.
     pub(crate) operands: HashMap<Location, ValueRef>,
+    /// The constrained types of expressions, which are otherwise treated as the type under
+    /// the conditions.
+    pub(crate) promised: HashMap<Location, ValueRef>,
     /// The types that conversions convert from, by the function.
     pub(crate) converted: HashMap<Location, ValueRef>,
     /// What the functions after `::` are called with, by the function.
@@ -131,6 +134,7 @@ impl<'a> Checker<'a> {
             referents: HashMap::new(),
             members: HashMap::new(),
             operands: HashMap::new(),
+            promised: HashMap::new(),
             converted: HashMap::new(),
             arguments: HashMap::new(),
             signatures: counts
@@ -284,8 +288,17 @@ impl<'a> Checker<'a> {
         }
         self.context.steps <= MAX_STEPS && self.total_steps < MAX_TOTAL_STEPS
     }
-    /// The type of a type that isn't open, or `Unknown` if it isn't supported yet.
+    /// What a type is under any conditions, or `Unknown` if it isn't supported yet.
     pub(crate) fn look(&mut self, value: &ValueRef, span: Span) -> ValueRef {
+        let value = self.look_whole(value, span);
+        if matches!(*value, Value::Where(_)) {
+            self.unconstrained(&value)
+        } else {
+            value
+        }
+    }
+    /// What a type is with its conditions, or `Unknown` if it isn't supported yet.
+    pub(crate) fn look_whole(&mut self, value: &ValueRef, span: Span) -> ValueRef {
         let value = self.normal(value);
         match *value {
             Value::Later | Value::Stuck(_) => {

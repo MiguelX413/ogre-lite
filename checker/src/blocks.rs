@@ -57,7 +57,9 @@ impl<'a> Checker<'a> {
             self.check(binding.initializer, &ty);
             ty
         } else {
-            self.infer(binding.initializer)
+            let ty = self.infer(binding.initializer);
+            let promised = self.promised.get(&self.at(binding.initializer));
+            promised.cloned().unwrap_or(ty)
         };
         // The names have a type first, and then the values that the pattern gives them.
         self.pattern(binding.pattern, &ty);

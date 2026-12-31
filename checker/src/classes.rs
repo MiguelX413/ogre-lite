@@ -176,7 +176,13 @@ impl Checker<'_> {
             return Ok(None);
         };
         let mut arguments = arguments.clone();
-        arguments.push(self.evaluate(subject, environment)?);
+        let subject = self.evaluate(subject, environment)?;
+        // A constrained type has the instances of the type under it.
+        arguments.push(if matches!(*self.normal(&subject), Value::Where(_)) {
+            self.unconstrained(&subject)
+        } else {
+            subject
+        });
         Ok(Some(Constraint {
             class: *class,
             arguments,

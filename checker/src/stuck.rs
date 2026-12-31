@@ -45,6 +45,8 @@ pub(crate) enum Step {
         then_branch: Lazy,
         else_branch: Lazy,
     },
+    /// The result of a call whose type says more about it.
+    Promised(ValueRef, ValueRef),
     /// A part of a product, by position.
     Part(ValueRef, usize),
     Convert {
@@ -72,6 +74,7 @@ impl Step {
                 condition: value, ..
             }
             | Self::Part(value, _)
+            | Self::Promised(value, _)
             | Self::Convert {
                 argument: value, ..
             } => vec![value],
@@ -169,11 +172,22 @@ impl Value {
 impl Checker<'_> {
     /// Whether two values were made in the same way, so that they must be equal.
     pub(crate) fn is_same_value(&mut self, left: &ValueRef, right: &ValueRef) -> bool {
-        let (left, right) = (self.force(left), self.force(right));
+        let (left, right) = (self.without_promise(left), self.without_promise(right));
         if Rc::ptr_eq(&left, &right) {
             return true;
         }
         self.step() && crate::grow(|| self.is_same_inner(&left, &right))
+    }
+    fn without_promise(&self, value: &ValueRef) -> ValueRef {
+        let mut value = self.force(value);
+        while let Value::Stuck(Stuck {
+            step: Step::Promised(inner, _),
+            ..
+        }) = &*value
+        {
+            value = self.force(inner);
+        }
+        value
     }
     fn is_same_inner(&mut self, left: &Value, right: &Value) -> bool {
         match (left, right) {
@@ -265,7 +279,7 @@ impl Checker<'_> {
         }
     }
     /// Whether two environments give the same names the same values.
-    fn is_same_environment(&mut self, left: &Environment, right: &Environment) -> bool {
+    pub(crate) fn is_same_environment(&mut self, left: &Environment, right: &Environment) -> bool {
         fn names(environment: &Environment) -> impl Iterator<Item = &Rc<Entry>> {
             environment
                 .entries()

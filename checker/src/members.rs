@@ -162,7 +162,7 @@ impl Checker<'_> {
         {
             let contents = self.contents(definition, arguments);
             let contents = self.or_report(contents, span);
-            let contents = self.look(&contents, span);
+            let contents = self.look_whole(&contents, span);
             self.members.insert(self.at(id), Target::New);
             self.refer(self.at(id), Some(definition.name));
             return function(contents, ty);

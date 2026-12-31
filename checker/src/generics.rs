@@ -90,15 +90,15 @@ impl Checker<'_> {
         }
     }
     /// Reports a name that no use of the type could decide, as in `∀T. U8`.
-    fn require_mention(&mut self, name: Location, body: ExprId) {
+    fn require_mention(&mut self, name: Location, body_id: ExprId) {
         if self.has_failed() {
             return;
         }
-        let body = self.value(body);
+        let body = self.value(body_id);
         let is_unclear = self.any(&body, &|value| {
             value.is_later() || matches!(value, Value::Unknown)
         });
-        if !is_unclear && !self.mentions(&body, &[name]) {
+        if !is_unclear && !self.depends_on(self.at(body_id), &body, &[name]) {
             self.report(DiagnosticKind::UnusedQuantifier, self.span(name.id));
         }
     }

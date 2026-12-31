@@ -1,4 +1,5 @@
 use crate::classes::{Constraint, DeclarationId};
+use crate::constraints::Constrained;
 use crate::declarations::Checker;
 use crate::value::{ForAll, Location, Part, Value, ValueRef};
 use ast::{Declaration, ExprKind};
@@ -59,6 +60,11 @@ impl Checker<'_> {
             Value::ForAll(for_all) => {
                 parenthesized(place > Place::Whole, text, |text| {
                     self.write_for_all(for_all, text);
+                });
+            }
+            Value::Where(constrained) => {
+                parenthesized(place > Place::Parameter, text, |text| {
+                    self.write_constrained(constrained, text);
                 });
             }
             Value::Product(parts) if parts.is_empty() => text.push_str("Unit"),
@@ -127,6 +133,24 @@ impl Checker<'_> {
             text.push('(');
             self.write(argument, Place::Whole, text);
             text.push(')');
+        }
+    }
+    /// Writes a constrained type with its condition as it was written.
+    fn write_constrained(&self, constrained: &Constrained, text: &mut String) {
+        if let Some((name, _)) = self.named_type(constrained.subject) {
+            let _ = write!(text, "({}: ", self.part_name(name));
+            self.write(&constrained.base, Place::Whole, text);
+            text.push(')');
+        } else {
+            self.write(&constrained.base, Place::Parameter, text);
+        }
+        text.push_str(" where");
+        let Location { file, id } = constrained.condition;
+        let ast = self.sources[file].ast;
+        let span = ast.get(id).expect("expression in this file").span;
+        for word in ast.source()[span.byte_start..span.byte_end].split_whitespace() {
+            text.push(' ');
+            text.push_str(word);
         }
     }
     fn write_for_all(&self, for_all: &ForAll, text: &mut String) {

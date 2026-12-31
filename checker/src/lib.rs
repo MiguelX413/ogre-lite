@@ -19,6 +19,7 @@ mod actions;
 mod arithmetic;
 mod blocks;
 mod classes;
+mod constraints;
 mod conversions;
 mod coverage;
 mod declarations;

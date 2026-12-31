@@ -107,6 +107,14 @@ pub enum DiagnosticKind {
     DivisionByZero,
     /// Nothing shows that a divisor isn't zero.
     MaybeDivisionByZero,
+    /// A value doesn't meet the condition of its type.
+    UnmetCondition {
+        ty: String,
+    },
+    /// Nothing shows that a value meets the condition of its type.
+    MaybeUnmetCondition {
+        ty: String,
+    },
     /// A subtraction of `Nat`s has a negative result.
     BelowZero,
     /// Nothing shows that the result of a subtraction of `Nat`s isn't negative.
@@ -186,6 +194,8 @@ impl DiagnosticKind {
             | Self::NumberOutOfRange { .. }
             | Self::MaybeOutOfRange { .. }
             | Self::NotConvertible { .. }
+            | Self::UnmetCondition { .. }
+            | Self::MaybeUnmetCondition { .. }
             | Self::NotCovered { .. }
             | Self::NoNegatives { .. }
             | Self::UnsupportedOperand { .. }
@@ -225,6 +235,12 @@ impl Display for DiagnosticKind {
             }
             Self::MaybeOutOfRange { ty } => {
                 write!(f, "this number might not fit in `{ty}`")
+            }
+            Self::UnmetCondition { ty } => {
+                write!(f, "this doesn't meet the condition of `{ty}`")
+            }
+            Self::MaybeUnmetCondition { ty } => {
+                write!(f, "this might not meet the condition of `{ty}`")
             }
             Self::NotConvertible { ty } => {
                 write!(f, "only integers can be converted, not `{ty}`")

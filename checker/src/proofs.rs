@@ -23,6 +23,8 @@ pub(crate) enum Claim {
     Fits(ExprId),
     /// The condition of a `claim` is true.
     Stated(ExprId),
+    /// A value meets the conditions of the type it is used as.
+    Meets(ExprId),
 }
 
 impl Checker<'_> {
@@ -52,6 +54,9 @@ impl Checker<'_> {
         claim: Claim,
         environment: &Environment,
     ) {
+        if let Claim::Meets(id) = claim {
+            return self.prove_conditions(ty, span, id, environment);
+        }
         let ty = self.force(ty);
         // Other types can't be used here, which is checked separately.
         if !ty.has_numbers() {
@@ -63,6 +68,7 @@ impl Checker<'_> {
             Claim::NotBelowZero(sides) => self.prove_not_below_zero(&ty, span, sides, environment),
             Claim::Fits(conversion) => self.prove_fits(&ty, span, conversion, environment),
             Claim::Stated(condition) => self.prove_stated(span, condition, environment),
+            Claim::Meets(_) => {}
         }
     }
     fn prove_nonzero(
@@ -168,7 +174,7 @@ impl Checker<'_> {
         });
         self.require_proof(proof, DiagnosticKind::UnprovenClaim, span);
     }
-    fn require_proof(&mut self, proof: Proof, problem: DiagnosticKind, span: Span) {
+    pub(crate) fn require_proof(&mut self, proof: Proof, problem: DiagnosticKind, span: Span) {
         match proof {
             Proof::Found => {}
             Proof::NotFound => self.report(problem, span),

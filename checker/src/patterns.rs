@@ -26,6 +26,21 @@ impl Checker<'_> {
     /// Checks a pattern and introduces its names, whose values aren't known.
     pub(crate) fn pattern(&mut self, id: ExprId, ty: &ValueRef) {
         crate::grow(|| self.pattern_inner(id, ty));
+        // A name keeps the whole type, and so does the pattern inside parentheses.
+        let whole = self.normal(ty);
+        if matches!(*whole, Value::Where(_))
+            && !matches!(self.kind(self.at(id)), ExprKind::Name(_))
+            && self.inner_pattern(id).is_none()
+        {
+            self.given_by_type(id, &whole);
+        }
+    }
+    /// The pattern in parentheses that only group it.
+    fn inner_pattern(&self, id: ExprId) -> Option<ExprId> {
+        match self.kind(self.at(id)) {
+            ExprKind::Group { expression, .. } if !self.is_named(*expression) => Some(*expression),
+            _ => None,
+        }
     }
     fn pattern_inner(&mut self, id: ExprId, ty: &ValueRef) {
         let at = self.at(id);
@@ -35,6 +50,15 @@ impl Checker<'_> {
             self.require(ty, span, ObligationKind::Holds(number));
             return;
         }
+        let whole = self.normal(ty);
+        let ty = &if let Value::Where(_) = &*whole
+            && !matches!(self.kind(at), ExprKind::Name(_) | ExprKind::Typed { .. })
+            && self.inner_pattern(id).is_none()
+        {
+            self.unconstrained(&whole)
+        } else {
+            Rc::clone(ty)
+        };
         match self.kind(at) {
             ExprKind::Name(_) => self.introduce(at, ty, variable(at)),
             ExprKind::Discard => {}
@@ -55,7 +79,13 @@ impl Checker<'_> {
                 ..
             } => {
                 let (_, stated_type) = self.type_value(*stated);
-                if self.expect(ty, &stated_type, self.span(*stated)) {
+                // A name can be used as less than what its value is.
+                let ty = if matches!(*self.normal(&stated_type), Value::Where(_)) {
+                    Rc::clone(ty)
+                } else {
+                    self.unconstrained(ty)
+                };
+                if self.expect(&ty, &stated_type, self.span(*stated)) {
                     self.pattern(*expression, &stated_type);
                 } else {
                     self.pattern(*expression, &Rc::new(Value::Unknown));

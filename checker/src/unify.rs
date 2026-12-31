@@ -1,8 +1,9 @@
 //! Compares types and works out the missing ones.
 
+use crate::constraints::Constrained;
 use crate::declarations::Checker;
 use crate::value::{Location, Part, Value, ValueRef};
-use resolver::Builtin;
+use resolver::{Builtin, Definition};
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -129,6 +130,9 @@ impl Checker<'_> {
             (Value::Apply { function, argument }, _) => self.unify_call(function, argument, &right),
             (_, Value::Apply { function, argument }) => self.unify_call(function, argument, &left),
             (Value::ForAll(left), Value::ForAll(right)) => self.unify_for_all(left, right),
+            (Value::Where(first), Value::Where(second)) => {
+                self.unify(&first.base, &second.base) && self.have_same_conditions(&left, &right)
+            }
             (Value::Number(left), Value::Number(right)) => left == right,
             (Value::Tuple(left), Value::Tuple(right)) => self.unify_all(left, right),
             (
@@ -146,22 +150,7 @@ impl Checker<'_> {
                 },
             ) => class == other && self.unify_all(arguments, other_arguments),
             // Whether two functions always give the same result can't be decided here.
-            (
-                Value::Closure { .. }
-                | Value::Match { .. }
-                | Value::Constructor(_)
-                | Value::Conversion(_)
-                | Value::Operator { .. },
-                _,
-            )
-            | (
-                _,
-                Value::Closure { .. }
-                | Value::Match { .. }
-                | Value::Constructor(_)
-                | Value::Conversion(_)
-                | Value::Operator { .. },
-            ) => {
+            _ if left.is_function() || right.is_function() => {
                 self.saw_later = true;
                 true
             }
@@ -254,6 +243,21 @@ impl Checker<'_> {
                 &|value| matches!(value, Value::Variable(variable) if names.contains(&variable.name)),
             )
     }
+    /// Whether a type depends on any of these names, given where it was written.
+    pub(crate) fn depends_on(&mut self, at: Location, ty: &ValueRef, names: &[Location]) -> bool {
+        self.mentions(ty, names)
+            || self.any(ty, &|value| {
+                value.is_later() || matches!(value, Value::Where(_))
+            }) && self.refers_to(at, names)
+    }
+    /// Whether an expression uses any of these names.
+    fn refers_to(&self, at: Location, names: &[Location]) -> bool {
+        let ast = self.sources[at.file].ast;
+        ast.within(at.id).any(|(id, _)| {
+            matches!(self.definition(at.sibling(id)), Some(Definition::Local(name))
+                if names.contains(&at.sibling(name)))
+        })
+    }
     /// Whether a type depends on an argument whose value isn't known.
     pub(crate) fn depends_on_argument(&mut self, ty: &ValueRef) -> bool {
         let bound = RefCell::new(HashSet::new());
@@ -280,6 +284,7 @@ impl Checker<'_> {
             match &*value {
                 Value::Integer { width: inner, .. }
                 | Value::Io(inner)
+                | Value::Where(Constrained { base: inner, .. })
                 | Value::Case {
                     contents: inner, ..
                 } => {

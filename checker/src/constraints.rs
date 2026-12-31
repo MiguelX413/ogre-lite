@@ -1,0 +1,321 @@
+//! Checks types such as `(n: U24) where n != 0`.
+
+use crate::arithmetic::Formula;
+use crate::declarations::Checker;
+use crate::diagnostics::DiagnosticKind;
+use crate::facts::{Proof, Terms};
+use crate::numbers::ObligationKind;
+use crate::operators::truth;
+use crate::proofs::Claim;
+use crate::stuck::Step;
+use crate::value::{EntryKind, Environment, Lazy, Location, Value, ValueRef};
+use ast::{CompoundOp, ExprId, ExprKind};
+use std::rc::Rc;
+use syntax::Span;
+
+/// The values of a type for which a condition is true.
+#[derive(Debug)]
+pub(crate) struct Constrained {
+    /// This can be constrained too.
+    pub(crate) base: ValueRef,
+    /// The type before `where` as it was written, which names the value or its parts.
+    pub(crate) subject: Location,
+    pub(crate) condition: Location,
+    pub(crate) environment: Environment,
+}
+
+impl Checker<'_> {
+    /// The type under any conditions.
+    pub(crate) fn unconstrained(&mut self, ty: &ValueRef) -> ValueRef {
+        let mut ty = self.normal(ty);
+        while let Value::Where(constrained) = &*ty {
+            ty = self.normal(&constrained.base);
+        }
+        ty
+    }
+    /// A type before any `where`, as it was written.
+    pub(crate) fn before_where(&self, mut at: Location) -> Location {
+        while let ExprKind::Where { base, .. } = self.kind(at) {
+            at = at.sibling(*base);
+        }
+        at
+    }
+    /// The condition of a constrained type for a certain value, before it is computed.
+    fn condition_for(&mut self, constrained: &Constrained, value: &ValueRef) -> Lazy {
+        let subject = self.before_where(constrained.subject);
+        let mut environment = constrained.environment.clone();
+        if let Some((name, _)) = self.named_type(subject) {
+            environment = environment.with(name, Lazy::Ready(Rc::clone(value)));
+        } else if let ExprKind::Compound {
+            op: CompoundOp::Product,
+            parts,
+            ..
+        } = self.kind(subject)
+        {
+            let value = self.force(value);
+            for (index, part) in parts.iter().enumerate() {
+                if let Some((name, _)) = self.named_type(subject.sibling(*part)) {
+                    let part = Lazy::Ready(part_of(&value, index));
+                    environment = environment.with(name, part);
+                }
+            }
+        }
+        Lazy::Waiting(constrained.condition, environment)
+    }
+    /// The conditions that a type has for a certain value, including those of the `type`s
+    /// and other constrained types in it.
+    fn conditions_for(&mut self, ty: &ValueRef, value: &ValueRef) -> Vec<Lazy> {
+        let mut found = Vec::new();
+        let mut ty = self.normal(ty);
+        while self.step() {
+            ty = match &*ty {
+                Value::Where(constrained) => {
+                    found.push(self.condition_for(constrained, value));
+                    self.normal(&constrained.base)
+                }
+                Value::New {
+                    definition,
+                    arguments,
+                } => match self.contents(definition, arguments) {
+                    Ok(contents) => self.normal(&contents),
+                    Err(_) => break,
+                },
+                _ => break,
+            };
+        }
+        found
+    }
+    /// The statement that a value meets the conditions of its type, or that it doesn't.
+    pub(crate) fn meets(
+        &mut self,
+        terms: &mut Terms,
+        ty: &ValueRef,
+        value: &ValueRef,
+        holds: bool,
+    ) -> Formula {
+        let conditions = self.conditions_for(ty, value).into_iter();
+        let formulas = conditions.map(|condition| {
+            let condition = self.compute_lazy(&condition);
+            self.formula(terms, condition, holds)
+        });
+        if holds {
+            Formula::All(formulas.collect())
+        } else {
+            Formula::Any(formulas.collect())
+        }
+    }
+
+    /// Requires the value of an expression to meet the conditions of a type.
+    pub(crate) fn require_conditions(&mut self, id: ExprId, ty: &ValueRef) {
+        let environment = self.context.environment.clone();
+        let claim = Claim::Meets(id);
+        self.require(
+            ty,
+            self.span(id),
+            ObligationKind::Proven(claim, environment),
+        );
+    }
+    pub(crate) fn prove_conditions(
+        &mut self,
+        ty: &ValueRef,
+        span: Span,
+        id: ExprId,
+        environment: &Environment,
+    ) {
+        let at = self.at(id);
+        // A value of the same type needs no proof.
+        if let Some(found) = self.promised.get(&at).cloned()
+            && self.is_same(&[Rc::clone(ty)], &[found])
+        {
+            return;
+        }
+        let value = self.attempt(|checker| checker.evaluate(at, environment));
+        let value = value.unwrap_or_else(|| Rc::new(Value::Later));
+        for condition in self.conditions_for(ty, &value) {
+            let result = self.attempt(|checker| checker.compute_lazy(&condition));
+            if result.is_some_and(|result| truth(&self.force(&result)) == Some(false)) {
+                let ty = self.show(ty);
+                return self.report(DiagnosticKind::UnmetCondition { ty }, span);
+            }
+        }
+        let proof = self.find_proof(environment, |checker, terms| {
+            checker.meets(terms, ty, &value, false)
+        });
+        let ty = self.show(ty);
+        self.require_proof(proof, DiagnosticKind::MaybeUnmetCondition { ty }, span);
+    }
+    /// Whether two constrained types have the same values, if their bases do.
+    pub(crate) fn have_same_conditions(&mut self, left: &ValueRef, right: &ValueRef) -> bool {
+        self.implies_conditions(left, right) && self.implies_conditions(right, left)
+    }
+    fn implies_conditions(&mut self, given: &ValueRef, needed: &ValueRef) -> bool {
+        let (Value::Where(first), Value::Where(second)) = (&**given, &**needed) else {
+            return false;
+        };
+        if first.condition == second.condition
+            && self.is_same_environment(&first.environment, &second.environment)
+        {
+            return true;
+        }
+        let value = self.fixed(first.subject);
+        let proof = self.find_proof(&Environment::default(), |checker, terms| {
+            Formula::All(vec![
+                checker.meets(terms, given, &value, true),
+                checker.meets(terms, needed, &value, false),
+            ])
+        });
+        self.saw_later |= proof == Proof::Later;
+        proof != Proof::NotFound
+    }
+
+    /// Remembers that the value of a pattern meets the conditions of its type.
+    pub(crate) fn given_by_type(&mut self, pattern: ExprId, ty: &ValueRef) {
+        let value = self.pattern_value(self.at(pattern));
+        for condition in self.conditions_for(ty, &value) {
+            self.context.environment = self.context.environment.given(condition, true);
+        }
+    }
+    /// The value that fits a pattern, made from the names in it.
+    fn pattern_value(&self, at: Location) -> ValueRef {
+        if let Some(number) = self.number_in(at) {
+            return Rc::new(Value::Number(number));
+        }
+        let parts = |elements: &[ExprId]| {
+            let values = elements
+                .iter()
+                .map(|element| self.pattern_value(at.sibling(*element)));
+            Rc::new(Value::Tuple(values.collect()))
+        };
+        match self.kind(at) {
+            ExprKind::Name(_) => match crate::evaluate::variable(at) {
+                Lazy::Ready(value) => value,
+                _ => Rc::new(Value::Later),
+            },
+            ExprKind::Unit { .. } => parts(&[]),
+            ExprKind::Group { expression, .. } if self.is_named_in(at.sibling(*expression)) => {
+                parts(&[*expression])
+            }
+            ExprKind::Tuple { elements, .. } => parts(elements),
+            ExprKind::Group { expression, .. }
+            | ExprKind::Typed { expression, .. }
+            | ExprKind::Named {
+                value: expression, ..
+            } => self.pattern_value(at.sibling(*expression)),
+            ExprKind::Call { callee, argument } => {
+                let contents = self.pattern_value(at.sibling(*argument));
+                match self.members.get(&at.sibling(*callee)) {
+                    Some(crate::members::Target::New) => contents,
+                    Some(crate::members::Target::Case(index)) => Rc::new(Value::Case {
+                        index: *index,
+                        contents,
+                    }),
+                    _ => Rc::new(Value::Later),
+                }
+            }
+            _ => Rc::new(Value::Later),
+        }
+    }
+
+    /// Adds what the type of a call says about its result, if that isn't computed.
+    pub(crate) fn with_promise(&mut self, at: Location, value: ValueRef) -> ValueRef {
+        let Some(ty) = self.promised.get(&at).cloned() else {
+            return value;
+        };
+        // A type with names from around it could mean something else in another call.
+        if matches!(*value, Value::Stuck(_)) && self.is_closed(&ty) {
+            Rc::new(Step::Promised(value, ty).into())
+        } else {
+            value
+        }
+    }
+    /// Whether the conditions of a type use nothing that isn't known.
+    fn is_closed(&mut self, ty: &ValueRef) -> bool {
+        let mut ty = self.normal(ty);
+        while let Value::Where(constrained) = &*ty {
+            let entries: Vec<_> = constrained.environment.entries().cloned().collect();
+            for entry in entries {
+                let EntryKind::Name(_, value) = &entry.kind else {
+                    continue;
+                };
+                let Lazy::Ready(value) = value.borrow().clone() else {
+                    return false;
+                };
+                if self.is_unclear(&value) {
+                    return false;
+                }
+            }
+            ty = self.normal(&constrained.base);
+        }
+        !self.is_unclear(&ty)
+    }
+    fn is_unclear(&mut self, value: &ValueRef) -> bool {
+        self.any(value, &|value| {
+            value.is_later() || matches!(value, Value::Variable(_) | Value::Meta(_))
+        })
+    }
+    /// What the types of a value, and of the values it is a part of, say about it.
+    pub(crate) fn promises(&mut self, terms: &mut Terms, value: &ValueRef) -> Vec<Formula> {
+        let mut found = Vec::new();
+        let mut value = self.force(value);
+        loop {
+            if let Some(ty) = self.type_of(&value)
+                && terms.begin_promise(self, &value)
+            {
+                found.push(self.meets(terms, &ty, &value, true));
+                terms.end_promise();
+            }
+            let Value::Stuck(stuck) = &*value else {
+                return found;
+            };
+            value = match &stuck.step {
+                Step::Part(base, _) | Step::Promised(base, _) => self.force(base),
+                _ => return found,
+            };
+        }
+    }
+    /// The type of something that isn't known, if it can be found without checking it again.
+    fn type_of(&mut self, value: &Value) -> Option<ValueRef> {
+        match value {
+            Value::Variable(variable) => self.locals.get(&variable.name).cloned(),
+            Value::Apply { function, .. } => {
+                let ty = self.type_of(&self.force(function))?;
+                match &*self.normal(&ty) {
+                    Value::Function { result, .. } => Some(Rc::clone(result)),
+                    _ => None,
+                }
+            }
+            Value::Stuck(stuck) => match &stuck.step {
+                Step::Promised(_, ty) => Some(Rc::clone(ty)),
+                Step::Part(base, index) => {
+                    let mut ty = self.type_of(&self.force(base))?;
+                    while self.step() {
+                        ty = self.unconstrained(&ty);
+                        ty = match &*ty {
+                            Value::New {
+                                definition,
+                                arguments,
+                            } => self.contents(definition, arguments).ok()?,
+                            Value::Product(parts) => {
+                                return Some(Rc::clone(&parts.get(*index)?.ty));
+                            }
+                            _ => return None,
+                        };
+                    }
+                    None
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
+/// A part of the value of a product.
+fn part_of(value: &ValueRef, index: usize) -> ValueRef {
+    match &**value {
+        Value::Tuple(values) => values.get(index).cloned(),
+        _ if value.is_open() => Some(Rc::new(Step::Part(Rc::clone(value), index).into())),
+        _ => None,
+    }
+    .unwrap_or_else(|| Rc::new(Value::Later))
+}

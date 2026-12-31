@@ -307,3 +307,101 @@ fn proven_claims_are_true() {
     assert!(proven > 150 && wrong > 150, "{proven} {missed} {wrong}");
     assert!(missed * 4 < proven, "missed {missed}, proved {proven}");
 }
+
+const CONSTRAINTS: &str = "const is_nonzero: U8 -> Bool := n => n != 0;
+    const NonZero := (n: U8) where is_nonzero(n);
+    const Positive := (m: U8) where m > 0;
+    const Below := (top: U8) => (n: U8) where n < top;
+    const Digit := (n: Positive) where n < 10;
+    type Range := (low: U8) × (high: U8) where low <= high;
+    const at_least_one: U8 -> NonZero := n => if is_nonzero(n) then n else 1;";
+
+#[track_caller]
+fn assert_constraint_problems(source: &str, expected: &[&str]) {
+    let found = problems(&format!("{CONSTRAINTS} {source}"));
+    let found: Vec<_> = found.iter().map(|(message, _)| message.as_str()).collect();
+    assert_eq!(found, expected, "{source}");
+}
+
+#[test]
+fn conditions_of_types_are_proven_and_used() {
+    for source in [
+        "const a: NonZero := 5; const b: Digit := 9; const c: Range := Range::new((low := 1, high := 1));",
+        "const f: U8 -> NonZero -> U8 := a => b => a / b; const g := f(1)(2);",
+        "const f: U8 -> U8 := n => if n > 3 then 100 / at_least_one(n - 1) else 0;",
+        "const f: Digit -> U4 := n => U4::from(100 / n % 10);",
+        "const f: Below(8) -> U3 := n => U3::from(n);",
+        "const f: Below(8) -> Below(9) := n => n;",
+        "const f: (U8 -> NonZero) -> U8 := f => 100 / f(3);",
+        "const f: U8 × NonZero -> U8 := p => p.0 / p.1;",
+        // A function that calls itself is only followed for a while, but its type is enough.
+        "const f: U8 -> NonZero := n => if n == 0 then 1 else f(n - 1); const g := (n: U8) => 100 / f(n);",
+        "const f: Range -> Nat := r => Nat::from(r.high) - Nat::from(r.low);",
+        "const f: Range -> Nat := Range::new((low := a, high := b)) => Nat::from(b) - Nat::from(a);",
+        "const f: Range -> U8 := r => { let (low := a, high := b) := match { Range::new(p) => p }(r); a + b };",
+        // The type under the condition decides what can be done with a value.
+        "const f: NonZero -> U8 := n => n + 1; const g: NonZero -> NonZero -> Bool := a => b => a == b;",
+        "const f: NonZero -> Option(U8) := n => U8::checked_from(n); const g: NonZero -> U24 := n => U24::from(n);",
+        "const same: ∀T. T -> T := x => x; const f: NonZero -> NonZero := n => same(n);",
+        "const f: NonZero -> U8 := (n: U8) => n;",
+        // Types with the same values are equal.
+        "const f: Option(NonZero) -> Option(Positive) := o => o;",
+        "const a: Option(NonZero) := Option::some(5); const b: NonZero × U8 := (1, 0);",
+        "const f: Option(NonZero) -> U8 := match { Option::none() => 0, Option::some(n) => 9 / n };",
+        "const f: NonZero -> IO(NonZero) := n => @{ ret n; };",
+        "const f := (n: U8) => { let m := at_least_one(n); 100 / m };",
+    ] {
+        assert_constraint_problems(source, &[]);
+    }
+}
+
+#[test]
+fn values_must_meet_the_conditions_of_their_type() {
+    let unmet = "this doesn't meet the condition of `(n: U8) where is_nonzero(n)`";
+    let maybe = "this might not meet the condition of `(n: U8) where is_nonzero(n)`";
+    for (source, expected) in [
+        ("const a: NonZero := 0;", unmet),
+        ("const a: NonZero := at_least_one(3) - 3;", unmet),
+        ("const a: Option(NonZero) := Option::some(0);", unmet),
+        ("const f: U8 -> NonZero := n => n;", maybe),
+        // This can wrap around to zero.
+        ("const f: NonZero -> NonZero := n => n + 1;", maybe),
+        (
+            "const f: NonZero -> NonZero -> NonZero := a => b => a * b;",
+            maybe,
+        ),
+        ("const f: U8 -> NonZero := match { 0 => 1, n => n };", maybe),
+        (
+            "const f: U8 -> Range := n => Range::new((low := n, high := 9));",
+            "this might not meet the condition of `(low: U8) × (high: U8) where low <= high`",
+        ),
+        (
+            "const a: Digit := 10;",
+            "this doesn't meet the condition of `(n: (m: U8) where m > 0) where n < 10`",
+        ),
+        // Inside other types, nothing is converted by itself.
+        (
+            "const f: Option(NonZero) -> Option(U8) := o => o;",
+            "expected `Option(U8)`, found `Option((n: U8) where is_nonzero(n))`",
+        ),
+        (
+            "const f: Option(Digit) -> Option(NonZero) := o => o;",
+            "expected `Option((n: U8) where is_nonzero(n))`, found `Option((n: (m: U8) where m > 0) where n < 10)`",
+        ),
+        (
+            "const f: (NonZero -> U8) -> U8 -> U8 := f => f;",
+            "expected `U8 -> U8`, found `(n: U8) where is_nonzero(n) -> U8`",
+        ),
+        (
+            "const F := (n: U8) where n / 0 == 1;",
+            "this divides by zero",
+        ),
+        (
+            "const f: Option(Range) -> U8 := match { Option::some(Range::new((low := 0, high := n))) => n, Option::none() => 0 };",
+            "nothing covers `Option::some(Range::new(low := 1, high := _))`",
+        ),
+        ("const F := (n: U8) where n;", "expected `Bool`, found `U8`"),
+    ] {
+        assert_constraint_problems(source, &[expected]);
+    }
+}

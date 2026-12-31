@@ -1,4 +1,5 @@
 use crate::classes::{Constraint, DeclarationId};
+use crate::constraints::Constrained;
 use crate::stuck::Stuck;
 use ast::ExprId;
 use num_bigint::BigInt;
@@ -50,6 +51,8 @@ pub(crate) enum Value {
     Builtin(Builtin),
     /// `∀T. T -> T`
     ForAll(ForAll),
+    /// `(n: U24) where n != 0`
+    Where(Constrained),
     /// Something whose value isn't known, such as an argument.
     Variable(Variable),
     /// A call of a function whose value isn't known.
@@ -148,8 +151,8 @@ pub(crate) struct Entry {
 #[derive(Debug)]
 pub(crate) enum EntryKind {
     Name(Location, RefCell<Lazy>),
-    /// A condition that has this result, in the environment around it.
-    Fact(Location, bool),
+    /// A condition that has this result.
+    Fact(Lazy, bool),
 }
 
 /// A value that is only computed when something needs it.
@@ -173,6 +176,17 @@ impl Value {
     pub(crate) fn is_later(&self) -> bool {
         matches!(self, Self::Later | Self::Stuck(_))
     }
+    /// Whether this is a function other than a type, a class or something that isn't known.
+    pub(crate) fn is_function(&self) -> bool {
+        matches!(
+            self,
+            Self::Closure { .. }
+                | Self::Match { .. }
+                | Self::Constructor(_)
+                | Self::Conversion(_)
+                | Self::Operator { .. }
+        )
+    }
     /// Whether this is a type of whole numbers.
     pub(crate) fn has_numbers(&self) -> bool {
         matches!(self, Self::Int | Self::Nat | Self::Integer { .. })
@@ -192,7 +206,7 @@ impl Environment {
         self.entry(EntryKind::Name(name, RefCell::new(value)))
     }
     /// Remembers the result of a condition.
-    pub(crate) fn given(&self, condition: Location, result: bool) -> Self {
+    pub(crate) fn given(&self, condition: Lazy, result: bool) -> Self {
         self.entry(EntryKind::Fact(condition, result))
     }
     fn entry(&self, kind: EntryKind) -> Self {

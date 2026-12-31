@@ -39,9 +39,24 @@ pub(crate) struct Terms {
     values: usize,
     branches: usize,
     saw_later: bool,
+    /// The values whose type is being looked at.
+    promises: Vec<ValueRef>,
 }
 
 impl Terms {
+    /// Starts to look at what the type of a value says about it, unless that is already going
+    /// on. Conditions use the value that they are about.
+    pub(crate) fn begin_promise(&mut self, checker: &mut Checker<'_>, value: &ValueRef) -> bool {
+        let mut promises = self.promises.iter();
+        let is_new = !promises.any(|other| checker.is_same_value(value, other));
+        if is_new {
+            self.promises.push(Rc::clone(value));
+        }
+        is_new
+    }
+    pub(crate) fn end_promise(&mut self) {
+        self.promises.pop();
+    }
     fn unknown(&mut self, value: Option<ValueRef>) -> Linear {
         self.unknowns.push(value);
         Linear::unknown(self.unknowns.len() - 1)
@@ -91,12 +106,12 @@ impl Checker<'_> {
             let mut all = vec![opposite(checker, &mut terms)];
             let saw_later = terms.saw_later;
             for entry in environment.entries() {
-                if let EntryKind::Fact(condition, holds) = entry.kind {
+                if let EntryKind::Fact(condition, holds) = &entry.kind {
                     if terms.values >= MAX_VALUES {
                         break;
                     }
-                    let condition = checker.evaluate(condition, &entry.next);
-                    all.push(checker.formula(&mut terms, condition, holds));
+                    let condition = checker.compute_lazy(condition);
+                    all.push(checker.formula(&mut terms, condition, *holds));
                 }
             }
             let mut work = MAX_WORK;
@@ -152,6 +167,11 @@ impl Checker<'_> {
                 Step::Not(value) => {
                     return self.formula(terms, Ok(Rc::clone(value)), !holds);
                 }
+                Step::Promised(inner, _) => {
+                    let mut all = self.promises(terms, value);
+                    all.push(self.formula(terms, Ok(Rc::clone(inner)), holds));
+                    return Formula::All(all);
+                }
                 Step::Binary {
                     operator: Operator::Comparison(op),
                     ty,
@@ -197,7 +217,7 @@ impl Checker<'_> {
             }
         }
         let mut known = Vec::new();
-        let number = self.unknown(terms, value.ok(), &boolean_type(), &mut known);
+        let number = self.unknown(terms, value.as_ref().ok(), &boolean_type(), &mut known);
         let expected = Linear::from(BigInt::from(u32::from(holds)));
         known.push(Formula::equal(&number, &expected));
         Formula::All(known)
@@ -235,7 +255,7 @@ impl Checker<'_> {
                 return number;
             }
         }
-        self.unknown(terms, Some(value), ty, known)
+        self.unknown(terms, Some(&value), ty, known)
     }
     /// Works out a number from its last step, if there is a rule for that.
     fn stuck_number(
@@ -247,37 +267,20 @@ impl Checker<'_> {
         known: &mut Vec<Formula>,
     ) -> Option<Linear> {
         match step {
+            Step::Promised(inner, _) => {
+                let promises = self.promises(terms, value);
+                known.extend(promises);
+                let result = self.shared(terms, value);
+                let number = self.number(terms, Ok(Rc::clone(inner)), ty, known);
+                known.push(Formula::equal(&result, &number));
+                Some(result)
+            }
             Step::Binary {
                 operator: Operator::Binary(op),
                 ty,
                 left,
                 right,
-            } => {
-                self.width_of(ty)?;
-                let left = self.number(terms, Ok(Rc::clone(left)), ty, known);
-                let right = self.number(terms, Ok(Rc::clone(right)), ty, known);
-                let result = match (op, left.number(), right.number()) {
-                    (BinaryOp::Plus, ..) => left.plus(&right, &one()),
-                    (BinaryOp::Minus, ..) => left.minus(&right),
-                    (BinaryOp::Star, Some(factor), _) => right.times(factor),
-                    (BinaryOp::Star, _, Some(factor)) => left.times(factor),
-                    (BinaryOp::Slash | BinaryOp::Percent, _, Some(divisor))
-                        if divisor.sign() == Sign::Plus && self.is_unsigned(ty) =>
-                    {
-                        let quotient = terms.unknown(None);
-                        let rest = left.minus(&quotient.times(divisor));
-                        known.push(Formula::at_most(Linear::default(), &rest));
-                        known.push(Formula::less(rest.clone(), &right));
-                        return Some(if *op == BinaryOp::Slash {
-                            quotient
-                        } else {
-                            rest
-                        });
-                    }
-                    _ => return None,
-                };
-                self.wrapped_number(terms, result, ty, known)
-            }
+            } => self.stuck_operator_number(terms, *op, ty, [left, right], known),
             Step::Negate {
                 inverts,
                 ty,
@@ -307,7 +310,7 @@ impl Checker<'_> {
                 then_branch,
                 else_branch,
             } if terms.branches < MAX_BRANCHES => {
-                let result = terms.unknown(None);
+                let result = self.shared(terms, value);
                 let branches = [(true, then_branch), (false, else_branch)];
                 let branches = branches.map(|(expected, branch)| {
                     let condition = self.formula(terms, Ok(Rc::clone(condition)), expected);
@@ -329,7 +332,7 @@ impl Checker<'_> {
                 ..
             } if terms.branches < MAX_BRANCHES => {
                 terms.branches += 1;
-                let result = terms.unknown(None);
+                let result = self.shared(terms, value);
                 let cases = [true, false].map(|holds| {
                     let number = Linear::from(BigInt::from(u32::from(holds)));
                     let formula = self.formula(terms, Ok(Rc::clone(value)), holds);
@@ -342,27 +345,55 @@ impl Checker<'_> {
             _ => None,
         }
     }
+    /// The result of an operator on two numbers, if there is a rule for it.
+    fn stuck_operator_number(
+        &mut self,
+        terms: &mut Terms,
+        op: BinaryOp,
+        ty: &ValueRef,
+        [left, right]: [&ValueRef; 2],
+        known: &mut Vec<Formula>,
+    ) -> Option<Linear> {
+        self.width_of(ty)?;
+        let left = self.number(terms, Ok(Rc::clone(left)), ty, known);
+        let right = self.number(terms, Ok(Rc::clone(right)), ty, known);
+        let result = match (op, left.number(), right.number()) {
+            (BinaryOp::Plus, ..) => left.plus(&right, &one()),
+            (BinaryOp::Minus, ..) => left.minus(&right),
+            (BinaryOp::Star, Some(factor), _) => right.times(factor),
+            (BinaryOp::Star, _, Some(factor)) => left.times(factor),
+            (BinaryOp::Slash | BinaryOp::Percent, _, Some(divisor))
+                if divisor.sign() == Sign::Plus && self.is_unsigned(ty) =>
+            {
+                let quotient = terms.unknown(None);
+                let rest = left.minus(&quotient.times(divisor));
+                known.push(Formula::at_most(Linear::default(), &rest));
+                known.push(Formula::less(rest.clone(), &right));
+                return Some(if op == BinaryOp::Slash {
+                    quotient
+                } else {
+                    rest
+                });
+            }
+            _ => return None,
+        };
+        self.wrapped_number(terms, result, ty, known)
+    }
     /// A number that is only known by its type.
     fn unknown(
         &mut self,
         terms: &mut Terms,
-        value: Option<ValueRef>,
+        value: Option<&ValueRef>,
         ty: &ValueRef,
         known: &mut Vec<Formula>,
     ) -> Linear {
-        let mut index = None;
-        if let Some(value) = &value {
+        let number = if let Some(value) = value {
+            let promises = self.promises(terms, value);
+            known.extend(promises);
             terms.saw_later |= matches!(**value, Value::Later);
-            index = (0..terms.unknowns.len()).find(|index| {
-                let other = &terms.unknowns[*index];
-                other
-                    .as_ref()
-                    .is_some_and(|other| self.is_same_value(value, other))
-            });
-        }
-        let number = match index {
-            Some(index) => Linear::unknown(index),
-            None => terms.unknown(value),
+            self.shared(terms, value)
+        } else {
+            terms.unknown(None)
         };
         let Range { least, most } = self.range(ty);
         if let Some(least) = least {
@@ -372,6 +403,17 @@ impl Checker<'_> {
             known.push(Formula::at_most(number.clone(), &most.into()));
         }
         number
+    }
+    /// The unknown number for a value, which is the same one wherever that value is.
+    fn shared(&mut self, terms: &mut Terms, value: &ValueRef) -> Linear {
+        let index = (0..terms.unknowns.len()).find(|index| {
+            let other = terms.unknowns[*index].as_ref();
+            other.is_some_and(|other| self.is_same_value(value, other))
+        });
+        match index {
+            Some(index) => Linear::unknown(index),
+            None => terms.unknown(Some(Rc::clone(value))),
+        }
     }
     /// Reduces a number to the bits of a type.
     fn wrapped_number(

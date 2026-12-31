@@ -395,10 +395,10 @@ fn names_show_what_they_stand_for() {
 fn unsupported_declarations_are_reported_once() {
     let message = "the types here aren't checked yet";
     assert_problems(
-        "const same: (x: U24) where x > 0 -> U24 := x => x; const a: U24 := same(same(1));
+        "const same: (x: Nat) -> (y: Nat) where y > x -> U24 := x => y => 1; const a: U24 := same(2)(1);
         const b: U24 := ();",
         &[
-            (message, "(x: U24) where x > 0"),
+            (message, "(x: Nat) -> (y: Nat) where y > x -> U24"),
             (message, "same"),
             ("expected `U24`, found `Unit`", "()"),
         ],

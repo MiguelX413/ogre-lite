@@ -338,6 +338,18 @@ impl<'src> Ast<'src> {
             .enumerate()
             .map(|(i, node)| (ExprId(i), node))
     }
+    /// An expression and everything inside it. Those are stored right before it.
+    pub fn within(&self, id: ExprId) -> impl Iterator<Item = (ExprId, &Expr<'src>)> {
+        let outer = self.get(id).map(|expression| expression.span);
+        let expressions = (0..=id.0).rev().map(ExprId);
+        expressions.map_while(move |inner| {
+            let expression = self.get(inner)?;
+            let outer = outer?;
+            let is_inside = expression.span.byte_start >= outer.byte_start
+                && expression.span.byte_end <= outer.byte_end;
+            is_inside.then_some((inner, expression))
+        })
+    }
     #[must_use]
     pub fn comments(&self) -> &[AstComment<'src>] {
         &self.comments

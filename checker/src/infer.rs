@@ -27,6 +27,11 @@ impl Checker<'_> {
         let expected = &self.normal(expected);
         crate::grow(|| match self.kind(self.at(id)) {
             _ if let Value::ForAll(for_all) = &**expected => self.check_for_all(id, for_all),
+            _ if matches!(**expected, Value::Where(_)) && !self.passes_type_on(id) => {
+                let base = self.unconstrained(expected);
+                self.check(id, &base);
+                self.require_conditions(id, expected);
+            }
             ExprKind::Closure {
                 parameter, body, ..
             } => self.check_closure(id, *parameter, *body, expected),
@@ -67,11 +72,26 @@ impl Checker<'_> {
                 }
                 None => self.check_block(id, statements, *tail, expected),
             },
+            ExprKind::Call { callee, argument } => {
+                let found = self.call(*callee, *argument, Some(expected));
+                let found = self.inferred(id, found);
+                self.expect(expected, &found, self.span(id));
+            }
             _ => {
                 let found = self.infer(id);
                 self.expect(expected, &found, self.span(id));
             }
         });
+    }
+    /// Whether an expression has the type of an expression inside it, which can know more.
+    fn passes_type_on(&self, id: ExprId) -> bool {
+        match self.kind(self.at(id)) {
+            ExprKind::If { .. } | ExprKind::Block { marker: None, .. } => true,
+            ExprKind::Group { expression, .. } => {
+                !self.is_named(*expression) && self.named_type(self.at(id)).is_none()
+            }
+            _ => false,
+        }
     }
     /// Reports a type that isn't the expected one, and returns whether it is.
     pub(crate) fn expect(&mut self, expected: &ValueRef, found: &ValueRef, span: Span) -> bool {
@@ -90,9 +110,19 @@ impl Checker<'_> {
     }
     pub(crate) fn infer(&mut self, id: ExprId) -> ValueRef {
         let ty = crate::grow(|| self.infer_inner(id));
+        self.inferred(id, ty)
+    }
+    /// The type that an expression can be used with. Conditions are remembered separately,
+    /// since operations work on the type under them.
+    fn inferred(&mut self, id: ExprId, ty: ValueRef) -> ValueRef {
         let ty = self.instantiate(ty, self.span(id));
         self.note_member(self.at(id), &ty);
-        ty
+        if !matches!(*self.normal(&ty), Value::Where(_)) {
+            return ty;
+        }
+        let base = self.unconstrained(&ty);
+        self.promised.insert(self.at(id), ty);
+        base
     }
     fn infer_inner(&mut self, id: ExprId) -> ValueRef {
         let span = self.span(id);
@@ -137,13 +167,19 @@ impl Checker<'_> {
                     self.infer(*expression)
                 }
             }
-            ExprKind::Call { callee, argument } => self.call(*callee, *argument),
+            ExprKind::Call { callee, argument } => self.call(*callee, *argument, None),
             ExprKind::Arrow {
                 parameter, result, ..
             } => {
                 let outer = self.context.environment.clone();
                 let level = self.binder_level(*parameter);
                 let level = level.max(self.level(*result));
+                self.context.environment = outer;
+                universe(level)
+            }
+            ExprKind::Where { .. } => {
+                let outer = self.context.environment.clone();
+                let level = self.binder_level(id);
                 self.context.environment = outer;
                 universe(level)
             }
@@ -191,8 +227,9 @@ impl Checker<'_> {
     }
     /// Remembers the result of a condition for what follows.
     pub(crate) fn given(&mut self, condition: ExprId, result: bool) {
-        let condition = self.at(condition);
-        self.context.environment = self.context.environment.given(condition, result);
+        let environment = self.context.environment.clone();
+        let condition = Lazy::Waiting(self.at(condition), environment.clone());
+        self.context.environment = environment.given(condition, result);
     }
     /// Checks something that only runs if a condition has a certain result.
     pub(crate) fn where_given(
@@ -246,14 +283,20 @@ impl Checker<'_> {
             return Rc::new(Value::Unknown);
         }
         let ty = self.signature(file, index);
-        self.look(&ty, span)
+        self.look_whole(&ty, span)
     }
-    fn call(&mut self, callee: ExprId, argument: ExprId) -> ValueRef {
+    fn call(&mut self, callee: ExprId, argument: ExprId, expected: Option<&ValueRef>) -> ValueRef {
         self.note_argument(callee, argument);
         let ty = self.infer(callee);
         let ty = self.look(&ty, self.span(callee));
         match &*ty {
             Value::Function { parameter, result } => {
+                // `Option::some(5)` has to know that it makes an `Option(NonZero)`.
+                if let Some(expected) = expected
+                    && self.any(expected, &|value| matches!(value, Value::Where(_)))
+                {
+                    self.unify(expected, result);
+                }
                 self.check(argument, parameter);
                 Rc::clone(result)
             }
@@ -319,15 +362,26 @@ impl Checker<'_> {
             self.introduce(name, &ty, variable(name));
             return level;
         }
-        if let ExprKind::Compound {
-            op: op @ CompoundOp::Product,
-            parts,
-            ..
-        } = self.kind(at)
-        {
-            return self.parts_level(*op, parts);
+        match self.kind(at) {
+            ExprKind::Compound {
+                op: op @ CompoundOp::Product,
+                parts,
+                ..
+            } => self.parts_level(*op, parts),
+            ExprKind::Where {
+                base, condition, ..
+            } => {
+                let level = self.binder_level(*base);
+                self.condition(*condition);
+                self.given(*condition, true);
+                // Conditions on types only work in `∀` and classes.
+                if level > 1 {
+                    self.note_later(self.span(*condition));
+                }
+                level
+            }
+            _ => self.level(id),
         }
-        self.level(id)
     }
     /// Checks the parts of a product or sum. Later parts of a product can use the names of
     /// earlier ones.

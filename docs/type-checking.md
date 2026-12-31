@@ -115,6 +115,8 @@ const third := (n: U24) => {
 };
 ```
 
+- An argument of type `(n: U24) where n != 0` isn't 0, and neither is the result of a function
+  with that type.
 - The branches of an `if` know what its condition was. The right side of `&&` knows that the left
   one is true, and that of `||` that it's false. The patterns of a `match` say nothing.
 - `claim condition;` must be proven too. The rest of its block can use it.
@@ -127,6 +129,23 @@ const third := (n: U24) => {
   itself is only followed for a few calls.
 - A proof that takes too much work counts as missing. Stating a step in between with `claim` can
   help.
+
+## Constraints
+
+```ogre
+const NonZero := (n: U24) where n != 0;
+const at_least_one: U24 -> NonZero := n => if n == 0 then 1 else n;
+const hundredth: U24 -> U24 := n => 100 / at_least_one(n);
+```
+
+- A value needs a proof wherever a type with a condition is expected. This includes the result of
+  a function, whose callers can then rely on it.
+- For everything else, the value has the type under the condition. If `n` is a `NonZero`, then
+  `n - 1` is a `U24`, and `let m := n;` keeps the condition.
+- Two such types are equal if each condition can be proven from the other.
+- Inside another type, nothing is converted by itself. `Option::some(5)` can be an
+  `Option(NonZero)`, but an `Option(NonZero)` isn't an `Option(U24)`, and a `NonZero -> U24` isn't
+  a `U24 -> U24`.
 
 ## Products, sums and new types
 
@@ -235,7 +254,8 @@ The compiler never runs actions, so their results can't be used in types.
 
 - `==` and `<` on products and sums, unless someone wrote an instance. Later they will work
   whenever they work on all the parts.
-- Conditions after `where`, other than classes.
+- Conditions that use an earlier argument, as in `(a: U24) -> (b: U24) where b <= a -> U24`.
+- Conditions about values in `∀`, as in `∀(n: Nat) where n != 0.`
 - Types that depend on the value of an argument, such as `(n: Nat) -> U(n)`.
 - `(/)`, `(%)` and `U8::from` as functions, unless `from` always fits. They need a proof for every
   argument.

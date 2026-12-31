@@ -208,7 +208,7 @@ impl Checker<'_> {
                     }
                     Target::Case(index) => {
                         // `Option::none()` is short for `Option::new` around the case.
-                        let mut sum = self.force(ty);
+                        let mut sum = self.unconstrained(ty);
                         let mut wrappers = 0_usize;
                         while matches!(*sum, Value::New { .. }) && wrappers < 100 {
                             sum = self.opened(&sum)?;
@@ -233,7 +233,7 @@ impl Checker<'_> {
         elements: &[ExprId],
         ty: &ValueRef,
     ) -> Option<Shape> {
-        let product = self.force(ty);
+        let product = self.unconstrained(ty);
         let Value::Product(parts) = &*product else {
             return None;
         };
@@ -249,7 +249,7 @@ impl Checker<'_> {
     }
     /// What a `type` contains.
     fn opened(&mut self, ty: &ValueRef) -> Option<ValueRef> {
-        let ty = self.force(ty);
+        let ty = self.unconstrained(ty);
         let Value::New {
             definition,
             arguments,
@@ -292,7 +292,7 @@ impl Checker<'_> {
         else {
             return Ok(rows.is_empty().then(Vec::new));
         };
-        let ty = self.force(ty);
+        let ty = self.unconstrained(ty);
         let kinds = self.kinds(rows, first, &ty);
         // The rows for values that aren't listed.
         let general: Vec<Row> = rows
@@ -439,7 +439,7 @@ impl Checker<'_> {
             text.push('…');
             return;
         }
-        let ty = self.force(ty);
+        let ty = self.unconstrained(ty);
         match (shape, &*ty) {
             (Shape::Any, Value::Product(parts)) if parts.is_empty() => {
                 text.push_str(if alone { "()" } else { "" });

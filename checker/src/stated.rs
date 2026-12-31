@@ -1,5 +1,6 @@
 //! Finds the types that a constant has to state, since nothing at file level is guessed.
 
+use crate::constraints::Constrained;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
 use crate::value::{Value, ValueRef};
@@ -51,7 +52,9 @@ impl Checker<'_> {
                     pending.push((Rc::clone(argument), in_parameter));
                     pending.push((Rc::clone(function), in_parameter));
                 }
-                Value::Io(result) => pending.push((Rc::clone(result), in_parameter)),
+                Value::Io(inner) | Value::Where(Constrained { base: inner, .. }) => {
+                    pending.push((Rc::clone(inner), in_parameter));
+                }
                 _ => {}
             }
         }
