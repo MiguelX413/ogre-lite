@@ -2,7 +2,7 @@
 
 Ogre Lite is an experimental programming language implementation. The workspace
 contains a zero-copy tokenizer, immutable expression and statement arenas, a
-recoverable parser for expressions and files, and name resolution. Type checking,
+recoverable parser for expressions and files, name resolution, and a formatter. Type checking,
 constant evaluation, closure conversion, and code generation are not implemented yet.
 
 The [lexical specification](docs/lexical-spec.md) defines identifiers, literals,

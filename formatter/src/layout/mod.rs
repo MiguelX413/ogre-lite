@@ -69,6 +69,11 @@ enum Op<'src> {
         /// Blank lines after the new line, or `None` if another comment follows on this one.
         blanks: Option<usize>,
     },
+    /// A comment before a closing delimiter, which ends its line when the region is split.
+    CommentBeforeClose {
+        text: &'src str,
+        first: bool,
+    },
     /// A comma that is only present when the region around it is split.
     TrailingComma,
     /// Holds the index of the matching `Close`.
@@ -168,6 +173,11 @@ impl<'src> Layout<'src> {
             blanks: Some(blanks),
         });
     }
+    /// A comment on the same line as the code or comment before it, followed by a closing
+    /// delimiter that has its own line when the region is split.
+    pub fn comment_before_close(&mut self, text: &'src str, first: bool) {
+        self.ops.push(Op::CommentBeforeClose { text, first });
+    }
     pub fn open(&mut self, region: Region) {
         self.open.push(self.ops.len());
         self.ops.push(Op::Open(region, 0));
@@ -216,6 +226,10 @@ impl<'src> Layout<'src> {
                 }
                 Op::FreshLine { blanks } => writer.fresh_line(blanks),
                 Op::Comment { text, gap, blanks } => writer.comment(text, gap, blanks),
+                Op::CommentBeforeClose { text, first } => {
+                    let split = first && writer.frame().split;
+                    writer.comment(text, if split { COMMENT_GAP } else { 1 }, None);
+                }
                 Op::TrailingComma => {
                     if writer.frame().split {
                         writer.text(",");
@@ -227,6 +241,7 @@ impl<'src> Layout<'src> {
                         forced: totals[end].forced > totals[index].forced,
                         head: tails[index + 1],
                         tail: tails[end],
+                        starts_with_comment: matches!(self.ops[index + 1], Op::FreshLine { .. }),
                     };
                     writer.open(region, &content);
                 }
@@ -246,6 +261,9 @@ impl<'src> Layout<'src> {
                 match *op {
                     Op::Text(text) => total.width += first_line_width(text),
                     Op::Space(width) => total.width += width,
+                    Op::CommentBeforeClose { text, .. } => {
+                        total.width += 1 + first_line_width(text);
+                    }
                     Op::Line { space, .. } => total.width += usize::from(space),
                     Op::Open(Region::Body(_), _) => total.width += 1,
                     Op::HardLine { .. } | Op::FreshLine { .. } | Op::Comment { .. } => {
@@ -270,7 +288,8 @@ impl<'src> Layout<'src> {
                     Op::Text(text) => tail + first_line_width(text),
                     Op::Space(width) => tail + width,
                     Op::TrailingComma | Op::Open(Region::Body(Body::Beside), _) => tail + 1,
-                    Op::Line { .. }
+                    Op::CommentBeforeClose { .. }
+                    | Op::Line { .. }
                     | Op::HardLine { .. }
                     | Op::FreshLine { .. }
                     | Op::Comment { .. }
@@ -301,6 +320,8 @@ struct Content {
     head: usize,
     /// The width of what follows on the last line.
     tail: usize,
+    /// Whether a comment on its own line comes first.
+    starts_with_comment: bool,
 }
 
 struct Writer {
@@ -422,6 +443,7 @@ impl Writer {
                     return;
                 }
                 let beside = !after_comment
+                    && !content.starts_with_comment
                     && match body {
                         Body::Below => false,
                         Body::BelowIfWhole => {
