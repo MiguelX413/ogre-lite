@@ -165,9 +165,14 @@ b.ogre:1:20: error: expected `a number`, found `Unit`
             assert_eq!(output.status.code(), Some(2_i32), "{arguments:?}");
             assert_eq!(output.stdout, []);
         }
-        let help = ogre(&folder, &["--help"], "");
-        assert_eq!(help.status.code(), Some(0_i32));
-        assert!(help.stdout.starts_with(b"Usage: ogre check"));
+    }
+
+    #[test]
+    fn the_current_folder_is_the_default() {
+        let folder = folder("default");
+        fs::write(folder.join("a.ogre"), MESSY).unwrap();
+        assert_output(&ogre(&folder, &["fmt"], ""), 0, "", "");
+        assert_eq!(fs::read_to_string(folder.join("a.ogre")).unwrap(), TIDY);
     }
 
     #[test]

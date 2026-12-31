@@ -14,56 +14,64 @@ pub(crate) struct Input {
     pub(crate) source: String,
 }
 
-/// Reads every path and runs a command on each file. Returns whether all of them succeeded.
-/// A problem with one file doesn't stop the others.
-///
-/// A path can be a file, a folder, or `-` for standard input. No paths stand for the
-/// current folder.
-/// # Errors
-/// Returns an error if the output can't be written.
-pub(crate) fn each<E: Write>(
-    paths: &[PathBuf],
-    errors: &mut E,
-    mut visit: impl FnMut(&Input, &mut E) -> io::Result<bool>,
-) -> io::Result<bool> {
-    let here = [PathBuf::from(".")];
-    let paths = if paths.is_empty() { &here } else { paths };
-    let mut succeeded = true;
-    for path in paths {
-        let files = if path.as_os_str() == "-" {
-            vec![None]
-        } else if path.is_dir() {
-            match in_folder(path) {
-                Ok(found) if found.is_empty() => {
-                    writeln!(errors, "{}: error: no .ogre files here", path.display())?;
-                    succeeded = false;
-                    continue;
+/// The paths that a command is given.
+#[derive(clap::Args)]
+pub(crate) struct Paths {
+    /// Files, folders, or `-` for standard input
+    ///
+    /// A folder stands for every .ogre file in it, except in hidden folders and folders named
+    /// `target`.
+    #[arg(value_name = "PATH", default_value = ".")]
+    paths: Vec<PathBuf>,
+}
+
+impl Paths {
+    /// Reads every path and runs a command on each file. Returns whether all of them succeeded.
+    /// A problem with one file doesn't stop the others.
+    /// # Errors
+    /// Returns an error if the output can't be written.
+    pub(crate) fn each<E: Write>(
+        &self,
+        errors: &mut E,
+        mut visit: impl FnMut(&Input, &mut E) -> io::Result<bool>,
+    ) -> io::Result<bool> {
+        let mut succeeded = true;
+        for path in &self.paths {
+            let files = if path.as_os_str() == "-" {
+                vec![None]
+            } else if path.is_dir() {
+                match in_folder(path) {
+                    Ok(found) if found.is_empty() => {
+                        writeln!(errors, "{}: error: no .ogre files here", path.display())?;
+                        succeeded = false;
+                        continue;
+                    }
+                    Ok(found) => found.into_iter().map(Some).collect(),
+                    Err(error) => {
+                        writeln!(errors, "{}: error: {error}", path.display())?;
+                        succeeded = false;
+                        continue;
+                    }
                 }
-                Ok(found) => found.into_iter().map(Some).collect(),
-                Err(error) => {
-                    writeln!(errors, "{}: error: {error}", path.display())?;
-                    succeeded = false;
-                    continue;
-                }
-            }
-        } else {
-            vec![Some(path.clone())]
-        };
-        for file in files {
-            let (name, source) = read(file.as_deref());
-            match source {
-                Ok(source) => {
-                    let path = file;
-                    succeeded &= visit(&Input { name, path, source }, errors)?;
-                }
-                Err(error) => {
-                    writeln!(errors, "{name}: error: {error}")?;
-                    succeeded = false;
+            } else {
+                vec![Some(path.clone())]
+            };
+            for file in files {
+                let (name, source) = read(file.as_deref());
+                match source {
+                    Ok(source) => {
+                        let path = file;
+                        succeeded &= visit(&Input { name, path, source }, errors)?;
+                    }
+                    Err(error) => {
+                        writeln!(errors, "{name}: error: {error}")?;
+                        succeeded = false;
+                    }
                 }
             }
         }
+        Ok(succeeded)
     }
-    Ok(succeeded)
 }
 
 fn read(path: Option<&Path>) -> (String, io::Result<String>) {

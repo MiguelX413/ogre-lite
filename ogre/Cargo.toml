@@ -5,6 +5,7 @@ edition = "2024"
 license.workspace = true
 
 [dependencies]
+clap.workspace = true
 syntax = { path = "../syntax" }
 parser = { path = "../parser" }
 resolver = { path = "../resolver" }

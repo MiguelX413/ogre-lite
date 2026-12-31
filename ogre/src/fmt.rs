@@ -1,24 +1,29 @@
 //! `ogre fmt`
 
-use crate::files::{self, Input};
+use crate::files::{self, Input, Paths};
 use formatter::{FormatError, format};
 use std::fs;
 use std::io::{self, Write};
-use std::path::PathBuf;
 use syntax::Severity;
 
-/// Formats every path and reports whether all of them succeeded.
-/// # Errors
-/// Returns an error if the output can't be written.
-pub(crate) fn run(
-    paths: &[PathBuf],
+#[derive(clap::Args)]
+pub(crate) struct Fmt {
+    /// Change nothing, list the files that aren't formatted, and fail if there are any
+    #[arg(long)]
     check: bool,
-    output: &mut impl Write,
-    errors: &mut impl Write,
-) -> io::Result<bool> {
-    files::each(paths, errors, |input, errors| {
-        format_input(input, check, output, errors)
-    })
+    #[command(flatten)]
+    paths: Paths,
+}
+
+impl Fmt {
+    /// Formats every path and reports whether all of them succeeded.
+    /// # Errors
+    /// Returns an error if the output can't be written.
+    pub(crate) fn run(&self, output: &mut impl Write, errors: &mut impl Write) -> io::Result<bool> {
+        self.paths.each(errors, |input, errors| {
+            format_input(input, self.check, output, errors)
+        })
+    }
 }
 
 fn format_input(
