@@ -8,15 +8,16 @@ step before this one.
 
 | Crate | Contains |
 | --- | --- |
-| `syntax` | Source spans, token kinds, lexical validity metadata, and lint levels |
-| `tokenizer` | Borrowed token iteration; re-exports the shared token types |
-| `ast` | Expression nodes, typed IDs, comments, and arena construction |
-| `parser` | Pratt expression parsing, recovery, and structured diagnostics |
-| `resolver` | What each name in a file refers to; see [name resolution](name-resolution.md) |
-| `checker` | The type of every expression; see [type checking](type-checking.md) |
-| `formatter` | The style of `ogre fmt`; see [formatting](formatting.md) |
+| `syntax` | Tokens, spans and lint levels |
+| `tokenizer` | Splits the source into [tokens](lexical-spec.md) |
+| `ast` | The syntax tree |
+| `parser` | Turns tokens into a syntax tree and reports mistakes |
+| `resolver` | Finds what each name refers to: [name resolution](name-resolution.md) |
+| `checker` | Works out the type of every expression: [type checking](type-checking.md) |
+| `formatter` | Formats source text: [formatting](formatting.md) |
+| `server` | The [language server](editors.md#language-server) |
 | `ogre` | The `ogre` command |
-| `demo` | A program that prints what the other crates make of some samples |
+| `demo` | Prints the tokens, syntax tree and names of some samples |
 
 Four functions parse a single expression:
 
@@ -35,7 +36,7 @@ keeps the tokens it was given, so an editor can also use them for highlighting.
 tokens include comments and EOF. `has_errors` tells whether any diagnostic is an error. There is
 always a root, which is an `Error` node if the source is empty or can't be parsed.
 
-### Token-input validation
+### Passing in tokens
 
 Mistakes in the source are diagnostics. Tokens that don't fit the source are a
 `TokenInputError`, with the reason and, if there is one, the index of the token. These must hold:
@@ -91,17 +92,16 @@ Calls, members and indices go from left to right and work on any expression, as 
 
 - A call passes one argument. `f(x)(y)` calls `f` and then its result, `f()` passes unit, and
   `f(a, b)` and `f((a, b))` both pass a tuple. `f x` isn't a call.
-- The `(` or `[` must touch what it applies to. `f (x)` is parsed as a call but
-  diagnosed. After a `}`, a separate `(` or `[` starts another expression instead,
-  so `{ a } (b)` contains two.
-- `value.name` is a Member and `Type::name` an Associated node. A position can take the
-  name's place, as in `pair.0` or `Either::0`: decimal digits without underscores or
-  leading zeros. Keywords and `_` are unsupported.
+- The `(` or `[` must touch what it applies to. `f (x)` is an error, but still becomes a call.
+  After a `}`, a separate `(` or `[` starts another expression, so `{ a } (b)` is two.
+- `value.name` is a Member and `Type::name` an Associated node. Instead of a name there can be a
+  position, as in `pair.0` or `Either::0`, without underscores or leading zeros. Keywords and `_`
+  don't work there.
 - An index is exactly one expression. It is parsed, but has no meaning yet.
 
 From tightest to loosest:
 
-| Operators/forms | Association |
+| Operators and forms | Association |
 | --- | --- |
 | Postfix calls, members, `::` names, indices | Left |
 | Unary `+ - ! ~` | Prefix |
@@ -124,8 +124,8 @@ From tightest to loosest:
 | `->` | Right |
 | Trailing `if … else` | Right |
 
-Thus `-2 ** 2` is `(-2) ** 2`, `2 ** 3 ** 2` is `2 ** (3 ** 2)`,
-`2 ** -3` is allowed, and `a + b << c` is `(a + b) << c`.
+So `-2 ** 2` is `(-2) ** 2`, `2 ** 3 ** 2` is `2 ** (3 ** 2)`, and `a + b << c` is
+`(a + b) << c`. `2 ** -3` is allowed.
 
 [Closures](lite-syntax-design.md#closures-calls-and-currying), `∀T. body` and
 [`if … then`](lite-syntax-design.md#conditionals) can start wherever an operand can, and take
@@ -153,21 +153,21 @@ The parser doesn't decode literals. It keeps malformed ones as they are, and mal
 
 After a mistake it keeps as much as it can:
 
-| Input | Recovered structure |
+| Source | Result |
 | --- | --- |
 | `f(,x)` | A tuple with an Error element before `x` |
 | `f(a,,b)` | A tuple with an Error element between `a` and `b` |
-| `f(a b)` or `(a b)` | A tuple of both, with a missing-comma diagnostic |
-| `f (x)` | A call, with a diagnostic at the separated parenthesis |
-| `f(a[b)` | Index without `]`; the enclosing parentheses still consume `)` |
-| `f(a @ [b(c], d)` | A tuple of `a` and `d`; recovery diagnoses the skipped mismatch |
-| `items[i j]` | The first expression is retained; extra text is diagnosed |
-| `@f(x)` | The call `f(x)`; the marker is diagnosed because no block follows |
-| `∀T T` or `∀T where p.T` | A quantifier with a missing-dot diagnostic |
+| `f(a b)` or `(a b)` | A tuple of both, and an error for the missing comma |
+| `f (x)` | A call, and an error at the parenthesis |
+| `f(a[b)` | An Index without `]`. The `)` still ends the call. |
+| `f(a @ [b(c], d)` | A tuple of `a` and `d`, and an error for what was skipped |
+| `items[i j]` | An Index with `i`, and an error for the rest |
+| `@f(x)` | The call `f(x)`, and an error for the `@`, since no block follows |
+| `∀T T` or `∀T where p.T` | A ForAll node, and an error for the missing dot |
 | `f(x) => a` | A closure whose parameter isn't a pattern |
 | `match value { x => a }` | The match without its value |
 | `value.` or `Type::` | Member or Associated with its base and separator, but no name |
-| `a b` | Root `a`, with one trailing-input diagnostic covering `b` |
+| `a b` | `a`, and an error for `b` |
 
 A missing operand becomes an empty Error node. A closing bracket that belongs to something
 further out is left for it, and any other is reported and skipped. So is extra text in
@@ -188,9 +188,9 @@ for each action block with statements after a `ret`.
 
 | Field | Default |
 | --- | --- |
-| `max_depth` | 256 nested expression levels |
-| `max_nodes` | 100,000 shared expression, statement, and file-declaration nodes |
-| `max_diagnostics` | 100 diagnostics |
+| `max_depth` | 256 expressions inside each other |
+| `max_nodes` | 100,000 expressions, statements and declarations together |
+| `max_diagnostics` | 100 |
 
 Too much depth or too many nodes is reported and stops the parser. The root is then an Error
 node, and a file keeps the declarations that were finished. Tokens and comments are complete

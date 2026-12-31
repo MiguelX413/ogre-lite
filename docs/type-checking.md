@@ -1,10 +1,16 @@
 # Type checking
 
 The `checker` crate works out the type of every expression in a file. `check` takes a
-`ParsedFile` and its `Resolution`, and returns the type of each declaration and a list of
-diagnostics. The [semantics](semantics.md) say what each form means.
+`ParsedFile` and its `Resolution`, and returns a `Checked`:
 
-`ogre check` reports these together with the problems in syntax and names:
+- `type_of` gives the type of a declaration.
+- `name` gives the type of a name where it is introduced, and of what follows `.` or `::`. For
+  the latter it also says which part, case or `type` in the file that is.
+- `diagnostics` lists the mistakes.
+
+The [semantics](semantics.md) say what each form means.
+
+`problems` joins the diagnostics with those for syntax and names, and `ogre check` prints them:
 
 ```console
 $ ogre check

@@ -12,6 +12,8 @@ The `resolver` crate works out what each name in a parsed file refers to. `resol
 
 The first of these that has the name is used. Types and values share one set of names.
 
+`local` says how a Name node introduces a local name, for example as an argument or by a `let`.
+
 ## Scopes
 
 - A declaration is visible in the whole file, including before it.
@@ -36,8 +38,8 @@ its names: `Bool`, `true`, `false`, `Option`, and the classes `Monad`, `Add`, `S
 `Num`, `Eq` and `Ord`. A file that defines one of these names uses its own definition.
 Functions such as `print` aren't included, since nothing can define them yet.
 
-`@{ }` and `>>=` always use the standard `Monad`, and `if`, `&&`, `||`, and
-comparisons the standard `Bool`, whatever the file defines.
+`@{ }` and `>>=` always use the standard `Monad`, and `if`, `&&`, `||` and comparisons the standard
+`Bool`, whatever the file defines.
 
 ## Diagnostics
 
@@ -58,6 +60,5 @@ The lints are warnings unless `resolve_with_lints` is given another level for th
 in a type. It also catches patterns meant to compare with a constant: in
 `match { true => 1, false => 0 }`, both names are new and unused.
 
-Names after `.` and `::` need types, as do the names of parts in `(x := 1)`, so they are
-left for type checking. So are constants that depend on
-their own value.
+Names after `.` and `::` and the names of parts in `(x := 1)` are left for type checking, since
+they need types. So are constants that depend on their own value.

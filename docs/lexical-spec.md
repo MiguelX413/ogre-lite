@@ -26,10 +26,9 @@ The last token is an empty `Eof` at the end of the source, even if the source is
 
 A name matches `[A-Za-z_][A-Za-z0-9_]*`.
 
-- Those that start with an uppercase letter are `ProperIdent`. Their
-  first underscore, if any, is recorded in `underscore`.
-- The others are `Ident`. Their first uppercase letter, if any, is
-  recorded in `uppercase`.
+- Those that start with an uppercase letter are `ProperIdent`. `underscore` says where their first
+  underscore is, if they have one.
+- The others are `Ident`, and `uppercase` says where their first uppercase letter is.
 - `_` alone is `Punct::Underscore`, but `_x` and `__` are names.
 
 These positions are byte offsets from the start of the token.
@@ -45,13 +44,13 @@ claim cardinality bytes bits instance
 
 ## Universes
 
-One or more `$` form a `Universe` token: `$` is the type of ordinary types, `$$`
-the type of `$`, and so on. The number of `$` is the lexeme's length.
+`$`, `$$` and so on are `Universe` tokens. `$` is the type of ordinary types, and `$$` the type
+of `$`.
 
-`$` followed directly by a letter, digit, or underscore forms a `UniverseIdent`,
-such as `$Wrapper`. The name after the last `$` should start with an uppercase
-letter and contain no underscores. `lowercase` records the first character if it
-is a lowercase letter or digit, and `underscore` records the first underscore.
+With a letter, digit or underscore right after it, `$` starts a `UniverseIdent` such as `$Wrapper`.
+The name should start with an uppercase letter and have no underscores. If it starts with a
+lowercase letter or a digit, `lowercase` says where, and `underscore` does the same for the first
+underscore.
 
 ## Numbers
 
@@ -107,10 +106,13 @@ in the token, or `None`:
 | `invalid_digit` | A digit or letter that doesn't belong there |
 | `invalid_underscore` | An underscore that isn't between two digits |
 
-Thus `0b2` records both `empty_digits = Some(3)` and `invalid_digit = Some(2)`.
-`0b___` also records missing digits, plus `invalid_underscore = Some(2)`.
-`1efoo` records `empty_exponent = Some(5)` and `invalid_digit = Some(2)`.
-An offset can be at the end of the token, where something is missing.
+A number can have several of these:
+
+| Source | Issues |
+| --- | --- |
+| `0b2` | `empty_digits` at 3, `invalid_digit` at 2 |
+| `0b___` | `empty_digits` at 5, `invalid_underscore` at 2 |
+| `1efoo` | `empty_exponent` at 5, `invalid_digit` at 2 |
 
 ## Quoted literals
 
@@ -131,10 +133,10 @@ length in `unterminated`.
 
 Comments are tokens too, including their markers and any spaces at the end.
 
-- `//` and `#` start line comments outside quoted literals or another comment.
-  They end before the line break. Nothing inside them is special.
-- Any line comment starting `///`, including `////`, has `doc = true`.
-  `//!`, `#`, and `##` comments have `doc = false`.
+- `//` and `#` start a line comment, which ends before the line break. Nothing inside it is
+  special.
+- A line comment that starts with `///` has `doc = true`, and so does one with more slashes. Those
+  with `//!`, `#` or `##` have `doc = false`.
 - `/*` starts a block comment and `*/` ends it. They nest, and these markers count even inside
   quotes or after `//`.
 - A block comment that starts with `/**` has `doc = true`, including `/**/` and `/***/`. Comments
