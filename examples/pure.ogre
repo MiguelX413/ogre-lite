@@ -13,9 +13,21 @@ const false: Bool := 0;
 
 # --- Functions take one argument. `->` is their type, `=>` makes one. ---
 
+/// Squares a number.
+///
+/// ```ogre
+/// square(3)
+/// ```
 const square: U24 -> U24 := n => n * n;
 
-# Both arrows group to the right: add takes x and returns a function that takes y.
+// Both arrows group to the right: add takes x and returns a function that takes y.
+/**
+ * Adds two numbers.
+ *
+ * ```
+ * const total := add(2)(3);
+ * ```
+ */
 const add: U24 -> U24 -> U24 := x => y => x + y;
 
 const five := add(2)(3);

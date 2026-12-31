@@ -22,6 +22,11 @@ const report: Bool -> IO(Unit) := ok => if ok then print("ok") else print("faile
 
 # --- `@{ }` joins several steps into one action. ---
 
+/// Asks for a name and prints a greeting.
+///
+/// ```ogre
+/// @{ introduce; report(true); }
+/// ```
 const introduce: IO(Unit) := @{
     print("What is your name?");    # run it, discard the result
     let name <- read_line;    # run it, name the result
@@ -84,7 +89,14 @@ const mixed: IO(Unit) := @{
 
 # --- `@{ }` works for any type with an instance of Monad, such as Option. ---
 
-# A step that is none ends the block with none.
+/* A step that is none ends the block with none. */
+/**
+ * Adds optional values, keeping none if either value is missing.
+ *
+ * ```
+ * add_both(Option::some(2))(Option::some(3))
+ * ```
+ */
 const add_both: Option(U24) -> Option(U24) -> Option(U24) := a => b => @{
     let x <- a;
     let y <- b;
