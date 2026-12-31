@@ -7,12 +7,24 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use syntax::{Severity, Span};
 
-struct Problem {
-    span: Span,
-    severity: Severity,
-    message: String,
+pub(crate) struct Problem {
+    pub(crate) span: Span,
+    pub(crate) severity: Severity,
+    pub(crate) message: String,
     /// The earlier definition of a repeated name.
-    earlier: Option<Span>,
+    pub(crate) earlier: Option<Span>,
+}
+
+impl Problem {
+    /// The message, with where the earlier definition is.
+    pub(crate) fn full_message(&self) -> String {
+        if let Some(earlier) = self.earlier {
+            let (line, column) = (earlier.start.line + 1, earlier.start.column + 1);
+            format!("{} (the other one is at {line}:{column})", self.message)
+        } else {
+            self.message.clone()
+        }
+    }
 }
 
 /// Checks every path and reports whether none of them has an error.
@@ -25,16 +37,11 @@ pub(crate) fn run(paths: &[PathBuf], errors: &mut impl Write) -> io::Result<bool
 fn check_input(input: &Input, errors: &mut impl Write) -> io::Result<bool> {
     let problems = problems(&input.source);
     for problem in &problems {
-        let mut message = problem.message.clone();
-        if let Some(earlier) = problem.earlier {
-            let (line, column) = (earlier.start.line + 1, earlier.start.column + 1);
-            message = format!("{message} (the other one is at {line}:{column})");
-        }
         files::report(
             &input.name,
             problem.span,
             problem.severity,
-            &message,
+            &problem.full_message(),
             errors,
         )?;
     }
@@ -44,7 +51,7 @@ fn check_input(input: &Input, errors: &mut impl Write) -> io::Result<bool> {
 }
 
 /// The problems with syntax, names and types, in source order.
-fn problems(source: &str) -> Vec<Problem> {
+pub(crate) fn problems(source: &str) -> Vec<Problem> {
     let file = parse_file(source);
     let resolution = resolve(&file);
     let checked = checker::check(&file, &resolution);

@@ -3,6 +3,7 @@
 mod check;
 mod files;
 mod fmt;
+mod server;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -12,10 +13,13 @@ use std::process::ExitCode;
 const USAGE: &str = "\
 Usage: ogre check [PATH]...
        ogre fmt [--check] [PATH]...
+       ogre lsp
 
 Commands:
   check      Report problems with syntax, names and types, and fail if any is an error
   fmt        Format source files in place
+  lsp        Run the language server, which editors start and talk to over standard input and
+             output
 
 Arguments:
   PATH       A file or folder, or `-` to read standard input. A folder stands for every .ogre
@@ -35,6 +39,7 @@ enum Command {
     Help,
     Check { paths: Vec<PathBuf> },
     Format { paths: Vec<PathBuf>, check: bool },
+    Serve,
 }
 
 fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Command, String> {
@@ -43,6 +48,13 @@ fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Command, Strin
         Some(command) if command == "--help" || command == "help" => return Ok(Command::Help),
         Some(command) if command == "check" => false,
         Some(command) if command == "fmt" => true,
+        Some(command) if command == "lsp" => {
+            return match arguments.next() {
+                None => Ok(Command::Serve),
+                Some(argument) if argument == "--help" => Ok(Command::Help),
+                Some(argument) => Err(format!("unexpected argument `{}`", argument.display())),
+            };
+        }
         Some(command) => return Err(format!("unknown command `{}`", command.display())),
     };
     let mut paths = Vec::new();
@@ -71,9 +83,11 @@ fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Command, Strin
 }
 
 fn main() -> ExitCode {
-    let mut output = io::stdout().lock();
-    let mut errors = io::stderr().lock();
+    // These aren't locked, since the server writes from a thread of its own.
+    let mut output = io::stdout();
+    let mut errors = io::stderr();
     let result = match parse(std::env::args_os().skip(1)) {
+        Ok(Command::Serve) => return serve(),
         Ok(Command::Help) => output.write_all(USAGE.as_bytes()).map(|()| true),
         Ok(Command::Check { paths }) => check::run(&paths, &mut errors),
         Ok(Command::Format { paths, check }) => fmt::run(&paths, check, &mut output, &mut errors),
@@ -86,5 +100,17 @@ fn main() -> ExitCode {
     match result.and_then(|succeeded| output.flush().map(|()| succeeded)) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) | Err(_) => ExitCode::FAILURE,
+    }
+}
+
+fn serve() -> ExitCode {
+    match server::run() {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            // Nothing is left to do if this can't be written either.
+            let _ = writeln!(io::stderr(), "error: {error}");
+            ExitCode::FAILURE
+        }
     }
 }

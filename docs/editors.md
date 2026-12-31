@@ -23,6 +23,12 @@ filetype plugin on
 syntax on
 ```
 
+## Language server
+
+`ogre lsp` is a language server: an editor starts it and talks to it over standard input and
+output. It shows the problems that `ogre check` finds while you type, and formats files like
+`ogre fmt`. A file with syntax errors isn't formatted.
+
 ## Changing the colours
 
 The grammar is `editors/vscode/syntaxes/ogre.tmLanguage.json`, and the Vim rules are in
