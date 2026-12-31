@@ -1,0 +1,49 @@
+{
+  "name": "ogre-lite",
+  "displayName": "Ogre Lite",
+  "description": "Colours for Ogre Lite source files.",
+  "version": "0.1.0",
+  "publisher": "ogre-lite",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MiguelX413/ogre-lite.git"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "ogre",
+        "aliases": [
+          "Ogre"
+        ],
+        "extensions": [
+          ".ogre"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "ogre",
+        "scopeName": "source.ogre",
+        "path": "./syntaxes/ogre.tmLanguage.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[ogre]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true,
+        "editor.rulers": [
+          100
+        ]
+      }
+    }
+  }
+}

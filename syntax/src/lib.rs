@@ -151,6 +151,28 @@ pub enum Keyword {
     Instance,
 }
 
+impl Keyword {
+    pub const ALL: [Self; 17] = [
+        Self::If,
+        Self::Then,
+        Self::Else,
+        Self::Match,
+        Self::Loop,
+        Self::Let,
+        Self::Type,
+        Self::Class,
+        Self::Ret,
+        Self::Where,
+        Self::Is,
+        Self::Claim,
+        Self::Cardinality,
+        Self::Bytes,
+        Self::Bits,
+        Self::Const,
+        Self::Instance,
+    ];
+}
+
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Base {
     Binary,

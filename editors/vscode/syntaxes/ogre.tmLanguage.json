@@ -1,0 +1,269 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Ogre",
+  "scopeName": "source.ogre",
+  "fileTypes": [
+    "ogre"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#members"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#names"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#punctuation"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.documentation.ogre",
+          "match": "///.*$"
+        },
+        {
+          "name": "comment.line.double-slash.ogre",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.line.number-sign.ogre",
+          "match": "#.*$"
+        },
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "block-comment": {
+      "name": "comment.block.ogre",
+      "begin": "/\\*",
+      "end": "\\*/",
+      "patterns": [
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.ogre",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.ogre",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.ogre",
+          "begin": "'",
+          "end": "'|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.ogre",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(const)\\s+([a-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.ogre"
+            },
+            "2": {
+              "name": "entity.name.function.ogre"
+            }
+          }
+        },
+        {
+          "match": "\\b(type|class)\\s+([A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.ogre"
+            },
+            "2": {
+              "name": "entity.name.type.ogre"
+            }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "storage.type.ogre",
+          "match": "\\b(const|let|type|class|instance)\\b"
+        },
+        {
+          "name": "keyword.control.ogre",
+          "match": "\\b(if|then|else|match|ret|loop)\\b"
+        },
+        {
+          "name": "keyword.other.ogre",
+          "match": "\\b(where|is|claim|cardinality|bytes|bits|forall)\\b"
+        },
+        {
+          "name": "keyword.other.ogre",
+          "match": "[∀∃]"
+        }
+      ]
+    },
+    "members": {
+      "patterns": [
+        {
+          "match": "(::|\\.)\\s*([0-9][0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.ogre"
+            },
+            "2": {
+              "name": "constant.numeric.ogre"
+            }
+          }
+        },
+        {
+          "match": "(::)\\s*([a-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.ogre"
+            },
+            "2": {
+              "name": "entity.name.function.member.ogre"
+            }
+          }
+        },
+        {
+          "match": "(\\.)\\s*([a-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.ogre"
+            },
+            "2": {
+              "name": "variable.other.member.ogre"
+            }
+          }
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.ogre",
+          "match": "\\b0[xX][0-9A-Fa-f_]+\\b"
+        },
+        {
+          "name": "constant.numeric.octal.ogre",
+          "match": "\\b0[oO][0-7_]+\\b"
+        },
+        {
+          "name": "constant.numeric.binary.ogre",
+          "match": "\\b0[bB][01_]+\\b"
+        },
+        {
+          "name": "constant.numeric.float.ogre",
+          "match": "\\b[0-9][0-9_]*(\\.[0-9][0-9_]*([eE][+-]?[0-9][0-9_]*)?|[eE][+-]?[0-9][0-9_]*)\\b"
+        },
+        {
+          "name": "constant.numeric.integer.ogre",
+          "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
+    },
+    "names": {
+      "patterns": [
+        {
+          "name": "storage.type.kind.ogre",
+          "match": "\\$+([A-Z][A-Za-z0-9_]*)?"
+        },
+        {
+          "name": "support.type.primitive.ogre",
+          "match": "\\b([UI]([1-9][0-9]*)?|Unit|Nat|IO|Bool)\\b"
+        },
+        {
+          "name": "constant.language.ogre",
+          "match": "\\b(true|false)\\b"
+        },
+        {
+          "name": "entity.name.type.ogre",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        },
+        {
+          "name": "variable.language.ogre",
+          "match": "\\b_\\b"
+        },
+        {
+          "name": "entity.name.function.ogre",
+          "match": "\\b[a-z_][A-Za-z0-9_]*(?=\\()"
+        },
+        {
+          "name": "variable.other.ogre",
+          "match": "\\b[a-z_][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "storage.type.function.ogre",
+          "match": "->|=>"
+        },
+        {
+          "name": "keyword.operator.assignment.ogre",
+          "match": ":=|≔|<-(?=\\s)"
+        },
+        {
+          "name": "keyword.operator.ogre",
+          "match": "<\\+>|><|>>=|<<\\||<<|>>|<=|>=|==|!=|&&|\\|\\||\\*\\*|\\+\\+|--|[+\\-*][%|]|[+\\-*/%^!&|<>=~×⨿≠≥≤∨∧¬不]"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "storage.modifier.action.ogre",
+          "match": "@"
+        },
+        {
+          "name": "punctuation.separator.ogre",
+          "match": "[,:]"
+        },
+        {
+          "name": "punctuation.terminator.ogre",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.accessor.ogre",
+          "match": "::|\\."
+        }
+      ]
+    }
+  }
+}
