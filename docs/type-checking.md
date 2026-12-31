@@ -63,7 +63,8 @@ reported once.
   a distance of its width or more gives 0, or -1 for `>>` on a negative number.
 - Both branches of an `if` have the same type. Outside `@{ }` it needs an `else`.
 - A block has the type of the expression at its end, or `Unit` without one. A statement
-  such as `f(x);` in a plain block does nothing, which is the warning `DiscardedValue`.
+  such as `f(x);` in a plain block does nothing, which [name
+  resolution](name-resolution.md) reports as the warning `DiscardedValue`.
 
 The compiler computes these with the same wrapping as at run time. It doesn't compute numbers
 with more than 100,000 bits.

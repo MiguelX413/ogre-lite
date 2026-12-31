@@ -510,10 +510,7 @@ fn blocks_have_the_type_of_their_end() {
         last_type("const a := (f: U8 -> U8) => { let b := 1; let c := f(b); b };"),
         "(U8 -> U8) -> U8"
     );
-    assert_problems(
-        "const a := { let b: U8 := 1; b + 1; b };",
-        &[("nothing uses this value", "b + 1")],
-    );
+    assert_eq!(last_type("const a := { let b: U8 := 1; b + 1; b };"), "U8");
     assert_problems(
         "const f := (x: U8) => { type A := U8; type B := U8; let g: A -> A := a => a;
         let h: B -> A := g; x };",

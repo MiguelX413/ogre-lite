@@ -6,7 +6,6 @@ use crate::infer::{unit, universe};
 use crate::value::{Environment, Lazy, Location, NewType, Value, ValueRef};
 use ast::{Binding, ExprId, StmtId, StmtKind};
 use std::rc::Rc;
-use syntax::Lint;
 
 impl<'a> Checker<'a> {
     fn statement(&self, file: usize, id: StmtId) -> &'a StmtKind {
@@ -37,7 +36,6 @@ impl<'a> Checker<'a> {
             StmtKind::Type(binding) => self.check_local_type(binding),
             StmtKind::Expression { expression, .. } => {
                 self.infer(*expression);
-                self.lint(Lint::DiscardedValue, self.span(*expression));
             }
             StmtKind::Empty { .. } => {}
             // The parser reports these outside `@{ }`.

@@ -182,7 +182,8 @@ isn't part of the source. Its file format isn't designed yet.
 ## Deliberate differences
 
 - `{ a; b }` discards the value `a` and has the value `b`. `@{ a; b }` runs `a`, discards
-  its result, and then runs `b`.
+  its result, and then runs `b`. Since computing `a` in a plain block has no effect, that is
+  a warning. `let _ := a;` discards it on purpose.
 - A named product can still be read by position, but a named sum's cases are chosen only
   by name.
 - Names are part of a product's or sum's type. Everywhere else, renaming changes nothing.

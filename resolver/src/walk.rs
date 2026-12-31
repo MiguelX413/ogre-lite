@@ -140,17 +140,32 @@ impl<'file, 'src> Resolver<'file, 'src> {
     }
 
     fn leave(&mut self, mark: Mark) {
-        let unused = self.scopes.leave(mark);
-        let Some(severity) = self.lints.level(Lint::UnusedName).severity() else {
-            return;
-        };
-        for name in unused {
+        for name in self.scopes.leave(mark) {
+            self.lint(Lint::UnusedName, name);
+        }
+    }
+    fn lint(&mut self, lint: Lint, at: ExprId) {
+        if let Some(severity) = self.lints.level(lint).severity() {
             self.diagnostics.push(Diagnostic {
                 severity,
-                kind: DiagnosticKind::Lint(Lint::UnusedName),
-                span: self.span(name),
+                kind: DiagnosticKind::Lint(lint),
+                span: self.span(at),
                 earlier: None,
             });
+        }
+    }
+    /// Reports a statement in a plain block that only computes a value. In `@{ }` it runs
+    /// an action.
+    fn discarded_value(&mut self, statement: StmtId) {
+        let statement = self
+            .ast
+            .statement(statement)
+            .expect("statement in this file");
+        if let StmtKind::Expression { expression, .. } = &statement.kind {
+            let value = self.ast.get(*expression).expect("expression in this file");
+            if !matches!(value.kind, ExprKind::Error) {
+                self.lint(Lint::DiscardedValue, *expression);
+            }
         }
     }
     /// Adds a local name.
@@ -267,9 +282,15 @@ impl<'file, 'src> Resolver<'file, 'src> {
                     ..
                 } => self.named_values(id),
                 ExprKind::Block {
-                    statements, tail, ..
+                    marker,
+                    statements,
+                    tail,
+                    ..
                 } => {
                     for statement in statements {
+                        if marker.is_none() {
+                            self.discarded_value(*statement);
+                        }
                         self.statement(*statement);
                     }
                     if let Some(tail) = tail {
