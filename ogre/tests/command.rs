@@ -155,4 +155,16 @@ b.ogre:1:20: error: expected `a number`, found `Unit`
         assert_eq!(help.status.code(), Some(0_i32));
         assert!(help.stdout.starts_with(b"Usage: ogre check"));
     }
+
+    #[test]
+    fn the_examples_have_no_errors() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let check = ogre(&root, &["check", "examples"], "");
+        let problems = String::from_utf8_lossy(&check.stderr);
+        assert!(check.status.success(), "{problems}");
+        // They only use what works, apart from what isn't checked yet.
+        for problem in problems.lines() {
+            assert!(problem.ends_with("aren't checked yet"), "{problem}");
+        }
+    }
 }

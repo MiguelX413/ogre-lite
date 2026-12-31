@@ -1,0 +1,243 @@
+# The pure part of Ogre Lite. Actions are in actions.ogre.
+
+
+# --- Constants name everything: values, types and functions. ---
+
+const limit: U24 := 100;
+
+const Word := U(24);    # U24 is another way to write U(24)
+const Bool := U1;
+const true: Bool := 1;
+const false: Bool := 0;
+
+
+# --- Functions take one argument. `->` is their type, `=>` makes one. ---
+
+const square: U24 -> U24 := n => n * n;
+
+# Both arrows group to the right: add takes x and returns a function that takes y.
+const add: U24 -> U24 -> U24 := x => y => x + y;
+
+const five := add(2)(3);
+const add_two := add(2);
+const also_five := add_two(3);
+
+# A body is any expression, so braces are only for several lines.
+const area: U24 -> U24 -> U24 := w => h => {
+    let width := w + 1;
+    let height := h + 1;
+    width * height
+};
+
+const clamp: U24 -> U24 -> U24 -> U24 := low => high => n =>
+    if n < low then low
+    else if n > high then high
+    else n;
+
+const max: U24 -> U24 -> U24 := a => b => a if a > b else b;
+
+# With nothing useful to pass, the argument is the empty value ().
+# answer() passes it. Its type is Unit.
+const answer: Unit -> U24 := () => 42;
+const forty_two := answer();
+
+
+# --- Functions as arguments and results. ---
+
+const apply: (U24 -> U24) -> U24 -> U24 := f => x => f(x);
+const compose: (U24 -> U24) -> (U24 -> U24) -> U24 -> U24 := f => g => x => f(g(x));
+
+const add_four := compose(add_two)(add_two);
+const nine := apply(x => clamp(0)(9)(x))(50);
+
+
+# --- Types are ordinary values at compile time. ---
+# Each universe has its own spelling, and only values can exist at run time:
+#   values   snake_case     5, add, n
+#   types    TitleCase      U24, Bool, Endo
+#   kinds    $              $, $ -> $, $Wrapper
+#   above    $$, $$$, ...
+# `$` is the type of ordinary types, and `$$` is the type of `$`.
+# A function is spelled like what it finally returns.
+# A constant states its type only when it can't be inferred.
+
+const BinaryOp := U24 -> U24 -> U24;    # a function type
+const add_again: BinaryOp := add;
+
+const Endo: $ -> $ := T => T -> T;    # a function that returns a type
+const increment: Endo(U24) := x => x + 1;
+
+const $Wrapper := $ -> $;    # a named kind
+const ApplyTo: $Wrapper -> $ -> $ := F => T => F(T);
+const decrement: ApplyTo(Endo)(U24) := x => x - 1;
+
+# Arguments can mix values and types.
+const FromBits: Nat -> $ -> $ := n => T => U(n) -> T;
+const is_large: FromBits(8)(Bool) := x => x > 99;
+
+
+# --- Generics. ∀ (or `forall`) means "for any". ---
+# The type is never passed, because the function doesn't use it.
+
+const identity: ∀T. T -> T := x => x;
+const twice: ∀T. (T -> T) -> T -> T := f => x => f(f(x));
+
+const seven := twice(increment)(5);
+const identity_u24: U24 -> U24 := identity;    # stating the type picks T
+
+# `forall` is another way to type `∀`.
+# It works for values in types too. Nat is any natural number, at compile time only.
+const double: ∀(n: Nat). U(n) -> U(n) := x => x + x;
+const ten: U24 := double(5);
+
+
+# --- Constraints. `T where condition` is the values of T that meet it. ---
+# A condition is a Bool that can use the names before it.
+
+const is_nonzero: U24 -> Bool := n => n != 0;
+const is_below: U24 -> U24 -> Bool := top => n => n < top;
+
+const NonZero := (n: U24) where is_nonzero(n);
+const Percent := (n: U24) where is_below(101)(n);
+const Even := (n: U24) where n % 2 == 0;    # or written in place
+
+const divide: U24 -> NonZero -> U24 := a => b => a / b;
+const five_again := divide(10)(2);
+# const bad := divide(10)(0);                  # an error: 0 isn't NonZero
+
+# The caller validates with the same condition that the type uses.
+const divide_or_zero: U24 -> U24 -> U24 := a => b => if is_nonzero(b) then divide(a)(b) else 0;
+# const unchecked: U24 -> U24 -> U24 := a => b => divide(a)(b);    # an error
+
+# A name in the type lets a later condition use an earlier argument.
+const subtract: (a: U24) -> (b: U24) where b <= a -> U24 := a => b => a - b;
+
+# On a result, a constraint is a promise to the caller.
+const at_least_one: U24 -> NonZero := n => if is_nonzero(n) then n else 1;
+
+
+# `where` binds tighter than `->`, so it needs no parentheses.
+const halve: (n: U24) where n != 0 -> U24 := n => n / 2;
+
+# `&&` and `||` are short for `if`, so the right side can rely on the left.
+const fits: U24 -> U24 -> Bool := n => size => n != 0 && size / n > 1;
+
+
+# --- Classes supply operations for a type. ---
+
+# An operator in parentheses is an ordinary function: (+)(2)(3) is 2 + 3.
+
+# A class is a function from a type to a product of operations. The standard file has
+# `Add` (`+` and `zero`), `Sub`, `Mul` (`*` and `one`), `Num` (all three), `Eq` and `Ord`.
+class Default: $ -> $ := T => (default: T);
+instance Default(U24) := (
+    default := 42
+);
+const usual: U24 := U24::default;
+
+# Integers already have instances of the standard ones. This adds pairs, part by part.
+instance Add(U24 × U24) := (
+    (+) := (a, b) => (c, d) => (a + c, b + d),
+    zero := (0, 0),
+);
+
+const moved: U24 × U24 := (1, 2) + (3, 4);    # (4, 6)
+const add_ten: U24 -> U24 := (+)(10);    # an operator passed around
+
+# `T is Num` is a Bool too. Requiring it makes the class's operations available for T.
+const sum: ∀T where T is Num. T -> T -> T := x => y => x + y;
+const eleven: U24 := sum(5)(6);
+const add_zero: ∀T where T is Num. T -> T := x => T::zero + x;
+
+
+# --- Products: one value of each type. A tuple is a product without names. ---
+# `><` is another way to type `×`.
+
+const point: U24 × Bool := (1, true);
+const with_answer: ∀T. T -> T × U24 := x => (x, 42);
+const triple: U24 × Bool × U3 := (1, true, 2);
+const nested: (U24 × Bool) × U3 := ((1, true), 2);    # not the same type as triple
+
+# Every part has a position.
+const first := triple.0;
+const deep: Bool := nested.0.1;
+
+# An argument in the shape of a tuple takes it apart. `let` can do this too.
+const swap: ∀A. ∀B. A × B -> B × A := (a, b) => (b, a);
+const sum_all: U24 × U24 × U24 -> U24 := numbers => {
+    let (a, b, c) := numbers;
+    a + b + c
+};
+
+
+# --- `type` makes a new type, different from every other. `const` only names one. ---
+
+type UserId := U24;    # not interchangeable with U24
+instance Eq(UserId);    # takes over `==` from U24
+type Point := (x: U24) × (y: U24);    # a product with names
+
+const start := Point::new(x := 1, y := 2);
+const user := UserId::new(5);
+const across := start.x;    # `.` reads a field, `::` looks inside a type
+const also_across := start.0;    # a named part still has its position
+
+# A product can have a single part if it has a name.
+type Meters := (length: U24);
+const far := Meters::new(length := 500);
+
+# The product's `where` can use the names of its parts.
+type Range := (low: U24) × (high: U24) where low <= high;
+const user_number: UserId -> U24 := UserId::new(number) => number;    # taking one apart
+
+
+# --- Sums: a value of one of the types. ---
+# `<+>` is another way to type `⨿`.
+
+type Color := (red: Unit) ⨿ (green: Unit) ⨿ (blue: Unit);
+type Option: $ -> $ := T => (none: Unit) ⨿ (some: T);
+
+# Each case is a function from its contents, so an empty one takes ().
+const sky := Color::blue();
+const found: Option(U24) := Option::some(5);
+const missing: Option(U24) := Option::none();
+
+# Without names, a case is chosen by position.
+const Either := U24 ⨿ Bool;
+const number := Either::0(5);
+
+# `match` joins closures into a function that calls the first whose pattern fits.
+const or_zero: Option(U24) -> U24 := match {
+    Option::none() => 0,
+    Option::some(n) => n,
+};
+const describe: U24 -> U24 := match {
+    0 => 10,
+    n => n,    # a name fits anything
+};
+const matched: U24 := match {
+    0 => 1,
+    _ => 0,
+}(5);
+
+
+# --- Local names. ---
+
+const locals: U24 -> U24 := x => {
+    let Small := U3;    # `let` can name types too
+    let one: Small := 1;
+    let bump: U24 -> U24 := n => n + 1;
+    let halfway := (n: U24) => n + x;    # an argument can state its type
+    let doubled := {
+        let copy := x;
+        copy + x
+    };
+    if one == 1 then bump(doubled) else halfway(x)
+};
+
+
+# --- One rule for calls: the parenthesis touches what it applies to. ---
+
+const applied := square(limit + 1);    # a call
+const Applied := U(24);    # also a call
+const grouped := 2 * (limit + 1);    # only grouping
+# const wrong := square (limit);          # an error

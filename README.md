@@ -16,6 +16,9 @@ const or_zero: Option(U24) -> U24 := match {
 So far there is a parser, name resolution, a formatter and most of a type checker. Programs
 can't be compiled or run yet.
 
+[`examples`](examples) shows the language: [`pure.ogre`](examples/pure.ogre) has types, functions and
+classes, and [`actions.ogre`](examples/actions.ogre) has input and output.
+
 ## Usage
 
 Check a file for mistakes:
@@ -41,7 +44,7 @@ Run the same checks as CI:
 
 ```sh
 cargo fmt --all -- --check
-cargo run --locked --package ogre -- fmt --check resolver
+cargo run --locked --package ogre -- fmt --check resolver examples
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace --all-features
 ```
