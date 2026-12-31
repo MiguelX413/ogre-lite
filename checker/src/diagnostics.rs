@@ -37,6 +37,8 @@ pub enum DiagnosticKind {
     },
     /// A constant refers to itself and doesn't state its type.
     RecursiveTypeNeeded,
+    /// No use of a `∀` type could decide what its name stands for.
+    UnusedQuantifier,
     /// A name doesn't follow the spelling for what it stands for.
     WrongSpelling(Spelling),
     /// Two parts of a product or sum have the same name.
@@ -121,6 +123,7 @@ impl Display for DiagnosticKind {
             Self::RecursiveTypeNeeded => {
                 "this refers to itself, so its declaration must state its type"
             }
+            Self::UnusedQuantifier => "nothing after the dot uses this, so no use could decide it",
             Self::WrongSpelling(Spelling::Value) => {
                 "this is a value, so it needs a `snake_case` name"
             }

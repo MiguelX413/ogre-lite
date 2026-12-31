@@ -100,7 +100,8 @@ impl Checker<'_> {
             Value::Nat => Some(number.sign() != Sign::Minus),
             Value::Integer { signed, width } => match &*self.force(width) {
                 Value::Number(width) => Some(fits(number, *signed, width)),
-                _ => None,
+                // Every width is at least 1.
+                _ => fits(number, *signed, &BigInt::from(1_u32)).then_some(true),
             },
             _ => None,
         }

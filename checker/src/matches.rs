@@ -80,7 +80,7 @@ impl Checker<'_> {
             Value::Meta(meta) if !self.numeric.contains(meta) => {
                 let parameter = self.open_type(self.span(parameter));
                 let result = self.open_type(self.span(id));
-                self.solve(*meta, function(Rc::clone(&parameter), Rc::clone(&result)));
+                self.decide(*meta, &function(Rc::clone(&parameter), Rc::clone(&result)));
                 (parameter, result)
             }
             Value::Unknown => (unknown(), unknown()),

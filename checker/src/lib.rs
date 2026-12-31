@@ -22,6 +22,7 @@ mod declarations;
 mod diagnostics;
 mod display;
 mod evaluate;
+mod generics;
 mod infer;
 mod matches;
 mod members;

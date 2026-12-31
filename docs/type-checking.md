@@ -119,10 +119,25 @@ const f: Option(U8) -> U8 := match {    # error: nothing covers `Option::none()`
 - The search for missing values has a limit, and reaching it is an error. Very long lists of
   patterns may also skip the warning.
 
+## Generics
+
+- Using a value of type `∀T. T -> T` leaves `T` open, and the use decides it. This also works
+  for values, such as the `n` in `∀(n: Nat). U(n) -> U(n)`, and for type functions, such as the
+  `M` in `∀M. (U8 -> M(U8)) -> M(U8)`. The kind of `M` follows from the rest of the type.
+- The definition is checked once, for a `T` that is only equal to itself. So `x => 1` isn't a
+  `∀T. T -> T`.
+- An argument can be generic if its type is stated: `(f: ∀T. T -> T) => (f(5), f(()))`.
+- Something must be able to decide `T`. `∀T. U8` is an error, and so is
+  `const same := identity;`, which has to state a type, generic or not.
+- Two `∀` types are equal when only their names differ.
+
+The compiler can't compute operators on a width that isn't known, so a generic function that
+uses them can't be called where a type or a proof needs its result yet.
+
 ## Not checked yet
 
-Generics, classes, `@{ }` and `where` aren't supported yet, and neither are types that depend
-on the value of an argument, such as `(n: Nat) -> U(n)`, or numbers with a fraction, strings
-and characters. Proofs only work for numbers that the compiler can compute. A declaration
-that uses one of these gets the warning `NotChecked` at the first such place. The rest of it
-is still checked, unless its stated type is what isn't supported.
+Classes, `@{ }` and `where` aren't supported yet, and neither are types that depend on the
+value of an argument, such as `(n: Nat) -> U(n)`, or numbers with a fraction, strings and
+characters. Proofs only work for numbers that the compiler can compute. A declaration that
+uses one of these gets the warning `NotChecked` at the first such place. The rest of it is
+still checked, unless its stated type is what isn't supported.

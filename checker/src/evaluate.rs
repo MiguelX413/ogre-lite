@@ -4,7 +4,7 @@ use crate::declarations::{Checker, Progress};
 use crate::members::Target;
 use crate::operators::truth;
 use crate::patterns::Fit;
-use crate::value::{Environment, Lazy, Location, NewType, Part, Value, ValueRef};
+use crate::value::{Environment, Lazy, Location, NewType, Part, Value, ValueRef, Variable};
 use ast::{CompoundOp, Declaration, ExprId, ExprKind};
 use num_bigint::BigInt;
 use resolver::{Builtin, Definition};
@@ -86,6 +86,9 @@ impl Checker<'_> {
                         result,
                     }
                 }
+            }
+            ExprKind::ForAll { binder, body, .. } => {
+                return self.evaluate_for_all(inner(*binder), inner(*body), environment);
             }
             ExprKind::Compound { op, parts, .. } => {
                 return self.evaluate_parts(at, *op, parts, environment);
@@ -331,7 +334,7 @@ impl Checker<'_> {
         function: &ValueRef,
         argument: &ValueRef,
     ) -> Result<ValueRef, Stop> {
-        let function = self.force(function);
+        let function = self.normal(function);
         Ok(Rc::new(match &*function {
             Value::Unknown => Value::Unknown,
             Value::Closure {
@@ -404,7 +407,7 @@ impl Checker<'_> {
                 };
                 self.compute(*operator, *op, first, argument)?
             }
-            Value::Variable(_) | Value::Apply { .. } => Value::Apply {
+            Value::Variable(_) | Value::Apply { .. } | Value::Meta(_) => Value::Apply {
                 function: Rc::clone(&function),
                 argument: Rc::clone(argument),
             },
@@ -441,5 +444,9 @@ impl Checker<'_> {
 
 /// The value of an argument while the function around it is checked.
 pub(crate) fn variable(name: Location) -> Lazy {
-    Lazy::Ready(Rc::new(Value::Variable(name)))
+    Lazy::Ready(Rc::new(Value::Variable(Variable {
+        name,
+        number: 0,
+        birth: 0,
+    })))
 }

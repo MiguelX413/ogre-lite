@@ -1,7 +1,10 @@
 //! Compares types and works out the missing ones.
 
 use crate::declarations::Checker;
-use crate::value::{Location, Part, Value, ValueRef};
+use crate::value::{ForAll, Location, Part, Value, ValueRef};
+use resolver::Builtin;
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use syntax::Span;
 
@@ -10,6 +13,7 @@ impl Checker<'_> {
     pub(crate) fn open_type(&mut self, span: Span) -> ValueRef {
         let index = self.metas.len();
         self.metas.push(None);
+        self.ranks.push(index);
         self.context.open.push((index, span));
         Rc::new(Value::Meta(index))
     }
@@ -28,6 +32,28 @@ impl Checker<'_> {
         }
         Rc::clone(value)
     }
+    /// Follows a type to what it stands for, and calls type functions that weren't known
+    /// when they were first called.
+    pub(crate) fn normal(&mut self, value: &ValueRef) -> ValueRef {
+        let value = self.force(value);
+        let Value::Apply { function, argument } = &*value else {
+            return value;
+        };
+        let known = self.normal(function);
+        if matches!(
+            *known,
+            Value::Variable(_) | Value::Apply { .. } | Value::Meta(_)
+        ) {
+            return value;
+        }
+        // Too many steps are reported at the end.
+        self.apply(&known, argument)
+            .unwrap_or_else(|_| Rc::new(Value::Unknown))
+    }
+    /// Uses a value for an open type that nothing has decided. Returns false if it can't be.
+    pub(crate) fn decide(&mut self, meta: usize, solution: &ValueRef) -> bool {
+        self.solve_checked(meta, solution)
+    }
     pub(crate) fn solve(&mut self, meta: usize, solution: ValueRef) {
         self.metas[meta] = Some(solution);
     }
@@ -36,7 +62,7 @@ impl Checker<'_> {
         crate::grow(|| self.unify_inner(left, right))
     }
     fn unify_inner(&mut self, left: &ValueRef, right: &ValueRef) -> bool {
-        let (left, right) = (self.force(left), self.force(right));
+        let (left, right) = (self.normal(left), self.normal(right));
         if Rc::ptr_eq(&left, &right) || !self.step() {
             return true;
         }
@@ -97,6 +123,9 @@ impl Checker<'_> {
                     argument: other_argument,
                 },
             ) => self.unify(function, other) && self.unify(argument, other_argument),
+            (Value::Apply { function, argument }, _) => self.unify_call(function, argument, &right),
+            (_, Value::Apply { function, argument }) => self.unify_call(function, argument, &left),
+            (Value::ForAll(left), Value::ForAll(right)) => self.unify_for_all(left, right),
             (Value::Number(left), Value::Number(right)) => left == right,
             (Value::Tuple(left), Value::Tuple(right)) => {
                 left.len() == right.len()
@@ -135,6 +164,35 @@ impl Checker<'_> {
             _ => false,
         }
     }
+    /// Makes `M(A)` equal to a type such as `Option(U8)`, where `M` can only be `Option`.
+    fn unify_call(&mut self, function: &ValueRef, argument: &ValueRef, other: &Value) -> bool {
+        let (maker, last) = match other {
+            Value::New {
+                definition,
+                arguments,
+            } => {
+                let Some((last, rest)) = arguments.split_last() else {
+                    return false;
+                };
+                let maker = Value::New {
+                    definition: Rc::clone(definition),
+                    arguments: rest.to_vec(),
+                };
+                (maker, last)
+            }
+            Value::Io(result) => (Value::Builtin(Builtin::Io), result),
+            Value::Integer { signed, width } => {
+                let builtin = if *signed {
+                    Builtin::Signed
+                } else {
+                    Builtin::Unsigned
+                };
+                (Value::Builtin(builtin), width)
+            }
+            _ => return false,
+        };
+        self.unify(function, &Rc::new(maker)) && self.unify(argument, last)
+    }
     fn unify_parts(&mut self, left: &[Part], right: &[Part]) -> bool {
         left.len() == right.len()
             && left
@@ -144,11 +202,18 @@ impl Checker<'_> {
     }
     /// Uses a value for an open type, unless it would contain itself.
     fn solve_checked(&mut self, meta: usize, solution: &ValueRef) -> bool {
-        let contains_itself = self.any(
-            solution,
-            &|value| matches!(value, Value::Meta(index) if *index == meta),
-        );
-        if contains_itself {
+        let rank = self.ranks[meta];
+        let inner = RefCell::new(Vec::new());
+        let is_wrong = self.any(solution, &|value| match value {
+            Value::Meta(index) => {
+                inner.borrow_mut().push(*index);
+                *index == meta
+            }
+            // The name isn't in scope everywhere that the type is used.
+            Value::Variable(variable) => variable.birth > rank,
+            _ => false,
+        });
+        if is_wrong {
             return false;
         }
         if self.numeric.contains(&meta) {
@@ -160,6 +225,9 @@ impl Checker<'_> {
                 _ => return false,
             }
         }
+        for index in inner.into_inner() {
+            self.ranks[index] = self.ranks[index].min(rank);
+        }
         self.solve(meta, Rc::clone(solution));
         true
     }
@@ -168,8 +236,21 @@ impl Checker<'_> {
         !names.is_empty()
             && self.any(
                 value,
-                &|value| matches!(value, Value::Variable(name) if names.contains(name)),
+                &|value| matches!(value, Value::Variable(variable) if names.contains(&variable.name)),
             )
+    }
+    /// Whether a type depends on an argument whose value isn't known.
+    pub(crate) fn depends_on_argument(&mut self, ty: &ValueRef) -> bool {
+        let bound = RefCell::new(HashSet::new());
+        self.any(ty, &|value| match value {
+            // This comes before whatever is inside.
+            Value::ForAll(for_all) => {
+                bound.borrow_mut().insert(for_all.name);
+                false
+            }
+            Value::Variable(variable) => !bound.borrow().contains(&variable.name),
+            _ => false,
+        })
     }
     /// Whether any part of a type passes the test.
     pub(crate) fn any(&mut self, value: &ValueRef, test: &dyn Fn(&Value) -> bool) -> bool {
@@ -193,6 +274,11 @@ impl Checker<'_> {
                     parameter: first,
                     result: second,
                 }
+                | Value::ForAll(ForAll {
+                    kind: first,
+                    shown: second,
+                    ..
+                })
                 | Value::Apply {
                     function: first,
                     argument: second,

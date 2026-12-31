@@ -154,12 +154,11 @@ impl Checker<'_> {
             self.report(DiagnosticKind::Mismatch { expected, found }, span);
             return;
         }
-        if let Value::Integer { width, .. } = &*ty
-            && !matches!(*self.look(width, span), Value::Number(_))
-        {
+        let holds = self.holds(&ty, number);
+        if holds.is_none() && matches!(*ty, Value::Integer { .. }) {
             self.note_later(span);
         }
-        if self.holds(&ty, number) == Some(false) {
+        if holds == Some(false) {
             let ty = self.show(&ty);
             self.report(DiagnosticKind::NumberOutOfRange { ty }, span);
         }

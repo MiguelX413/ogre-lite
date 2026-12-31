@@ -53,6 +53,21 @@ impl Checker<'_> {
                     self.write(result, Place::Whole, text);
                 });
             }
+            Value::ForAll(for_all) => {
+                parenthesized(place > Place::Whole, text, |text| {
+                    text.push('∀');
+                    let name = self.name_text(for_all.name);
+                    if matches!(*self.force(&for_all.kind), Value::Universe(1)) {
+                        text.push_str(name);
+                    } else {
+                        let _ = write!(text, "({name}: ");
+                        self.write(&for_all.kind, Place::Whole, text);
+                        text.push(')');
+                    }
+                    text.push_str(". ");
+                    self.write(&for_all.shown, Place::Whole, text);
+                });
+            }
             Value::Product(parts) if parts.is_empty() => text.push_str("Unit"),
             Value::Product(parts) => {
                 // A single named part next to `->` would only name the argument.
@@ -82,7 +97,7 @@ impl Checker<'_> {
                 Builtin::Signed => "I",
                 _ => "IO",
             }),
-            Value::Variable(name) => text.push_str(self.name_text(*name)),
+            Value::Variable(variable) => text.push_str(self.name_text(variable.name)),
             Value::Apply { function, argument } => {
                 self.write(function, Place::Callee, text);
                 text.push('(');

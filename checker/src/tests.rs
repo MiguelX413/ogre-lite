@@ -322,9 +322,10 @@ fn names_show_what_they_stand_for() {
 fn unsupported_declarations_are_reported_once() {
     let message = "the types here aren't checked yet";
     assert_problems(
-        "const same: ∀T. T -> T := x => x; const a: U24 := same(same(1)); const b: U24 := ();",
+        "const same: (x: U24) where x > 0 -> U24 := x => x; const a: U24 := same(same(1));
+        const b: U24 := ();",
         &[
-            (message, "∀T. T -> T"),
+            (message, "(x: U24) where x > 0"),
             (message, "same"),
             ("expected `U24`, found `Unit`", "()"),
         ],
@@ -990,4 +991,194 @@ fn long_matches_are_quick() {
     let pairs = pairs.concat();
     let source = format!("const f: U24 × U24 -> U8 := match {{ {pairs} }};");
     assert_eq!(problems(&source).len(), 1);
+}
+
+#[test]
+fn generic_functions_pick_a_type_at_each_use() {
+    let source = "const identity: ∀T. T -> T := x => x;
+        const twice: ∀T. (T -> T) -> T -> T := f => x => f(f(x));
+        const pair: ∀A. ∀B. A -> B -> A × B := a => b => (a, b);
+        const swap: ∀A. ∀B. A × B -> B × A := (a, b) => (b, a);
+        const double: ∀(n: Nat). U(n) -> U(n) := x => x + x;
+        const or_else: ∀T. T -> Option(T) -> T := other => match {
+            Option::none() => other,
+            Option::some(x) => x,
+        };";
+    for (value, ty) in [
+        ("identity(U8::from(1))", "U8"),
+        ("identity(identity)(U8::from(1))", "U8"),
+        ("twice((x: U24) => x + 1)", "U24 -> U24"),
+        ("twice(identity)(U8::from(5))", "U8"),
+        ("pair(U8::from(1))(())", "U8 × Unit"),
+        ("swap((U8::from(1), ()))", "Unit × U8"),
+        ("double(U24::from(5))", "U24"),
+        ("or_else(U3::from(1))(Option::none())", "U3"),
+        (
+            "{ let f: ∀T. T -> T := x => x; (f(U8::from(1)), f(())) }",
+            "U8 × Unit",
+        ),
+        ("(x: U8) => identity(x)", "U8 -> U8"),
+    ] {
+        assert_eq!(
+            last_type(&format!("{source} const a := {value};")),
+            ty,
+            "{value}"
+        );
+    }
+    for declaration in [
+        "const a: U8 -> U8 := identity;",
+        "const a: ∀T. T -> T := identity;",
+        "const a: ∀A. A -> A := x => identity(x);",
+        "const a: ∀T. Option(T) -> Option(T) := identity;",
+        "const a: ∀(n: Nat). U(n) := 0;",
+        "const a: ∀T. T -> T := x => { let y: T := x; y };",
+    ] {
+        assert_eq!(
+            problems(&format!("{source} {declaration}")),
+            [],
+            "{declaration}"
+        );
+    }
+    assert_computes("U8", "{ let f: ∀T. T -> T := x => x; f(5) }", "5");
+}
+
+#[test]
+fn generic_values_work_for_every_type() {
+    let source = "const identity: ∀T. T -> T := x => x;";
+    for (declaration, problem) in [
+        (
+            "const a: ∀T. T -> T := x => 1;",
+            ("expected `T`, found `a number`", "1"),
+        ),
+        (
+            "const a: ∀T. T -> U8 := x => x;",
+            ("expected `U8`, found `T`", "x"),
+        ),
+        (
+            "const a: ∀A. ∀B. A -> B := x => x;",
+            ("expected `B`, found `A`", "x"),
+        ),
+        (
+            "const a: ∀T. T -> U8 := (x: U8) => x;",
+            ("expected `T`, found `U8`", "U8"),
+        ),
+        (
+            "const a: ∀T. T -> T := x => x + x;",
+            ("this operator can't be used on `T`", "x + x"),
+        ),
+        (
+            "const a: ∀T. U8 := 1;",
+            (
+                "nothing after the dot uses this, so no use could decide it",
+                "T",
+            ),
+        ),
+        (
+            "const a := identity;",
+            (
+                "nothing decides the type of this, so it must be stated",
+                "identity",
+            ),
+        ),
+        (
+            "const a: U8 := { let f := identity; 1 };",
+            (
+                "nothing decides the type of this, so it must be stated",
+                "identity",
+            ),
+        ),
+        (
+            "const a: ∀t. t -> t := x => x;",
+            ("this is a type, so it needs a `TitleCase` name", "t"),
+        ),
+        (
+            "const a: ∀T. T -> U8 -> U8 := x => T => T;",
+            ("this is a value, so it needs a `snake_case` name", "T"),
+        ),
+    ] {
+        assert_problems(&format!("{source} {declaration}"), &[problem]);
+    }
+}
+
+#[test]
+fn arguments_can_be_generic() {
+    let source = "const identity: ∀T. T -> T := x => x;
+        const both: (∀T. T -> T) -> U24 × Bool := f => (f(1), f(1));";
+    for (value, ty) in [
+        ("both", "(∀T. T -> T) -> U24 × Bool"),
+        ("both(identity)", "U24 × Bool"),
+        ("both(x => x)", "U24 × Bool"),
+        (
+            "(f: ∀T. T -> Option(T)) => (f(()), f(U8::from(1)))",
+            "(∀T. T -> Option(T)) -> Option(Unit) × Option(U8)",
+        ),
+        (
+            "(x: (id: ∀T. T -> T)) => (x.id)(U8::from(1))",
+            "((id: ∀T. T -> T)) -> U8",
+        ),
+        (
+            "(x: U8) => ((y: U8 -> ∀T. T -> U8) => y(x)(()))(z => _ => z)",
+            "U8 -> U8",
+        ),
+    ] {
+        assert_eq!(
+            last_type(&format!("{source} const a := {value};")),
+            ty,
+            "{value}"
+        );
+    }
+    assert_problems(
+        &format!("{source} const a := both((x: U24) => x);"),
+        &[("expected `T`, found `U24`", "U24")],
+    );
+    // What `f` takes was open before `both` asked for every `T`.
+    assert_problems(
+        &format!(
+            "{source} const a: (U8 -> U8) -> U8 := g => {{ let f := x => x; let _ := both(f); 1 }};"
+        ),
+        &[("expected `T -> T`, found `_ -> _`", "f")],
+    );
+    let types = "const a: (∀T. T -> T) -> U8 := _ => 1;";
+    assert_eq!(
+        last_type(&format!("{types} const b: (∀U. U -> U) -> U8 := a;")),
+        "(∀U. U -> U) -> U8"
+    );
+    for other in [
+        "∀A. ∀B. A -> B",
+        "∀T. T -> U8",
+        "U8 -> U8",
+        "∀(n: Nat). U(n) -> U(n)",
+    ] {
+        let source = format!("{types} const b: ({other}) -> U8 := a;");
+        let found = problems(&source);
+        assert_eq!(found.len(), 1, "{other}: {found:?}");
+    }
+    // The outer `T` is not the inner one.
+    let shadowed = "const a: ∀T. ((∀U. T -> U) -> U8) -> (∀T. T -> T) -> U8 := f => g => f(g);";
+    assert_problems(shadowed, &[("expected `T -> U`, found `T -> T`", "g")]);
+}
+
+#[test]
+fn type_functions_can_be_generic() {
+    let source = "const wrap: ∀M. (U8 -> M(U8)) -> M(U8) := f => f(1);
+        const map: ∀M. ∀A. ∀B. (M(A) -> (A -> B) -> M(B)) -> M(A) -> (A -> B) -> M(B) := f => f;
+        type Pair: $ -> $ -> $ := A => B => A × B;";
+    for (value, ty) in [
+        ("wrap(Option::some)", "Option(U8)"),
+        ("wrap((x: U8) => Pair::new((true, x)))", "Pair(Bool)(U8)"),
+        (
+            "(act: U8 -> IO(U8)) => wrap(act)",
+            "(U8 -> IO(U8)) -> IO(U8)",
+        ),
+    ] {
+        assert_eq!(
+            last_type(&format!("{source} const a := {value};")),
+            ty,
+            "{value}"
+        );
+    }
+    assert_problems(
+        &format!("{source} const a := wrap((x: U8) => ());"),
+        &[("expected `_(U8)`, found `Unit`", "()")],
+    );
 }

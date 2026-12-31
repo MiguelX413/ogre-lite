@@ -3,7 +3,7 @@ use crate::diagnostics::{Diagnostic, DiagnosticKind, Spelling};
 use crate::evaluate::Stop;
 use crate::members::Target;
 use crate::numbers::Obligation;
-use crate::value::{Environment, Location, Value, ValueRef};
+use crate::value::{Environment, ForAll, Location, Value, ValueRef};
 use ast::{Binding, Declaration, ExprId, ExprKind, NameKind};
 use parser::ParsedFile;
 use resolver::{Definition, Resolution};
@@ -58,6 +58,11 @@ pub(crate) struct Checker<'a> {
     lints: LintLevels,
     diagnostics: Vec<Diagnostic>,
     pub(crate) metas: Vec<Option<ValueRef>>,
+    /// For each open type, how many there were when the newest variable that it can depend
+    /// on was made.
+    pub(crate) ranks: Vec<usize>,
+    /// How many variables have been made.
+    pub(crate) variables: usize,
     /// The open types that must become an integer type, since a number has them.
     pub(crate) numeric: HashSet<usize>,
     /// The open types that the body of a closure decided, with the parameter they belong to.
@@ -89,6 +94,8 @@ impl<'a> Checker<'a> {
             lints,
             diagnostics: Vec::new(),
             metas: Vec::new(),
+            ranks: Vec::new(),
+            variables: 0,
             numeric: HashSet::new(),
             decided_by_body: HashMap::new(),
             locals: HashMap::new(),
@@ -209,7 +216,7 @@ impl<'a> Checker<'a> {
     }
     /// The type of a type that isn't open, or `Unknown` if it isn't supported yet.
     pub(crate) fn look(&mut self, value: &ValueRef, span: Span) -> ValueRef {
-        let value = self.force(value);
+        let value = self.normal(value);
         match *value {
             Value::Later => {
                 self.note_later(span);
@@ -335,7 +342,9 @@ impl<'a> Checker<'a> {
     /// How to write a name of this type. A function is written like what it finally returns.
     fn spelling(&self, ty: &ValueRef) -> Option<Spelling> {
         let mut ty = self.force(ty);
-        while let Value::Function { result, .. } = &*ty {
+        while let Value::Function { result, .. } | Value::ForAll(ForAll { shown: result, .. }) =
+            &*ty
+        {
             ty = self.force(result);
         }
         match *ty {
@@ -388,7 +397,7 @@ impl<'a> Checker<'a> {
         });
         let ty = if later {
             Rc::new(Value::Later)
-        } else if self.any(&ty, &|value| matches!(value, Value::Variable(_))) {
+        } else if self.depends_on_argument(&ty) {
             // The type of the result depends on an argument.
             self.lint(Lint::NotChecked, self.sources[file].span(binding.pattern));
             Rc::new(Value::Later)

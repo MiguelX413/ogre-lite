@@ -24,7 +24,9 @@ pub(crate) fn unit() -> ValueRef {
 impl Checker<'_> {
     /// Checks an expression whose type is known.
     pub(crate) fn check(&mut self, id: ExprId, expected: &ValueRef) {
+        let expected = &self.normal(expected);
         crate::grow(|| match self.kind(self.at(id)) {
+            _ if let Value::ForAll(for_all) = &**expected => self.check_for_all(id, for_all),
             ExprKind::Closure {
                 parameter, body, ..
             } => self.check_closure(id, *parameter, *body, expected),
@@ -62,10 +64,11 @@ impl Checker<'_> {
             }
         });
     }
-    /// Reports a type that isn't the expected one.
-    pub(crate) fn expect(&mut self, expected: &ValueRef, found: &ValueRef, span: Span) {
+    /// Reports a type that isn't the expected one, and returns whether it is.
+    pub(crate) fn expect(&mut self, expected: &ValueRef, found: &ValueRef, span: Span) -> bool {
         self.saw_later = false;
-        if !self.unify(expected, found) {
+        let is_expected = self.unify(expected, found);
+        if !is_expected {
             let kind = DiagnosticKind::Mismatch {
                 expected: self.show(expected),
                 found: self.show(found),
@@ -74,9 +77,11 @@ impl Checker<'_> {
         } else if self.saw_later {
             self.note_later(span);
         }
+        is_expected
     }
     pub(crate) fn infer(&mut self, id: ExprId) -> ValueRef {
-        crate::grow(|| self.infer_inner(id))
+        let ty = crate::grow(|| self.infer_inner(id));
+        self.instantiate(ty, self.span(id))
     }
     fn infer_inner(&mut self, id: ExprId) -> ValueRef {
         let span = self.span(id);
@@ -131,6 +136,7 @@ impl Checker<'_> {
                 self.context.environment = outer;
                 universe(level)
             }
+            ExprKind::ForAll { binder, body, .. } => self.for_all(*binder, *body),
             ExprKind::Compound { op, parts, .. } => {
                 let outer = self.context.environment.clone();
                 let level = self.parts_level(*op, parts);
@@ -204,7 +210,7 @@ impl Checker<'_> {
             Value::Meta(meta) if !self.numeric.contains(meta) => {
                 let parameter = self.infer(argument);
                 let result = self.open_type(self.span(callee));
-                self.solve(*meta, function(parameter, Rc::clone(&result)));
+                self.decide(*meta, &function(parameter, Rc::clone(&result)));
                 result
             }
             _ => {
@@ -234,7 +240,7 @@ impl Checker<'_> {
         (level, value)
     }
     /// Requires an expression to be a type, and returns the level of its universe.
-    fn level(&mut self, id: ExprId) -> usize {
+    pub(crate) fn level(&mut self, id: ExprId) -> usize {
         self.known_level(id).unwrap_or(1)
     }
     fn known_level(&mut self, id: ExprId) -> Option<usize> {
@@ -245,7 +251,7 @@ impl Checker<'_> {
             Value::Universe(level) => Some(*level),
             Value::Unknown => None,
             Value::Meta(meta) if !self.numeric.contains(meta) => {
-                self.solve(*meta, universe(1));
+                self.decide(*meta, &universe(1));
                 Some(1)
             }
             _ => {

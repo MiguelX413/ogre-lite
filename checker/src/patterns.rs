@@ -37,7 +37,9 @@ impl Checker<'_> {
         match self.kind(at) {
             ExprKind::Name(_) => self.introduce(at, ty, variable(at)),
             ExprKind::Discard => {}
-            ExprKind::Unit { .. } => self.expect(ty, &unit(), span),
+            ExprKind::Unit { .. } => {
+                self.expect(ty, &unit(), span);
+            }
             ExprKind::Group { expression, .. } => {
                 if self.is_named(*expression) {
                     self.tuple_pattern(id, &[*expression], ty);
@@ -52,8 +54,11 @@ impl Checker<'_> {
                 ..
             } => {
                 let (_, stated_type) = self.type_value(*stated);
-                self.expect(ty, &stated_type, self.span(*stated));
-                self.pattern(*expression, &stated_type);
+                if self.expect(ty, &stated_type, self.span(*stated)) {
+                    self.pattern(*expression, &stated_type);
+                } else {
+                    self.pattern(*expression, &Rc::new(Value::Unknown));
+                }
             }
             ExprKind::Call { callee, argument } => {
                 let constructor = self.infer(*callee);

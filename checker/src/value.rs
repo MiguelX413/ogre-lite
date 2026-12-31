@@ -43,8 +43,10 @@ pub(crate) enum Value {
     },
     /// `U`, `I` or `IO` without an argument.
     Builtin(Builtin),
-    /// An argument whose value isn't known, by the name that introduces it.
-    Variable(Location),
+    /// `∀T. T -> T`
+    ForAll(ForAll),
+    /// Something whose value isn't known, such as an argument.
+    Variable(Variable),
     /// A call of a function whose value isn't known.
     Apply {
         function: ValueRef,
@@ -76,6 +78,28 @@ pub(crate) enum Value {
         operator: Location,
         first: Option<ValueRef>,
     },
+}
+
+/// A type for every choice of a name.
+#[derive(Debug)]
+pub(crate) struct ForAll {
+    pub(crate) name: Location,
+    /// The type of the name.
+    pub(crate) kind: ValueRef,
+    /// The type after the dot, where the name is only a variable.
+    pub(crate) shown: ValueRef,
+    /// The same type before it is computed, to compute it for a certain choice.
+    pub(crate) body: Location,
+    pub(crate) environment: Environment,
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Variable {
+    pub(crate) name: Location,
+    /// Tells apart the things that one name stands for. It is 0 within a type.
+    pub(crate) number: usize,
+    /// How many open types there were before it. Those can't depend on it.
+    pub(crate) birth: usize,
 }
 
 /// Equal only to itself.
