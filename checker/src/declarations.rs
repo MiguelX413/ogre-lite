@@ -178,6 +178,10 @@ impl<'a> Checker<'a> {
     pub(crate) fn note_later(&mut self, span: Span) {
         self.context.later.get_or_insert(span);
     }
+    /// Whether the declaration has an error so far.
+    pub(crate) fn has_failed(&self) -> bool {
+        self.context.failed
+    }
     /// Records that an earlier error leaves something unknown.
     pub(crate) fn note_unknown(&mut self) {
         self.context.failed = true;

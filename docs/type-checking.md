@@ -58,10 +58,27 @@ with more than 100,000 bits.
 - A pattern has the type of the value that it looks like, and gives its names the types of
   the parts they stand for.
 
+## Coverage
+
+The patterns of a `match` must cover every value of its parameter, and so must the single
+pattern of a closure or a `let`. The error names a value that is missing:
+
+```ogre
+const f: Option(U8) -> U8 := match {    // error: nothing covers `Option::none()`
+    Option::some(n) => n,
+};
+```
+
+- Numbers can be covered by listing all of them, so `0` and `1` cover a `Bool`.
+- Closures run in order, so one whose values are all covered by earlier ones is never called.
+  This is the warning `UnreachableClosure`.
+- The search for missing values has a limit, and reaching it is an error. Very long lists of
+  patterns may also skip the warning.
+
 ## Not checked yet
 
 Generics, classes, `@{ }` and `where` aren't supported yet, and neither are types that depend
 on the value of an argument, such as `(n: Nat) -> U(n)`, or numbers with a fraction, strings
-and characters. `/`, `%` and `Nat` subtraction need proofs. A declaration that uses one of these gets the warning `NotChecked` at the
-first such place. The rest of it is still checked, unless its stated type is what isn't
-supported.
+and characters. `/`, `%` and `Nat` subtraction need proofs. A declaration that uses one of
+these gets the warning `NotChecked` at the first such place. The rest of it is still checked,
+unless its stated type is what isn't supported.

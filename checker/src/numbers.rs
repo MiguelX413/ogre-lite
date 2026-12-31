@@ -1,7 +1,7 @@
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
 use crate::value::{Value, ValueRef};
-use ast::Declaration;
+use ast::{Declaration, ExprId};
 use num_bigint::{BigInt, Sign};
 use std::rc::Rc;
 use syntax::{Base, Span};
@@ -22,6 +22,8 @@ pub(crate) enum ObligationKind {
     Computed(NumberOperator),
     /// The type must have `==` and `<`.
     Compared,
+    /// The patterns must cover every value of the type.
+    Covered(Vec<ExprId>),
 }
 
 /// Operators that not every integer type has, and the rest.
@@ -77,12 +79,18 @@ impl Checker<'_> {
                 self.solve(meta, Rc::new(Value::Nat));
             }
         }
+        let mut patterns = Vec::new();
         for Obligation { ty, span, kind } in obligations {
             match kind {
                 ObligationKind::Holds(number) => self.check_number(&ty, span, &number),
                 ObligationKind::Computed(operator) => self.check_operator(&ty, span, operator),
                 ObligationKind::Compared => self.check_comparison(&ty, span),
+                ObligationKind::Covered(ids) => patterns.push((ty, span, ids)),
             }
+        }
+        // These only make sense once the numbers in them are known to be right.
+        for (ty, span, ids) in patterns {
+            self.check_coverage(&ty, &ids, span);
         }
     }
     fn check_operator(&mut self, ty: &ValueRef, span: Span, operator: NumberOperator) {

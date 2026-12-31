@@ -3,9 +3,11 @@
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
 use crate::infer::function;
+use crate::numbers::ObligationKind;
 use crate::value::{Value, ValueRef};
 use ast::{ExprId, ExprKind};
 use std::rc::Rc;
+use syntax::Span;
 
 impl Checker<'_> {
     pub(crate) fn check_closure(
@@ -17,19 +19,37 @@ impl Checker<'_> {
     ) {
         let (parameter_type, result) = self.function_parts(id, parameter, expected);
         self.check_case(parameter, body, &parameter_type, &result);
+        self.require_coverage(&parameter_type, vec![parameter], self.span(parameter));
+    }
+    /// Requires patterns to cover every value of a type, unless they are a single name.
+    pub(crate) fn require_coverage(&mut self, ty: &ValueRef, patterns: Vec<ExprId>, span: Span) {
+        if let [pattern] = patterns[..]
+            && matches!(
+                self.kind(self.at(pattern)),
+                ExprKind::Name(_) | ExprKind::Discard | ExprKind::Unit { .. }
+            )
+        {
+            return;
+        }
+        self.require(ty, span, ObligationKind::Covered(patterns));
     }
     /// Checks the closures of a `match`, which share one type.
     pub(crate) fn check_match(&mut self, id: ExprId, closures: &[ExprId], expected: &ValueRef) {
         let (parameter_type, result) = self.function_parts(id, id, expected);
+        let mut patterns = Vec::with_capacity(closures.len());
         for closure in closures {
             if let ExprKind::Closure {
                 parameter, body, ..
             } = self.kind(self.at(*closure))
             {
                 self.check_case(*parameter, *body, &parameter_type, &result);
+                patterns.push(*parameter);
             } else {
                 self.note_unknown();
             }
+        }
+        if let ExprKind::Match { keyword, .. } = self.kind(self.at(id)) {
+            self.require_coverage(&parameter_type, patterns, *keyword);
         }
     }
     fn check_case(

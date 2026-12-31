@@ -55,6 +55,7 @@ impl<'a> Checker<'a> {
         };
         // The names have a type first, and then the values that the pattern gives them.
         self.pattern(binding.pattern, &ty);
+        self.require_coverage(&ty, vec![binding.pattern], self.span(binding.pattern));
         let value = self.at(binding.initializer);
         self.context.environment = self.bind(self.at(binding.pattern), value, &outer);
     }

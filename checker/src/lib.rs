@@ -16,6 +16,7 @@
 //! ```
 
 mod blocks;
+mod coverage;
 mod declarations;
 mod diagnostics;
 mod display;

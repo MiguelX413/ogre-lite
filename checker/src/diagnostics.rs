@@ -46,6 +46,10 @@ pub enum DiagnosticKind {
     NumberOutOfRange {
         ty: String,
     },
+    /// Patterns don't cover every value, such as the one in the example.
+    NotCovered {
+        example: String,
+    },
     /// `-n`, where the type of `n` has no negative numbers.
     NoNegatives {
         ty: String,
@@ -80,6 +84,9 @@ impl Display for DiagnosticKind {
             }
             Self::NumberOutOfRange { ty } => {
                 return write!(f, "this number doesn't fit in `{ty}`");
+            }
+            Self::NotCovered { example } => {
+                return write!(f, "nothing covers `{example}`");
             }
             Self::NoNegatives { ty } => {
                 return write!(f, "`{ty}` has no negative numbers");

@@ -635,3 +635,140 @@ fn types_can_contain_themselves() {
         &[("`Never` has no `x`", "x")],
     );
 }
+
+#[test]
+fn patterns_must_cover_every_value() {
+    for (parameter, pattern, example) in [
+        (
+            "Maybe(U8)",
+            "match { Maybe::some(_) => 0 }",
+            "Maybe::none()",
+        ),
+        (
+            "Maybe(U8)",
+            "match { Maybe::none() => 0 }",
+            "Maybe::some(_)",
+        ),
+        (
+            "Maybe(U8)",
+            "match { Maybe::none() => 0, Maybe::some(0) => 0 }",
+            "Maybe::some(1)",
+        ),
+        ("Bool", "match { 0 => 0 }", "1"),
+        ("U24", "match { 0 => 0, 1 => 0, 3 => 0 }", "2"),
+        ("I2", "match { 0 => 0, 1 => 0, -1 => 0 }", "-2"),
+        (
+            "Bool × Bool",
+            "match { (0, _) => 0, (_, 0) => 0 }",
+            "(1, 1)",
+        ),
+        (
+            "Point",
+            "match { Point::new(x := 0, y := _) => 0 }",
+            "Point::new(x := 1, y := _)",
+        ),
+        (
+            "U24 ⨿ Bool",
+            "match { Either::1(_) => 0 }",
+            "(U24 ⨿ Bool)::0(_)",
+        ),
+        (
+            "Maybe(Maybe(Bool))",
+            "match { Maybe::none() => 0, Maybe::some(Maybe::some(0)) => 0 }",
+            "Maybe::some(Maybe::some(1))",
+        ),
+        ("U8", "match {}", "_"),
+        ("U8", "7 => 0", "0"),
+        ("Maybe(U8)", "Maybe::some(_) => 0", "Maybe::none()"),
+        (
+            "Maybe(U8)",
+            "m => { let Maybe::some(n) := m; n }",
+            "Maybe::none()",
+        ),
+    ] {
+        let source = format!("{SHAPES} const f: {parameter} -> U8 := {pattern};");
+        let found = problems(&source);
+        let messages: Vec<_> = found.iter().map(|(message, _)| message.as_str()).collect();
+        assert_eq!(
+            messages,
+            [format!("nothing covers `{example}`")],
+            "{pattern}"
+        );
+    }
+}
+
+#[test]
+fn patterns_can_cover_every_value_together() {
+    for (parameter, function) in [
+        ("Bool", "match { 1 => 0, 0 => 1 }"),
+        ("I2", "match { 0 => 0, 1 => 0, -1 => 0, -2 => 0 }"),
+        ("Unit", "match { () => 0 }"),
+        ("Point", "Point::new(x := _, y := y) => y"),
+        ("Maybe(U8)", "match { Maybe::new(_) => 1 }"),
+        (
+            "Maybe(U8)",
+            "match { Maybe::some(0) => 1, Maybe::some(_) => 2, Maybe::none() => 3 }",
+        ),
+        (
+            "Bool × Bool",
+            "match { (0, _) => 0, (_, 0) => 0, (1, 1) => 0 }",
+        ),
+    ] {
+        let source = format!("{SHAPES} const f: {parameter} -> U8 := {function};");
+        let found = problems(&source);
+        let errors: Vec<_> = found
+            .iter()
+            .filter(|(message, _)| message.starts_with("nothing covers"))
+            .collect();
+        assert!(errors.is_empty(), "{function}: {errors:?}");
+    }
+}
+
+#[test]
+fn closures_that_are_never_called_are_a_warning() {
+    let message = "earlier patterns already cover this one";
+    for (parameter, function, unreachable) in [
+        ("U8", "match { 0 => 0, n => n, 1 => 1 }", "1"),
+        ("U8", "match { 0 => 0, 0 => 1, _ => 2 }", "0"),
+        ("Bool", "match { 0 => 0, 1 => 1, _ => 2 }", "_"),
+        (
+            "Bool × Bool",
+            "match { (0, _) => 0, (_, 1) => 0, (0, 1) => 1, _ => 2 }",
+            "(0, 1)",
+        ),
+        (
+            "Maybe(U8)",
+            "match { Maybe::some(_) => 0, Maybe::some(1) => 1, _ => 2 }",
+            "Maybe::some(1)",
+        ),
+    ] {
+        let source = format!("{SHAPES} const f: {parameter} -> U8 := {function};");
+        assert_eq!(
+            problems(&source),
+            [(message.to_owned(), unreachable)],
+            "{function}"
+        );
+    }
+}
+
+#[test]
+fn long_matches_are_quick() {
+    let count = 10_000_u32;
+    let cases: Vec<_> = (0..count).map(|number| format!("{number} => 0,")).collect();
+    let cases = cases.concat();
+    let source = format!("const f: U24 -> U8 := match {{ {cases} }};");
+    assert_eq!(problems(&source)[0].0, format!("nothing covers `{count}`"));
+    assert_eq!(
+        problems(&format!(
+            "const f: U24 -> U8 := match {{ {cases} _ => 1 }};"
+        )),
+        []
+    );
+    // The search has a limit, since every pair of numbers could matter here.
+    let pairs: Vec<_> = (0..3_000_u32)
+        .map(|number| format!("({number}, _) => 0, (_, {number}) => 0,"))
+        .collect();
+    let pairs = pairs.concat();
+    let source = format!("const f: U24 × U24 -> U8 := match {{ {pairs} }};");
+    assert_eq!(problems(&source).len(), 1);
+}
