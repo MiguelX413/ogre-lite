@@ -457,3 +457,181 @@ fn large_results_are_not_computed() {
     // The width is large, but the number isn't.
     assert_problems("const a: U(2 ** 80) := 7 + 1;", &[]);
 }
+
+const SHAPES: &str = "type Point := (x: U24) × (y: U8); type UserId := U24;
+    type Maybe: $ -> $ := T => (none: Unit) ⨿ (some: T);
+    const Either := U24 ⨿ Bool; type Meters := (length: U24);
+    const start := Point::new(x := 1, y := 2);";
+
+#[test]
+fn tuples_make_products() {
+    assert_eq!(last_type("const a: U24 × Bool := (1, 0);"), "U24 × Bool");
+    assert_eq!(
+        last_type("const a := (1, (x := (), Y := U8));"),
+        "Nat × ((x: Unit) × (Y: $))"
+    );
+    assert_eq!(
+        last_type("const a: (value: U24) := (value := 5);"),
+        "(value: U24)"
+    );
+    assert_problems(
+        "const a: U24 × Bool := (1, 0, 1); const b: (x: U24) × (y: U24) := (y := 1, x := 2);
+        const c: U24 × Bool := (1, 5); const d := (a := 1, a := 2);",
+        &[
+            ("expected `U24 × Bool`, found `_ × _ × _`", "(1, 0, 1)"),
+            (
+                "expected `(x: U24) × (y: U24)`, found `(y: _) × (x: _)`",
+                "(y := 1, x := 2)",
+            ),
+            ("this number doesn't fit in `Bool`", "5"),
+            ("another part already has this name", "a"),
+        ],
+    );
+}
+
+#[test]
+fn parts_have_names_and_positions() {
+    for (expression, expected) in [
+        ("start", "Point"),
+        ("start.x", "U24"),
+        ("start.1", "U8"),
+        ("((1, start), 2).0.1.y", "U8"),
+        ("Meters::new(length := 5).length", "U24"),
+    ] {
+        assert_eq!(
+            last_type(&format!("{SHAPES} const a := {expression};")),
+            expected
+        );
+    }
+    assert_problems(
+        &format!(
+            "{SHAPES} const a := start.z; const b := start.2; const c := limit.x;
+            const limit: U24 := 1; const d := p => p.x;"
+        ),
+        &[
+            ("`Point` has no `z`", "z"),
+            ("`Point` has no `2`", "2"),
+            ("`U24` has no `x`", "x"),
+            (
+                "nothing decides the type of this, so it must be stated",
+                "p",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn types_have_functions_that_make_them() {
+    for (expression, expected) in [
+        ("UserId::new", "U24 -> UserId"),
+        ("Maybe::some(start)", "Maybe(Point)"),
+        ("Maybe(U8)::none()", "Maybe(U8)"),
+        ("Either::1(0)", "U24 ⨿ Bool"),
+    ] {
+        assert_eq!(
+            last_type(&format!("{SHAPES} const a := {expression};")),
+            expected
+        );
+    }
+    assert_eq!(
+        last_type(&format!("{SHAPES} const a: Maybe(U8) := Maybe::none();")),
+        "Maybe(U8)"
+    );
+    assert_problems(
+        &format!(
+            "{SHAPES} const a := Maybe::none(); const b := Either::new(1); const c := Maybe::0();
+            const d := Point::new(1, 2); const e := start::x; type F := (new: Unit) ⨿ (old: Unit);"
+        ),
+        &[
+            (
+                "nothing decides the type of this, so it must be stated",
+                "Maybe",
+            ),
+            ("`U24 ⨿ Bool` has no `new`", "new"),
+            ("`Maybe(_)` has no `0`", "0"),
+            ("expected `(x: U24) × (y: U8)`, found `_ × _`", "(1, 2)"),
+            ("expected a type, found a value of type `Point`", "start"),
+            (
+                "a case can't be called `new`, since every `type` has that already",
+                "new",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn patterns_take_values_apart() {
+    for (function, expected) in [
+        ("(p: U24 × U8) => { let (a, b) := p; b }", "U24 × U8 -> U8"),
+        ("Point::new(x := a, y := _) => a", "Point -> U24"),
+        ("UserId::new(number) => number", "UserId -> U24"),
+        (
+            "match { Maybe::none() => 0, Maybe::some(Point::new(x := x, y := y)) => y }",
+            "Maybe(Point) -> U8",
+        ),
+        (
+            "(m: Meters) => { let Meters::new(length := l) := m; l }",
+            "Meters -> U24",
+        ),
+    ] {
+        assert_eq!(
+            last_type(&format!("{SHAPES} const f := {function};")),
+            expected
+        );
+    }
+    assert_problems(
+        &format!(
+            "{SHAPES} const f: U24 -> U24 := (a, b) => a;
+            const g: Point -> U24 := UserId::new(n) => n;
+            const h: U24 -> U8 := match {{ 0 => 1, () => 2, 1 => () }};"
+        ),
+        &[
+            ("expected `U24`, found `_ × _`", "(a, b)"),
+            ("expected `Point`, found `UserId`", "UserId::new(n)"),
+            ("expected `U24`, found `Unit`", "()"),
+            ("expected `U8`, found `Unit`", "()"),
+        ],
+    );
+}
+
+#[test]
+fn products_and_sums_are_computed() {
+    for (expression, expected) in [
+        ("start.y", "2"),
+        ("{ let (a, (b, _)) := (3, (4, 5)); a * b }", "12"),
+        ("{ let Point::new(x := _, y := b) := start; b }", "2"),
+        ("match { 0 => 1, 7 => 8, n => n }(7)", "8"),
+        (
+            "match { Maybe::none() => 0, Maybe::some(n) => n }(Maybe::some(9))",
+            "9",
+        ),
+        (
+            "match { Either::0(_) => 1, Either::1(_) => 2 }(Either::1(0))",
+            "2",
+        ),
+        ("(match { (0, b) => b, (a, _) => a })((0, 6))", "6"),
+    ] {
+        let source = format!(
+            "{SHAPES} const number: U8 := {expression};
+            const Holds: U8 -> $ := n => if n == {expected} then U8 else U9;
+            const f: U8 -> Holds(number) := x => x;"
+        );
+        assert_problems(&source, &[]);
+    }
+}
+
+#[test]
+fn types_can_contain_themselves() {
+    let list = "type List := (end: Unit) ⨿ (item: U24 × List);
+        const sum: List -> U24 := match { List::end() => 0, List::item(n, rest) => n + sum(rest) };";
+    assert_eq!(
+        last_type(&format!(
+            "{list} const total := sum(List::item(1, List::end()));"
+        )),
+        "U24"
+    );
+    assert_problems(
+        "type Never := Never; const f := (n: Never) => n.x;",
+        &[("`Never` has no `x`", "x")],
+    );
+}

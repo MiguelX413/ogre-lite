@@ -40,10 +40,7 @@ impl Checker<'_> {
                 self.saw_later = true;
                 true
             }
-            (Value::Unknown, _)
-            | (_, Value::Unknown)
-            | (Value::Nat, Value::Nat)
-            | (Value::Empty, Value::Empty) => true,
+            (Value::Unknown, _) | (_, Value::Unknown) | (Value::Nat, Value::Nat) => true,
             (Value::Meta(left), Value::Meta(right)) if left == right => true,
             (Value::Meta(meta), _) => self.solve_checked(*meta, &right),
             (_, Value::Meta(meta)) => self.solve_checked(*meta, &left),
@@ -96,9 +93,35 @@ impl Checker<'_> {
                 },
             ) => self.unify(function, other) && self.unify(argument, other_argument),
             (Value::Number(left), Value::Number(right)) => left == right,
+            (Value::Tuple(left), Value::Tuple(right)) => {
+                left.len() == right.len()
+                    && left
+                        .iter()
+                        .zip(right)
+                        .all(|(left, right)| self.unify(left, right))
+            }
+            (
+                Value::Case { index, contents },
+                Value::Case {
+                    index: other_index,
+                    contents: other,
+                },
+            ) => index == other_index && self.unify(contents, other),
             // Whether two functions always give the same result can't be decided here.
-            (Value::Closure { .. } | Value::Operator { .. }, _)
-            | (_, Value::Closure { .. } | Value::Operator { .. }) => {
+            (
+                Value::Closure { .. }
+                | Value::Match { .. }
+                | Value::Constructor(_)
+                | Value::Operator { .. },
+                _,
+            )
+            | (
+                _,
+                Value::Closure { .. }
+                | Value::Match { .. }
+                | Value::Constructor(_)
+                | Value::Operator { .. },
+            ) => {
                 self.saw_later = true;
                 true
             }
@@ -142,7 +165,11 @@ impl Checker<'_> {
                 return false;
             }
             match &*value {
-                Value::Integer { width: inner, .. } | Value::Io(inner) => {
+                Value::Integer { width: inner, .. }
+                | Value::Io(inner)
+                | Value::Case {
+                    contents: inner, ..
+                } => {
                     pending.push(self.force(inner));
                 }
                 Value::Function {
@@ -159,7 +186,7 @@ impl Checker<'_> {
                 Value::Product(parts) | Value::Sum(parts) => {
                     pending.extend(parts.iter().map(|part| self.force(&part.ty)));
                 }
-                Value::New { arguments, .. } => {
+                Value::New { arguments, .. } | Value::Tuple(arguments) => {
                     pending.extend(arguments.iter().map(|argument| self.force(argument)));
                 }
                 _ => {}

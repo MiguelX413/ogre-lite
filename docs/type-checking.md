@@ -47,6 +47,17 @@ reported once.
 The compiler computes these with the same wrapping as at run time. It doesn't compute numbers
 with more than 100,000 bits.
 
+## Products, sums and new types
+
+- `(x := 1, y := 2)` is a product with those names, in that order. It isn't a `U24 × U24`,
+  and `(1, 2)` isn't a `(x: U24) × (y: U24)`.
+- `.` needs a base whose type is already known at that point, so `p => p.x` must state the
+  type of `p`. It looks through any number of `type`s.
+- `Type::new` takes what the `type` contains, and `Type::name` what the case contains. The
+  arguments of the type can be left out: `Option::some(5)` works them out.
+- A pattern has the type of the value that it looks like, and gives its names the types of
+  the parts they stand for.
+
 ## Not checked yet
 
 Generics, classes, `@{ }` and `where` aren't supported yet, and neither are types that depend

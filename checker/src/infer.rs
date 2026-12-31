@@ -28,6 +28,11 @@ impl Checker<'_> {
             ExprKind::Closure {
                 parameter, body, ..
             } => self.check_closure(id, *parameter, *body, expected),
+            ExprKind::Match { closures, .. } => self.check_match(id, closures, expected),
+            ExprKind::Tuple { elements, .. } => self.check_tuple(id, elements, expected),
+            ExprKind::Group { expression, .. } if self.is_named(*expression) => {
+                self.check_tuple(id, &[*expression], expected);
+            }
             ExprKind::Group { expression, .. } if self.named_type(self.at(id)).is_none() => {
                 self.check(*expression, expected);
             }
@@ -91,12 +96,21 @@ impl Checker<'_> {
                 self.require(&ty, span, ObligationKind::Holds(parse(text, *base)));
                 ty
             }
-            ExprKind::Closure {
-                parameter, body, ..
-            } => {
-                let ty = function(self.open_type(self.span(*parameter)), self.open_type(span));
-                self.check_closure(id, *parameter, *body, &ty);
+            ExprKind::Closure { .. }
+            | ExprKind::Match { .. }
+            | ExprKind::If { .. }
+            | ExprKind::Block { marker: None, .. } => {
+                let ty = self.open_type(span);
+                self.check(id, &ty);
                 ty
+            }
+            ExprKind::Tuple { elements, .. } => self.infer_tuple(elements),
+            ExprKind::Member { base, member, .. } => self.member(id, *base, member.as_ref()),
+            ExprKind::Associated { base, member, .. } => {
+                self.associated(id, *base, member.as_ref())
+            }
+            ExprKind::Group { expression, .. } if self.is_named(*expression) => {
+                self.infer_tuple(&[*expression])
             }
             ExprKind::Group { expression, .. } => {
                 if let Some((name, ty)) = self.named_type(self.at(id)) {
@@ -122,11 +136,6 @@ impl Checker<'_> {
                 let level = self.parts_level(*op, parts);
                 self.context.environment = outer;
                 universe(level)
-            }
-            ExprKind::If { .. } | ExprKind::Block { marker: None, .. } => {
-                let ty = self.open_type(span);
-                self.check(id, &ty);
-                ty
             }
             ExprKind::Operator { op, .. } => self.operator_function(id, *op),
             ExprKind::Unary { op, operand, .. } => self.unary(id, *op, *operand),
@@ -207,52 +216,6 @@ impl Checker<'_> {
             }
         }
     }
-    fn check_closure(&mut self, id: ExprId, parameter: ExprId, body: ExprId, expected: &ValueRef) {
-        let expected = self.look(expected, self.span(id));
-        let unknown = || Rc::new(Value::Unknown);
-        let (parameter_type, result) = match &*expected {
-            Value::Function { parameter, result } => (Rc::clone(parameter), Rc::clone(result)),
-            Value::Meta(meta) => {
-                let parameter = self.open_type(self.span(parameter));
-                let result = self.open_type(self.span(id));
-                self.solve(*meta, function(Rc::clone(&parameter), Rc::clone(&result)));
-                (parameter, result)
-            }
-            Value::Unknown => (unknown(), unknown()),
-            _ => {
-                let kind = DiagnosticKind::Mismatch {
-                    expected: self.show(&expected),
-                    found: "a function".to_owned(),
-                };
-                self.report(kind, self.span(id));
-                (unknown(), unknown())
-            }
-        };
-        let outer = self.context.environment.clone();
-        self.pattern(parameter, &parameter_type);
-        self.check(body, &result);
-        self.context.environment = outer;
-    }
-    /// Checks a pattern and introduces its names, whose values aren't known.
-    pub(crate) fn pattern(&mut self, id: ExprId, ty: &ValueRef) {
-        let at = self.at(id);
-        match self.kind(at) {
-            ExprKind::Name(_) => self.introduce(at, ty, variable(at)),
-            ExprKind::Discard | ExprKind::Error => {}
-            ExprKind::Unit { .. } => self.expect(ty, &unit(), self.span(id)),
-            ExprKind::Group { expression, .. } => self.pattern(*expression, ty),
-            ExprKind::Typed {
-                expression,
-                ty: stated,
-                ..
-            } => {
-                let (_, stated_type) = self.type_value(*stated);
-                self.expect(ty, &stated_type, self.span(*stated));
-                self.pattern(*expression, &stated_type);
-            }
-            _ => self.note_later(self.span(id)),
-        }
-    }
     pub(crate) fn introduce(&mut self, name: Location, ty: &ValueRef, value: Lazy) {
         self.locals.insert(name, Rc::clone(ty));
         self.name(name, ty);
@@ -321,6 +284,9 @@ impl Checker<'_> {
             };
             if !names.insert(self.part_name(name)) {
                 self.report(DiagnosticKind::RepeatedPart, self.span(name.id));
+            }
+            if op == CompoundOp::Coproduct && &*self.part_name(name) == "new" {
+                self.report(DiagnosticKind::ReservedCase, self.span(name.id));
             }
             let (level, ty) = self.type_value(ty.id);
             highest = highest.max(level);

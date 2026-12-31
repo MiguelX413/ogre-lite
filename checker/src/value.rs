@@ -54,20 +54,35 @@ pub(crate) enum Value {
         closure: Location,
         environment: Environment,
     },
+    /// `match { ... }`
+    Match {
+        closures: Location,
+        environment: Environment,
+    },
+    /// `Type::name`, where a case has an index and `new` doesn't.
+    Constructor(Option<usize>),
     Number(BigInt),
+    /// The values of the parts of a product, which is empty for `()`.
+    Tuple(Vec<ValueRef>),
+    /// A value of a sum.
+    Case {
+        index: usize,
+        contents: ValueRef,
+    },
     /// `(+)`, with the argument it has so far.
     Operator {
         operator: Location,
         first: Option<ValueRef>,
     },
-    /// The value `()`.
-    Empty,
 }
 
 /// Equal only to itself.
 #[derive(Debug)]
 pub(crate) struct NewType {
     pub(crate) name: Location,
+    pub(crate) initializer: Location,
+    /// Its index if it isn't local.
+    pub(crate) declaration: Option<usize>,
     /// What it can use, which is nothing unless it is local.
     pub(crate) environment: Environment,
 }
@@ -94,6 +109,12 @@ pub(crate) struct Entry {
 pub(crate) enum Lazy {
     Ready(ValueRef),
     Waiting(Location, Environment),
+    /// A name in a pattern, whose value is a part of another one.
+    Part {
+        pattern: Location,
+        value: Location,
+        environment: Environment,
+    },
 }
 
 impl Environment {

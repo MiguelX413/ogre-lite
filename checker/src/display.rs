@@ -84,11 +84,28 @@ impl Checker<'_> {
                 self.write(argument, Place::Whole, text);
                 text.push(')');
             }
-            Value::Closure { .. } | Value::Operator { .. } => text.push_str("(… => …)"),
+            Value::Closure { .. }
+            | Value::Match { .. }
+            | Value::Constructor(_)
+            | Value::Operator { .. } => text.push_str("(… => …)"),
             Value::Number(number) => {
                 let _ = write!(text, "{number}");
             }
-            Value::Empty => text.push_str("()"),
+            Value::Tuple(values) => {
+                text.push('(');
+                for (index, value) in values.iter().enumerate() {
+                    if index > 0 {
+                        text.push_str(", ");
+                    }
+                    self.write(value, Place::Whole, text);
+                }
+                text.push(')');
+            }
+            Value::Case { index, contents } => {
+                let _ = write!(text, "::{index}(");
+                self.write(contents, Place::Whole, text);
+                text.push(')');
+            }
         });
     }
     fn write_integer(&self, signed: bool, width: &ValueRef, text: &mut String) {

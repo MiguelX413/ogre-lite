@@ -1,7 +1,9 @@
 //! Runs expressions at compile time.
 
 use crate::declarations::{Checker, Progress};
+use crate::members::Target;
 use crate::operators::truth;
+use crate::patterns::Fit;
 use crate::value::{Environment, Lazy, Location, NewType, Part, Value, ValueRef};
 use ast::{CompoundOp, Declaration, ExprId, ExprKind};
 use num_bigint::BigInt;
@@ -46,7 +48,7 @@ impl Checker<'_> {
         let inner = |id: ExprId| at.sibling(id);
         Ok(Rc::new(match self.kind(at) {
             ExprKind::Error => Value::Unknown,
-            ExprKind::Unit { .. } => Value::Empty,
+            ExprKind::Unit { .. } => Value::Tuple(Vec::new()),
             ExprKind::Universe { level } => Value::Universe(*level),
             ExprKind::Name(name) => return self.evaluate_name(at, name.text, environment),
             ExprKind::Literal {
@@ -60,6 +62,8 @@ impl Checker<'_> {
             ExprKind::Group { expression, .. } => {
                 if matches!(self.kind(inner(*expression)), ExprKind::Typed { .. }) {
                     Value::Product(vec![self.evaluate_part(at, environment)?.0])
+                } else if self.is_named_in(inner(*expression)) {
+                    Value::Tuple(vec![self.evaluate(inner(*expression), environment)?])
                 } else {
                     return self.evaluate(inner(*expression), environment);
                 }
@@ -86,6 +90,32 @@ impl Checker<'_> {
             ExprKind::Compound { op, parts, .. } => {
                 return self.evaluate_parts(at, *op, parts, environment);
             }
+            ExprKind::Named { value, .. } => return self.evaluate(inner(*value), environment),
+            ExprKind::Tuple { elements, .. } => {
+                let mut values = Vec::with_capacity(elements.len());
+                for element in elements {
+                    values.push(self.evaluate(inner(*element), environment)?);
+                }
+                Value::Tuple(values)
+            }
+            ExprKind::Member { base, .. } => {
+                let base = self.evaluate(inner(*base), environment)?;
+                match (&*self.force(&base), self.members.get(&at)) {
+                    (Value::Tuple(values), Some(Target::Part(index))) => {
+                        return Ok(Rc::clone(&values[*index]));
+                    }
+                    _ => Value::Later,
+                }
+            }
+            ExprKind::Associated { .. } => match self.members.get(&at) {
+                Some(Target::New) => Value::Constructor(None),
+                Some(Target::Case(index)) => Value::Constructor(Some(*index)),
+                _ => Value::Later,
+            },
+            ExprKind::Match { .. } => Value::Match {
+                closures: at,
+                environment: environment.clone(),
+            },
             ExprKind::Operator { .. } => Value::Operator {
                 operator: at,
                 first: None,
@@ -202,14 +232,17 @@ impl Checker<'_> {
                     return Ok(Rc::new(Value::Later));
                 };
                 let lazy = entry.value.borrow().clone();
-                match lazy {
-                    Lazy::Ready(value) => Ok(value),
-                    Lazy::Waiting(at, environment) => {
-                        let value = self.evaluate(at, &environment)?;
-                        *entry.value.borrow_mut() = Lazy::Ready(Rc::clone(&value));
-                        Ok(value)
-                    }
-                }
+                let value = match lazy {
+                    Lazy::Ready(value) => return Ok(value),
+                    Lazy::Waiting(at, environment) => self.evaluate(at, &environment)?,
+                    Lazy::Part {
+                        pattern,
+                        value,
+                        environment,
+                    } => self.evaluate_part_of(name, pattern, value, &environment)?,
+                };
+                *entry.value.borrow_mut() = Lazy::Ready(Rc::clone(&value));
+                Ok(value)
             }
             Some(Definition::Declaration(index)) => self.declaration_value(at.file, index),
             Some(Definition::Prelude(index)) => {
@@ -248,6 +281,11 @@ impl Checker<'_> {
                         file,
                         id: binding.pattern,
                     },
+                    initializer: Location {
+                        file,
+                        id: binding.initializer,
+                    },
+                    declaration: Some(index),
                     environment: Environment::default(),
                 }),
                 arguments: Vec::new(),
@@ -291,22 +329,28 @@ impl Checker<'_> {
                 closure,
                 environment,
             } => {
-                let ExprKind::Closure {
-                    parameter, body, ..
-                } = self.kind(*closure)
-                else {
-                    return Ok(Rc::new(Value::Later));
-                };
-                let argument = Lazy::Ready(Rc::clone(argument));
-                let environment = self.bind(closure.sibling(*parameter), argument, environment);
-                if self.calls >= MAX_CALLS {
-                    return Err(Stop::TooManySteps);
-                }
-                self.calls += 1;
-                let result = self.evaluate(closure.sibling(*body), &environment);
-                self.calls -= 1;
-                return result;
+                let result = self.call_closure(*closure, environment, argument)?;
+                return Ok(result.unwrap_or_else(|| Rc::new(Value::Unknown)));
             }
+            Value::Match {
+                closures: at,
+                environment,
+            } => {
+                if let ExprKind::Match { closures, .. } = self.kind(*at) {
+                    for closure in closures {
+                        let closure = at.sibling(*closure);
+                        if let Some(result) = self.call_closure(closure, environment, argument)? {
+                            return Ok(result);
+                        }
+                    }
+                }
+                Value::Unknown
+            }
+            Value::Constructor(None) => return Ok(Rc::clone(argument)),
+            Value::Constructor(Some(index)) => Value::Case {
+                index: *index,
+                contents: Rc::clone(argument),
+            },
             Value::New {
                 definition,
                 arguments,
@@ -352,25 +396,31 @@ impl Checker<'_> {
             _ => Value::Later,
         }))
     }
-    /// Gives the names in a pattern their values.
-    pub(crate) fn bind(
-        &self,
-        pattern: Location,
-        value: Lazy,
+    /// Calls `pattern => body`, or returns `None` if the pattern doesn't fit.
+    fn call_closure(
+        &mut self,
+        closure: Location,
         environment: &Environment,
-    ) -> Environment {
-        let mut pattern = pattern;
-        loop {
-            match self.kind(pattern) {
-                ExprKind::Name(_) => {
-                    return environment.with(pattern, value);
-                }
-                ExprKind::Group { expression, .. } | ExprKind::Typed { expression, .. } => {
-                    pattern.id = *expression;
-                }
-                _ => return environment.clone(),
-            }
+        argument: &ValueRef,
+    ) -> Result<Option<ValueRef>, Stop> {
+        let ExprKind::Closure {
+            parameter, body, ..
+        } = self.kind(closure)
+        else {
+            return Ok(Some(Rc::new(Value::Later)));
+        };
+        let environment = match self.fit(closure.sibling(*parameter), argument, environment) {
+            Fit::Yes(environment) => environment,
+            Fit::No => return Ok(None),
+            Fit::Unclear => return Ok(Some(Rc::new(Value::Later))),
+        };
+        if self.calls >= MAX_CALLS {
+            return Err(Stop::TooManySteps);
         }
+        self.calls += 1;
+        let result = self.evaluate(closure.sibling(*body), &environment);
+        self.calls -= 1;
+        result.map(Some)
     }
 }
 

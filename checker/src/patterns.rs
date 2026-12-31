@@ -1,0 +1,297 @@
+//! Checks patterns, and matches values against them.
+
+use crate::declarations::Checker;
+use crate::diagnostics::DiagnosticKind;
+use crate::evaluate::{Stop, variable};
+use crate::infer::unit;
+use crate::members::Target;
+use crate::numbers::{ObligationKind, parse};
+use crate::value::{Environment, Lazy, Location, Part, Value, ValueRef};
+use ast::{ExprId, ExprKind};
+use num_bigint::BigInt;
+use std::rc::Rc;
+use syntax::Literal;
+
+/// The result of matching a value against a pattern.
+pub(crate) enum Fit {
+    /// The names in the pattern have been added.
+    Yes(Environment),
+    No,
+    /// The value isn't known well enough.
+    Unclear,
+}
+
+impl Checker<'_> {
+    /// Checks a pattern and introduces its names, whose values aren't known.
+    pub(crate) fn pattern(&mut self, id: ExprId, ty: &ValueRef) {
+        crate::grow(|| self.pattern_inner(id, ty));
+    }
+    fn pattern_inner(&mut self, id: ExprId, ty: &ValueRef) {
+        let at = self.at(id);
+        let span = self.span(id);
+        if self.number_in(at).is_some() {
+            let number = self.number_in(at).unwrap_or_default();
+            self.require(ty, span, ObligationKind::Holds(number));
+            return;
+        }
+        match self.kind(at) {
+            ExprKind::Name(_) => self.introduce(at, ty, variable(at)),
+            ExprKind::Discard => {}
+            ExprKind::Unit { .. } => self.expect(ty, &unit(), span),
+            ExprKind::Group { expression, .. } => {
+                if self.is_named(*expression) {
+                    self.tuple_pattern(id, &[*expression], ty);
+                } else {
+                    self.pattern(*expression, ty);
+                }
+            }
+            ExprKind::Tuple { elements, .. } => self.tuple_pattern(id, elements, ty),
+            ExprKind::Typed {
+                expression,
+                ty: stated,
+                ..
+            } => {
+                let (_, stated_type) = self.type_value(*stated);
+                self.expect(ty, &stated_type, self.span(*stated));
+                self.pattern(*expression, &stated_type);
+            }
+            ExprKind::Call { callee, argument } => {
+                let constructor = self.infer(*callee);
+                let constructor = self.look(&constructor, self.span(*callee));
+                let contents = if let Value::Function { parameter, result } = &*constructor {
+                    self.expect(ty, result, span);
+                    Rc::clone(parameter)
+                } else {
+                    Rc::new(Value::Unknown)
+                };
+                self.pattern(*argument, &contents);
+            }
+            ExprKind::Error => self.note_unknown(),
+            // A literal without a type yet, such as a string.
+            _ => self.note_later(span),
+        }
+    }
+    fn tuple_pattern(&mut self, id: ExprId, elements: &[ExprId], ty: &ValueRef) {
+        let span = self.span(id);
+        let ty = self.look(ty, span);
+        let types = if let Some(types) = self.matching_parts(elements, &ty) {
+            types
+        } else {
+            let mut parts = Vec::with_capacity(elements.len());
+            for element in elements {
+                let (name, value) = self.element(*element);
+                parts.push(Part {
+                    name: name.map(|name| self.part_name(name)),
+                    ty: self.open_type(self.span(value)),
+                });
+            }
+            let types = parts.iter().map(|part| Rc::clone(&part.ty)).collect();
+            self.expect(&ty, &Rc::new(Value::Product(parts)), span);
+            types
+        };
+        for (element, ty) in elements.iter().zip(&types) {
+            let (_, pattern) = self.element(*element);
+            self.pattern(pattern, ty);
+        }
+    }
+    /// The number that a literal pattern fits.
+    pub(crate) fn number_in(&self, at: Location) -> Option<BigInt> {
+        match self.kind(at) {
+            ExprKind::Literal {
+                text,
+                kind: Literal::Int { base, .. },
+            } => Some(parse(text, *base)),
+            ExprKind::Unary { operand, .. } => Some(-self.number_in(at.sibling(*operand))?),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn fit(&mut self, at: Location, value: &ValueRef, environment: &Environment) -> Fit {
+        crate::grow(|| self.fit_inner(at, value, environment))
+    }
+    fn fit_inner(&mut self, at: Location, value: &ValueRef, environment: &Environment) -> Fit {
+        let value = self.force(value);
+        if let Some(expected) = self.number_in(at) {
+            return match &*value {
+                Value::Number(number) if *number == expected => Fit::Yes(environment.clone()),
+                Value::Number(_) => Fit::No,
+                _ => Fit::Unclear,
+            };
+        }
+        match self.kind(at) {
+            ExprKind::Name(_) => Fit::Yes(environment.with(at, Lazy::Ready(Rc::clone(&value)))),
+            ExprKind::Discard | ExprKind::Unit { .. } => Fit::Yes(environment.clone()),
+            ExprKind::Group { expression, .. } if self.is_named_in(at.sibling(*expression)) => {
+                self.fit_parts(at, &[*expression], &value, environment)
+            }
+            ExprKind::Group { expression, .. } | ExprKind::Typed { expression, .. } => {
+                self.fit(at.sibling(*expression), &value, environment)
+            }
+            ExprKind::Tuple { elements, .. } => self.fit_parts(at, elements, &value, environment),
+            ExprKind::Call { callee, argument } => {
+                let argument = at.sibling(*argument);
+                match (self.members.get(&at.sibling(*callee)), &*value) {
+                    (Some(Target::New), _) => self.fit(argument, &value, environment),
+                    (Some(Target::Case(expected)), Value::Case { index, contents }) => {
+                        if expected == index {
+                            self.fit(argument, contents, environment)
+                        } else {
+                            Fit::No
+                        }
+                    }
+                    _ => Fit::Unclear,
+                }
+            }
+            _ => Fit::Unclear,
+        }
+    }
+    fn fit_parts(
+        &mut self,
+        at: Location,
+        elements: &[ExprId],
+        value: &Value,
+        environment: &Environment,
+    ) -> Fit {
+        let Value::Tuple(values) = value else {
+            return Fit::Unclear;
+        };
+        let mut environment = environment.clone();
+        let mut unclear = false;
+        for (element, value) in elements.iter().zip(values) {
+            let pattern = match self.kind(at.sibling(*element)) {
+                ExprKind::Named { value, .. } => *value,
+                _ => *element,
+            };
+            match self.fit(at.sibling(pattern), value, &environment) {
+                Fit::Yes(inner) => environment = inner,
+                Fit::No => return Fit::No,
+                Fit::Unclear => unclear = true,
+            }
+        }
+        if unclear {
+            Fit::Unclear
+        } else {
+            Fit::Yes(environment)
+        }
+    }
+
+    /// Gives the names in the pattern of a `let` values that are computed when needed.
+    pub(crate) fn bind(
+        &self,
+        pattern: Location,
+        value: Location,
+        environment: &Environment,
+    ) -> Environment {
+        let mut result = environment.clone();
+        let mut pending = vec![pattern];
+        while let Some(at) = pending.pop() {
+            match self.kind(at) {
+                ExprKind::Name(_) if at == pattern => {
+                    return environment.with(at, Lazy::Waiting(value, environment.clone()));
+                }
+                ExprKind::Name(_) => {
+                    let part = Lazy::Part {
+                        pattern,
+                        value,
+                        environment: environment.clone(),
+                    };
+                    result = result.with(at, part);
+                }
+                ExprKind::Group { expression, .. } | ExprKind::Typed { expression, .. } => {
+                    pending.push(at.sibling(*expression));
+                }
+                ExprKind::Named { value, .. } => pending.push(at.sibling(*value)),
+                ExprKind::Call { argument, .. } => pending.push(at.sibling(*argument)),
+                ExprKind::Tuple { elements, .. } => {
+                    pending.extend(elements.iter().map(|element| at.sibling(*element)));
+                }
+                _ => {}
+            }
+        }
+        result
+    }
+    /// Computes one name in the pattern of a `let`.
+    pub(crate) fn evaluate_part_of(
+        &mut self,
+        name: Location,
+        pattern: Location,
+        value: Location,
+        environment: &Environment,
+    ) -> Result<ValueRef, Stop> {
+        let value = self.evaluate(value, environment)?;
+        let Fit::Yes(names) = self.fit(pattern, &value, &Environment::default()) else {
+            return Ok(Rc::new(Value::Later));
+        };
+        let entry = names.find(name).map(|entry| entry.value.borrow().clone());
+        Ok(match entry {
+            Some(Lazy::Ready(value)) => value,
+            _ => Rc::new(Value::Later),
+        })
+    }
+
+    /// The parts of a product, if a tuple with these elements can have that type.
+    pub(crate) fn matching_parts(
+        &self,
+        elements: &[ExprId],
+        product: &Value,
+    ) -> Option<Vec<ValueRef>> {
+        let Value::Product(parts) = product else {
+            return None;
+        };
+        let same_names = |(element, part): (&ExprId, &Part)| {
+            let (name, _) = self.element(*element);
+            name.map(|name| self.part_name(name)) == part.name
+        };
+        (elements.len() == parts.len() && elements.iter().zip(parts).all(same_names))
+            .then(|| parts.iter().map(|part| Rc::clone(&part.ty)).collect())
+    }
+    /// The name and the contents of an element of a tuple.
+    pub(crate) fn element(&self, id: ExprId) -> (Option<Location>, ExprId) {
+        match self.kind(self.at(id)) {
+            ExprKind::Named { name, value, .. } => (Some(self.at(*name)), *value),
+            _ => (None, id),
+        }
+    }
+    pub(crate) fn is_named(&self, id: ExprId) -> bool {
+        self.is_named_in(self.at(id))
+    }
+    pub(crate) fn is_named_in(&self, at: Location) -> bool {
+        matches!(self.kind(at), ExprKind::Named { .. })
+    }
+
+    /// Checks `(a, b)`, or `(name := a)` with a single element.
+    pub(crate) fn check_tuple(&mut self, id: ExprId, elements: &[ExprId], expected: &ValueRef) {
+        let expected = self.look(expected, self.span(id));
+        if let Some(types) = self.matching_parts(elements, &expected) {
+            for (element, ty) in elements.iter().zip(&types) {
+                let (name, value) = self.element(*element);
+                self.check(value, ty);
+                if let Some(name) = name {
+                    self.name(name, ty);
+                }
+            }
+            return;
+        }
+        let found = self.infer_tuple(elements);
+        self.expect(&expected, &found, self.span(id));
+    }
+    pub(crate) fn infer_tuple(&mut self, elements: &[ExprId]) -> ValueRef {
+        let mut names = std::collections::HashSet::new();
+        let mut parts = Vec::with_capacity(elements.len());
+        for element in elements {
+            let (name, value) = self.element(*element);
+            let ty = self.infer(value);
+            let text = name.map(|name| {
+                self.name(name, &ty);
+                self.part_name(name)
+            });
+            if let (Some(name), Some(text)) = (name, &text)
+                && !names.insert(Rc::clone(text))
+            {
+                self.report(DiagnosticKind::RepeatedPart, self.span(name.id));
+            }
+            parts.push(Part { name: text, ty });
+        }
+        Rc::new(Value::Product(parts))
+    }
+}

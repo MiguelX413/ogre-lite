@@ -35,6 +35,13 @@ pub enum DiagnosticKind {
     WrongSpelling(Spelling),
     /// Two parts of a product or sum have the same name.
     RepeatedPart,
+    /// A case is called `new`, which every `type` already has.
+    ReservedCase,
+    /// Nothing in a type has the name or position after `.` or `::`.
+    NoSuchMember {
+        ty: String,
+        member: String,
+    },
     /// A number is too large or too small for its type.
     NumberOutOfRange {
         ty: String,
@@ -92,6 +99,12 @@ impl Display for DiagnosticKind {
             Self::WrongSpelling(Spelling::Type) => "this is a type, so it needs a `TitleCase` name",
             Self::WrongSpelling(Spelling::Kind) => {
                 "this is a kind, so it needs a name like `$Name`"
+            }
+            Self::NoSuchMember { ty, member } => {
+                return write!(f, "`{ty}` has no `{member}`");
+            }
+            Self::ReservedCase => {
+                "a case can't be called `new`, since every `type` has that already"
             }
             Self::RepeatedPart => "another part already has this name",
             Self::InvalidWidth => "an integer type needs at least one bit",

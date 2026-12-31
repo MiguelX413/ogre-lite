@@ -21,8 +21,11 @@ mod diagnostics;
 mod display;
 mod evaluate;
 mod infer;
+mod matches;
+mod members;
 mod numbers;
 mod operators;
+mod patterns;
 mod unify;
 mod value;
 

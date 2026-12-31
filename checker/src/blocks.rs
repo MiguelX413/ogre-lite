@@ -55,7 +55,7 @@ impl<'a> Checker<'a> {
         };
         // The names have a type first, and then the values that the pattern gives them.
         self.pattern(binding.pattern, &ty);
-        let value = Lazy::Waiting(self.at(binding.initializer), outer.clone());
+        let value = self.at(binding.initializer);
         self.context.environment = self.bind(self.at(binding.pattern), value, &outer);
     }
     fn check_local_type(&mut self, binding: &Binding) {
@@ -68,7 +68,8 @@ impl<'a> Checker<'a> {
         };
         self.check(binding.initializer, &kind);
         let name = self.at(binding.pattern);
-        let value = local_type(name, &self.context.environment);
+        let initializer = self.at(binding.initializer);
+        let value = local_type(name, initializer, &self.context.environment);
         self.introduce(name, &kind, value);
     }
     pub(crate) fn evaluate_block(
@@ -79,18 +80,19 @@ impl<'a> Checker<'a> {
         environment: &Environment,
     ) -> Result<ValueRef, Stop> {
         let Some(tail) = tail else {
-            return Ok(Rc::new(Value::Empty));
+            return Ok(Rc::new(Value::Tuple(Vec::new())));
         };
         let mut environment = environment.clone();
         for statement in statements {
             match self.statement(at.file, *statement) {
                 StmtKind::Let(binding) => {
-                    let value = Lazy::Waiting(at.sibling(binding.initializer), environment.clone());
+                    let value = at.sibling(binding.initializer);
                     environment = self.bind(at.sibling(binding.pattern), value, &environment);
                 }
                 StmtKind::Type(binding) => {
                     let name = at.sibling(binding.pattern);
-                    environment = environment.with(name, local_type(name, &environment));
+                    let value = local_type(name, at.sibling(binding.initializer), &environment);
+                    environment = environment.with(name, value);
                 }
                 _ => {}
             }
@@ -99,10 +101,12 @@ impl<'a> Checker<'a> {
     }
 }
 
-fn local_type(name: Location, environment: &Environment) -> Lazy {
+fn local_type(name: Location, initializer: Location, environment: &Environment) -> Lazy {
     Lazy::Ready(Rc::new(Value::New {
         definition: Rc::new(NewType {
             name,
+            initializer,
+            declaration: None,
             environment: environment.clone(),
         }),
         arguments: Vec::new(),

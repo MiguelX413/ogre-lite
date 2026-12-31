@@ -1,0 +1,75 @@
+//! Checks closures and `match`.
+
+use crate::declarations::Checker;
+use crate::diagnostics::DiagnosticKind;
+use crate::infer::function;
+use crate::value::{Value, ValueRef};
+use ast::{ExprId, ExprKind};
+use std::rc::Rc;
+
+impl Checker<'_> {
+    pub(crate) fn check_closure(
+        &mut self,
+        id: ExprId,
+        parameter: ExprId,
+        body: ExprId,
+        expected: &ValueRef,
+    ) {
+        let (parameter_type, result) = self.function_parts(id, parameter, expected);
+        self.check_case(parameter, body, &parameter_type, &result);
+    }
+    /// Checks the closures of a `match`, which share one type.
+    pub(crate) fn check_match(&mut self, id: ExprId, closures: &[ExprId], expected: &ValueRef) {
+        let (parameter_type, result) = self.function_parts(id, id, expected);
+        for closure in closures {
+            if let ExprKind::Closure {
+                parameter, body, ..
+            } = self.kind(self.at(*closure))
+            {
+                self.check_case(*parameter, *body, &parameter_type, &result);
+            } else {
+                self.note_unknown();
+            }
+        }
+    }
+    fn check_case(
+        &mut self,
+        parameter: ExprId,
+        body: ExprId,
+        parameter_type: &ValueRef,
+        result: &ValueRef,
+    ) {
+        let outer = self.context.environment.clone();
+        self.pattern(parameter, parameter_type);
+        self.check(body, result);
+        self.context.environment = outer;
+    }
+    /// The parameter and result of the function type that a function must have.
+    fn function_parts(
+        &mut self,
+        id: ExprId,
+        parameter: ExprId,
+        expected: &ValueRef,
+    ) -> (ValueRef, ValueRef) {
+        let expected = self.look(expected, self.span(id));
+        let unknown = || Rc::new(Value::Unknown);
+        match &*expected {
+            Value::Function { parameter, result } => (Rc::clone(parameter), Rc::clone(result)),
+            Value::Meta(meta) => {
+                let parameter = self.open_type(self.span(parameter));
+                let result = self.open_type(self.span(id));
+                self.solve(*meta, function(Rc::clone(&parameter), Rc::clone(&result)));
+                (parameter, result)
+            }
+            Value::Unknown => (unknown(), unknown()),
+            _ => {
+                let kind = DiagnosticKind::Mismatch {
+                    expected: self.show(&expected),
+                    found: "a function".to_owned(),
+                };
+                self.report(kind, self.span(id));
+                (unknown(), unknown())
+            }
+        }
+    }
+}

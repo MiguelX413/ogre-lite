@@ -1,6 +1,7 @@
 use crate::Checked;
 use crate::diagnostics::{Diagnostic, DiagnosticKind, Spelling};
 use crate::evaluate::Stop;
+use crate::members::Target;
 use crate::numbers::Obligation;
 use crate::value::{Environment, Location, Value, ValueRef};
 use ast::{Binding, Declaration, ExprId, ExprKind, NameKind};
@@ -57,6 +58,8 @@ pub(crate) struct Checker<'a> {
     pub(crate) metas: Vec<Option<ValueRef>>,
     /// The types of local names.
     pub(crate) locals: HashMap<Location, ValueRef>,
+    /// What the names after `.` and `::` refer to, by the whole expression.
+    pub(crate) members: HashMap<Location, Target>,
     /// The types that operators work on, by the expression with the operator.
     pub(crate) operands: HashMap<Location, ValueRef>,
     signatures: [Vec<Progress<ValueRef>>; 2],
@@ -79,6 +82,7 @@ impl<'a> Checker<'a> {
             diagnostics: Vec::new(),
             metas: Vec::new(),
             locals: HashMap::new(),
+            members: HashMap::new(),
             operands: HashMap::new(),
             signatures: counts.map(|count| vec![Progress::New; count]),
             bodies: counts.map(|count| vec![Progress::New; count]),
@@ -206,7 +210,12 @@ impl<'a> Checker<'a> {
     /// Evaluates an expression where it is, and reports what stops it.
     pub(crate) fn value(&mut self, id: ExprId) -> ValueRef {
         let environment = self.context.environment.clone();
-        match self.evaluate(self.at(id), &environment) {
+        let value = self.evaluate(self.at(id), &environment);
+        self.or_report(value, self.span(id))
+    }
+    /// Reports what stopped a computation.
+    pub(crate) fn or_report(&mut self, value: Result<ValueRef, Stop>, span: Span) -> ValueRef {
+        match value {
             Ok(value) => value,
             Err(stop) => {
                 let kind = match stop {
@@ -221,7 +230,7 @@ impl<'a> Checker<'a> {
                     Stop::DependsOnItself => DiagnosticKind::DependsOnItself,
                     Stop::InvalidWidth => DiagnosticKind::InvalidWidth,
                 };
-                self.report(kind, self.span(id));
+                self.report(kind, span);
                 Rc::new(Value::Unknown)
             }
         }

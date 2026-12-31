@@ -121,7 +121,7 @@ impl Checker<'_> {
             }
         }
     }
-    fn has_instances(&self) -> bool {
+    pub(crate) fn has_instances(&self) -> bool {
         self.sources[self.context.file]
             .file
             .declarations()
