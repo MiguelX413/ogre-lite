@@ -444,3 +444,38 @@ fn quantifiers_and_constraints_check_their_parts() {
             .is_ok()
     );
 }
+
+#[test]
+fn matches_check_their_closures_and_commas() {
+    let mut builder = AstBuilder::new("match { a, b }");
+    let first = builder.alloc(ExprKind::Error, span(8, 9)).unwrap();
+    let second = builder.alloc(ExprKind::Error, span(11, 12)).unwrap();
+    let function = |second, comma| ExprKind::Match {
+        keyword: span(0, 5),
+        closures: vec![first, second],
+        commas: vec![comma],
+        open: span(6, 7),
+        close: Some(span(13, 14)),
+    };
+    let comma = span(9, 10);
+    for (kind, parent, error) in [
+        (
+            function(ExprId(2), comma),
+            span(0, 14),
+            BuildError::InvalidChild,
+        ),
+        (
+            function(second, span(9, 15)),
+            span(0, 14),
+            BuildError::InvalidSpan,
+        ),
+        (
+            function(second, comma),
+            span(0, 13),
+            BuildError::InvalidSpan,
+        ),
+    ] {
+        assert_eq!(builder.alloc(kind, parent), Err(error));
+    }
+    assert!(builder.alloc(function(second, comma), span(0, 14)).is_ok());
+}

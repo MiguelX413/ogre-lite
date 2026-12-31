@@ -41,6 +41,10 @@ fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
         } => {
             format!("closure({}, {})", child(*parameter), child(*body))
         }
+        ExprKind::Match { closures, .. } => {
+            let closures = closures.iter().map(|id| child(*id)).collect::<Vec<_>>();
+            format!("match({})", closures.join(", "))
+        }
         ExprKind::Discard => "_".into(),
         ExprKind::Typed { expression, ty, .. } => {
             format!("typed({}, {})", child(*expression), child(*ty))
@@ -907,7 +911,16 @@ fn malformed_closures_keep_their_parts() {
         ExpectedExpression, ExpectedPattern, UnexpectedToken, UnsupportedOperator,
     };
     for (source, expected, diagnostics) in [
-        ("1 => a", "closure(1, a)", vec![ExpectedPattern]),
+        (
+            "(-b) => a",
+            "closure(group(Minus(b)), a)",
+            vec![ExpectedPattern],
+        ),
+        (
+            "(+1) => a",
+            "closure(group(Plus(1)), a)",
+            vec![ExpectedPattern],
+        ),
         ("f(x) => a", "closure(call(f, x), a)", vec![ExpectedPattern]),
         (
             "(a, b + 1) => a",
@@ -937,6 +950,155 @@ fn malformed_closures_keep_their_parts() {
     ] {
         recovers(source, expected, &diagnostics);
     }
+}
+
+#[test]
+fn literals_are_patterns() {
+    for (source, expected) in [
+        ("0 => a", "closure(0, a)"),
+        ("'x' => a", "closure('x', a)"),
+        ("(0, \"s\") => a", "closure(tuple(0, \"s\"), a)"),
+        ("-1 => a", "closure(Minus(1), a)"),
+        ("- /* one */ 1 /* ! */ => a", "closure(Minus(1), a)"),
+        ("(-1, x) => x", "closure(tuple(Minus(1), x), x)"),
+        (
+            "Option::some(0) => 1",
+            "closure(call(associated(Option, some), 0), 1)",
+        ),
+        ("-1 + x => x", "Plus(Minus(1), closure(x, x))"),
+        ("a - 1 => b", "Minus(a, closure(1, b))"),
+    ] {
+        clean(source, expected);
+    }
+}
+
+#[test]
+fn match_joins_closures_into_a_function() {
+    for (source, expected) in [
+        ("match {}", "match()"),
+        (
+            "match { 0 => 1, n => n }",
+            "match(closure(0, 1), closure(n, n))",
+        ),
+        ("match { _ => { a }, }", "match(closure(_, block))"),
+        (
+            "match { Option::none() => 0, Option::some(n) => n, }",
+            "match(closure(call(associated(Option, none), unit), 0), closure(call(associated(Option, some), n), n))",
+        ),
+        (
+            "match { a => b => a + b }(1)(2)",
+            "call(call(match(closure(a, closure(b, Plus(a, b)))), 1), 2)",
+        ),
+        (
+            "x => match { y => x }(x)",
+            "closure(x, call(match(closure(y, x)), x))",
+        ),
+        (
+            "f(match { a => b }, c)",
+            "call(f, tuple(match(closure(a, b)), c))",
+        ),
+        (
+            "match { a => match { b => c }, d => e }",
+            "match(closure(a, match(closure(b, c))), closure(d, e))",
+        ),
+        (
+            "match { a => b if c else d, e => if f then g else h }",
+            "match(closure(a, trailing(c, b, d)), closure(e, if(f, g, h)))",
+        ),
+        (
+            "if match { a => b }(c) then d",
+            "if(call(match(closure(a, b)), c), d)",
+        ),
+    ] {
+        clean(source, expected);
+    }
+    let source = "match { a => b, c => d }";
+    let parsed = parse_expression(source);
+    let root = parsed.ast().get(parsed.root()).unwrap();
+    let ExprKind::Match {
+        keyword,
+        commas,
+        open,
+        close,
+        ..
+    } = &root.kind
+    else {
+        panic!()
+    };
+    let text = |span: syntax::Span| &source[span.byte_start..span.byte_end];
+    assert_eq!(
+        [*keyword, commas[0], *open, close.unwrap(), root.span].map(text),
+        ["match", ",", "{", "}", source]
+    );
+}
+
+#[test]
+fn malformed_matches_keep_their_closures() {
+    use DiagnosticKind::{
+        ExpectedClosure, ExpectedExpression, ExpectedMatchBody, ExpectedPattern, MissingClosing,
+        MissingComma, UnexpectedToken,
+    };
+    for (source, expected, diagnostics) in [
+        // The value is passed to the function instead.
+        (
+            "match a { b => c }",
+            "match(closure(b, c))",
+            vec![ExpectedMatchBody],
+        ),
+        (
+            "match f({ a }) { b => c }",
+            "match(closure(b, c))",
+            vec![ExpectedMatchBody],
+        ),
+        ("match", "error", vec![ExpectedMatchBody]),
+        ("match a + b", "Plus(error, b)", vec![ExpectedMatchBody]),
+        ("(match a, b)", "tuple(error, b)", vec![ExpectedMatchBody]),
+        (
+            "if match a then { b }",
+            "if(error, block)",
+            vec![ExpectedMatchBody],
+        ),
+        ("match { a }", "match(a)", vec![ExpectedClosure]),
+        (
+            "match { a + 1 => b }",
+            "match(Plus(a, closure(1, b)))",
+            vec![ExpectedClosure],
+        ),
+        (
+            "match { f(a) => b }",
+            "match(closure(call(f, a), b))",
+            vec![ExpectedPattern],
+        ),
+        (
+            "match { , a => b }",
+            "match(error, closure(a, b))",
+            vec![ExpectedExpression],
+        ),
+        (
+            "match { a => b; c => d; }",
+            "match(closure(a, b), closure(c, d))",
+            vec![MissingComma, MissingComma],
+        ),
+        (
+            "match { a => { b } c => d }",
+            "match(closure(a, block), closure(c, d))",
+            vec![MissingComma],
+        ),
+        (
+            "match { a => b : c, d => e }",
+            "match(closure(a, b), closure(d, e))",
+            vec![UnexpectedToken],
+        ),
+        (
+            "match { a => b",
+            "match(closure(a, b))",
+            vec![MissingClosing(Delimiter::CurlyRight)],
+        ),
+    ] {
+        recovers(source, expected, &diagnostics);
+    }
+    let parsed = parse_file("const f := match { a => b const g := match { c => d };");
+    assert_eq!(parsed.declarations().len(), 2);
 }
 
 #[test]
@@ -2255,8 +2417,8 @@ fn malformed_classes_keep_their_parts_and_later_declarations() {
 fn file_token_soup_terminates_with_consistent_results() {
     let pieces = [
         "class", "instance", "Num(T)", "{", "}", "(", ")", "(+)", ":", ":=", ";", "a", "T",
-        "const", "type", "let", "=>", "->", ",", "if", "∀", "@", "where", "is", ".", "::", "0",
-        "&&", "×",
+        "const", "type", "let", "match", "=>", "->", ",", "if", "∀", "@", "where", "is", ".", "::",
+        "0", "&&", "×",
     ];
     let mut state = 7_usize;
     for _ in 0..20_000_u32 {

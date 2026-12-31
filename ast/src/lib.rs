@@ -158,6 +158,15 @@ pub enum ExprKind<'src> {
         arrow: Span,
         body: ExprId,
     },
+    /// `match { closure, closure }`, a function that calls the first closure whose
+    /// pattern fits its argument.
+    Match {
+        keyword: Span,
+        closures: Vec<ExprId>,
+        commas: Vec<Span>,
+        open: Span,
+        close: Option<Span>,
+    },
     /// `_`, which is only meaningful in a pattern.
     Discard,
     /// `(name: Type)`, as an element inside the parentheses.

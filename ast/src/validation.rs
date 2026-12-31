@@ -95,6 +95,20 @@ impl<'src> AstBuilder<'src> {
         }
         Ok(())
     }
+    fn check_list(
+        &self,
+        parent: Span,
+        items: &[crate::ExprId],
+        commas: &[Span],
+    ) -> Result<(), BuildError> {
+        for item in items {
+            self.check_expression(parent, *item)?;
+        }
+        for comma in commas {
+            self.check_span(parent, *comma)?;
+        }
+        Ok(())
+    }
     pub(crate) fn validate_extended(
         &self,
         kind: &ExprKind<'src>,
@@ -113,12 +127,7 @@ impl<'src> AstBuilder<'src> {
             } => {
                 self.check_span(span, *open)?;
                 self.check_optional(span, *close)?;
-                for element in elements {
-                    self.check_expression(span, *element)?;
-                }
-                for comma in commas {
-                    self.check_span(span, *comma)?;
-                }
+                self.check_list(span, elements, commas)?;
             }
             ExprKind::Operator {
                 open,
@@ -156,6 +165,18 @@ impl<'src> AstBuilder<'src> {
                 if let Some(id) = tail {
                     self.check_expression(span, *id)?;
                 }
+            }
+            ExprKind::Match {
+                keyword,
+                closures,
+                commas,
+                open,
+                close,
+            } => {
+                self.check_span(span, *keyword)?;
+                self.check_span(span, *open)?;
+                self.check_optional(span, *close)?;
+                self.check_list(span, closures, commas)?;
             }
             ExprKind::Closure {
                 parameter,

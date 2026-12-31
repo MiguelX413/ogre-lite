@@ -1,7 +1,7 @@
 # Ogre Lite semantics
 
 What each form means, what type it has, and when two are equal. This covers pure code;
-`match` and actions are not designed yet. The compiler only parses for now.
+Actions are not designed yet. The compiler only parses for now.
 
 ## Names
 
@@ -26,6 +26,17 @@ What each form means, what type it has, and when two are equal. This covers pure
 - `a < b < c` is short for `a < b && b < c`, with `b` evaluated once.
 - A function may never finish. If the compiler has to run one, for a type or a condition,
   and it takes too many steps, that is an error.
+
+## Patterns
+
+- The part before `=>`, or after `let`, is a pattern. A name fits anything and is always
+  new, even if a constant such as `true` has it. `_` fits anything too, and a literal such
+  as `0` fits only itself.
+- `(a, b)` takes a product apart, and `Type::name(a)` takes apart what the same call makes.
+- `match { p => a, q => b }` is a function that calls the first closure whose pattern fits.
+- The patterns of a `match` must cover every value, and so must the single pattern of a
+  closure or `let`. Otherwise it's an error.
+- A closure that can never be called, because earlier ones cover everything, is a warning.
 
 ## Arithmetic
 

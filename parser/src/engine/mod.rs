@@ -2,6 +2,7 @@ mod blocks;
 mod classes;
 mod conditionals;
 mod functions;
+mod matches;
 mod types;
 
 use crate::diagnostics::Diagnostics;
@@ -141,7 +142,7 @@ fn starts_expression(kind: TokenType) -> bool {
             | TokenType::Universe
             | TokenType::UniverseIdent { .. }
             | TokenType::Literal(_)
-            | TokenType::Keyword(Keyword::If)
+            | TokenType::Keyword(Keyword::If | Keyword::Match)
             | TokenType::Delimiter(Delimiter::ParLeft | Delimiter::CurlyLeft)
             | TokenType::Punct(
                 Punct::Plus
@@ -540,7 +541,12 @@ impl<'src> Parser<'src> {
                     Punct::Not => UnaryOp::Not,
                     _ => UnaryOp::Tilde,
                 };
-                let operand = self.expression(PREFIX, depth + 1)?;
+                // In `-1 => body` the pattern is `-1`, not `1`.
+                let operand = if op == UnaryOp::Minus && self.at_number_pattern() {
+                    self.primary(depth + 1)?
+                } else {
+                    self.expression(PREFIX, depth + 1)?
+                };
                 self.alloc(
                     ExprKind::Unary {
                         op,
@@ -791,6 +797,7 @@ impl<'src> Parser<'src> {
             TokenType::Punct(Punct::At) => self.action_block(depth)?,
             TokenType::Punct(Punct::ForAll) => self.for_all(depth)?,
             TokenType::Keyword(Keyword::If) => self.conditional(depth)?,
+            TokenType::Keyword(Keyword::Match) => self.match_function(depth)?,
             _ => self.primary(depth)?,
         };
         loop {

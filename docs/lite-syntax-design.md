@@ -48,7 +48,7 @@ Bool is not a special language type or keyword. Core source defines
 `const Bool := U1; const true: Bool := 1; const false: Bool := 0;` through ordinary
 language facilities. Comparison results are U1. Module/import/prelude loading
 rules remain deferred. Both fun and fn are ordinary identifiers. Const, type, class,
-instance, where, is, let, ret, if, then, and else are keywords.
+instance, where, is, let, ret, if, then, else, and match are keywords.
 
 ## Constants and local bindings
 
@@ -78,13 +78,19 @@ an enclosing comma, semicolon, closer, or EOF. Braces are only needed for severa
 steps. A closure can be an operand, so `1 + x => x` means `1 + (x => x)`; calling one
 immediately requires grouping. Function types use `->`.
 
-The pattern is a name, `_`, `()`, a tuple of patterns, or a call such as
-`Type::name(pattern)`, any of them in parentheses.
+The pattern is a name, `_`, `()`, a literal such as `0` or `-1`, a tuple of patterns, or
+a call such as `Type::name(pattern)`, any of them in parentheses. A name is always new,
+even if a constant such as `true` has it.
 In parentheses a pattern can also state its type: `(n: U24) => n + 1` or
 `(a: U24, _) => a`. Result types belong in the type of the name being defined. `_` is
 an error outside a pattern, and so is `: Type` in a tuple such as `(a: U24, b)`, although
 the expression around them is retained.
 Whether a pattern can fail to match, and duplicate names in one, are later checks.
+
+`match { 0 => 10, n => n }` joins closures into one function, which calls the first whose
+pattern fits its argument. It is used like any function: `match { ... }(value)`. Commas
+separate the closures, with an optional one at the end. The value can't come first, as in
+`match value { ... }`.
 
 Closures are first-class values with immutable by-value captures retained for as
 long as needed, including when returned. No capture annotations or user-facing
@@ -170,8 +176,7 @@ const missing: Option(U24) := Option::none();
 
 Each case takes its contents, so a case holding Unit is called with `()`. The same
 call is also a pattern, which takes a value apart: `let Point::new(x := a, y := _) := start;`.
-Which names a type has, and whether a pattern covers every case, are later checks.
-`match` isn't parsed yet.
+Which names a type has, and whether patterns cover every case, are later checks.
 
 Expected types supply the types of closure parameters and results. Local inference is monomorphic
 within the enclosing function body, including later-use constraints. Missing or
@@ -270,7 +275,7 @@ semicolons before a new `if`.
 
 The AST stores expressions and statements in separate arenas with ExprId and
 StmtId indices. Children must exist before parents, including across arenas.
-Closure, Block, and If are expression nodes. A pattern is an ordinary expression
+Closure, Match, Block, and If are expression nodes. A pattern is an ordinary expression
 node, checked when the binding or `=>` that uses it is parsed. If records its leading or trailing
 form, its keyword spans, and an optional else branch. Blocks retain an optional `@`
 span, ordered statements, and an optional final ExprId. `let name <- action;` is a
@@ -310,6 +315,9 @@ is reported, and the expression after it is retained.
 An expression that isn't a pattern is retained where one is required, with a diagnostic. Const, class, and instance are recovery boundaries for unclosed
 blocks so later file declarations survive. In file mode, a type declaration also ends an unclosed
 block when no matching block closer is ahead; those in balanced blocks remain local.
+
+Anything in `match { ... }` that isn't a closure is retained with a diagnostic. In
+`match value { ... }` the value is skipped.
 
 A missing `then` keeps the following branch. Unexpected text before a matching
 `then` is skipped. Missing conditions and branches become Error nodes. A stray

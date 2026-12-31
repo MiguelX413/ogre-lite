@@ -13,6 +13,10 @@ pub enum DiagnosticKind {
     ExpectedExpression,
     ExpectedMember,
     ExpectedPattern,
+    /// Something in `match { ... }` isn't a closure.
+    ExpectedClosure,
+    /// `match value { ... }`, where the brace should follow `match`.
+    ExpectedMatchBody,
     /// The class applied to a type, as in `Num(U24)`, is missing.
     ExpectedClassHead,
     ExpectedName,

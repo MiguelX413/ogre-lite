@@ -151,6 +151,23 @@ const Either := U24 ⨿ Bool;
 const number := Either::0(5);
 const flag := Either::1(true);
 
+# `match` joins closures into a function that calls the first whose pattern fits.
+const or_zero: Option(U24) -> U24 := match {
+    Option::none() => 0,
+    Option::some(n) => n,
+};
+const describe: I13 -> U3 := match {
+    -1 => 1,
+    0 => 2,
+    # A name fits anything, and so does `_`.
+    _ => 3,
+};
+const both: Option(U24) × Option(U24) -> U24 := match {
+    (Option::some(a), Option::some(b)) => a + b,
+    (a, b) => or_zero(a) + or_zero(b),
+};
+const matched := match { 0 => 1, _ => 0 }(5);
+
 const pass_action: IO(U24) -> (IO(U24) -> IO(Unit)) -> IO(Unit) := action => next => next(action);
 
 # `()` is an ordinary argument, passed by `answer()`.
@@ -286,6 +303,10 @@ const two_parameters: U24 -> U24 -> U24 := |x, y| x + y;
 const not_a_pattern: U24 -> U24 := x + 1 => x;
 const no_value: U24 := _;
 
+# The value is passed to a `match`, and its closures are separated by commas.
+const value_first: U24 -> U24 := x => match x { 0 => 1, n => n };
+const semicolons: U24 -> U24 := match { 0 => 1; n => n; };
+
 # Types use `×`, not commas: `(a: U24) × (b: U24)`.
 const named_pair: (a: U24, b: U24) -> U24 := (a, b) => a + b;
 
@@ -324,6 +345,6 @@ const cycle_b: U24 := cycle_a;
 ```
 
 Index syntax remains available from the existing expression grammar, but indexable
-types and their semantic protocols are not defined here. `match` isn't parsed yet.
+types and their semantic protocols are not defined here.
 Mutable captures, modules, and primitive
 conversions remain deferred.
