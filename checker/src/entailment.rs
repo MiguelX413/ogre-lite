@@ -65,6 +65,14 @@ impl Checker<'_> {
     }
     /// Whether an instance and an earlier one could both be for the same type.
     pub(crate) fn overlaps(&mut self, id: DeclarationId, instance: &Instance) -> bool {
+        if let Some((_, arguments)) = self.open_instance(instance)
+            && self.is_automatic(&Constraint {
+                class: instance.class,
+                arguments,
+            })
+        {
+            return true;
+        }
         for other in self.instances_of(instance.class) {
             if other == id {
                 return false;
@@ -122,13 +130,36 @@ impl Checker<'_> {
                 unclear => answer = answer.max(unclear),
             }
         }
-        let subject = constraint.arguments.last().map(|ty| self.force(ty));
-        let is_automatic = matches!(
-            subject.as_deref(),
-            Some(Value::Product(parts) | Value::Sum(parts)) if !parts.is_empty()
-        ) && self.is_automatic(constraint.class);
-        if answer == Answer::No && (is_automatic || self.has_unclear_instances) {
+        if self.is_automatic(constraint) {
+            return match self.all_parts_have(constraint, depth) {
+                Answer::Yes => Answer::Yes,
+                unclear => answer.max(unclear),
+            };
+        }
+        if answer == Answer::No && self.has_unclear_instances {
             answer = Answer::Later;
+        }
+        answer
+    }
+    /// Whether every part of a product or sum has a class, whatever the earlier parts are.
+    fn all_parts_have(&mut self, constraint: &Constraint, depth: usize) -> Answer {
+        let ty = constraint.arguments.last().map(|ty| self.force(ty));
+        let Some(Value::Product(parts) | Value::Sum(parts)) = ty.as_deref() else {
+            return Answer::No;
+        };
+        let mut answer = Answer::Yes;
+        for part in parts {
+            // A constrained type has the instances of the type under it.
+            let needed = Constraint {
+                class: constraint.class,
+                arguments: vec![self.unconstrained(&part.ty)],
+            };
+            match self.find_instance(&needed, depth + 1) {
+                Answer::Yes => {}
+                // One missing instance is enough.
+                Answer::No => return Answer::No,
+                unclear => answer = answer.max(unclear),
+            }
         }
         answer
     }

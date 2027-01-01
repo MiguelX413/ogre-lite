@@ -1,6 +1,6 @@
 //! Finds the classes that supply the operators of types other than integers.
 
-use crate::classes::{Constraint, DeclarationId};
+use crate::classes::Constraint;
 use crate::declarations::{Checker, PRELUDE};
 use crate::diagnostics::DiagnosticKind;
 use crate::entailment::Answer;
@@ -134,10 +134,17 @@ impl Checker<'_> {
         })?;
         Some(self.class_name(class).to_owned())
     }
-    /// Whether this is `Eq` or `Ord`, which the standard file will define for products and
-    /// sums.
-    pub(crate) fn is_automatic(&self, class: DeclarationId) -> bool {
-        class.file == PRELUDE && matches!(self.class_name(class), "Eq" | "Ord")
+    /// Whether this is about the `Eq` or `Ord` of a product or sum, which follows from its parts.
+    /// `Unit` has instances in the standard file.
+    pub(crate) fn is_automatic(&self, constraint: &Constraint) -> bool {
+        let class = constraint.class;
+        let ty = constraint.arguments.last().map(|ty| self.force(ty));
+        class.file == PRELUDE
+            && matches!(self.class_name(class), "Eq" | "Ord")
+            && matches!(
+                ty.as_deref(),
+                Some(Value::Product(parts) | Value::Sum(parts)) if !parts.is_empty()
+            )
     }
 
     /// A type for each argument of a class, called what the class calls it.

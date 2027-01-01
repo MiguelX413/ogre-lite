@@ -39,10 +39,12 @@ class Mul: $ -> $ := T => ((*): T -> T -> T) × (one: T);
 /// Types that work like numbers.
 class Num: (T: $) where T is Add && T is Sub && T is Mul -> $ := _ => Unit;
 
-/// Types with `==`. `a != b` always means `!(a == b)`.
+/// Types with `==`. `a != b` always means `!(a == b)`. Products and sums have it if all their
+/// parts do. They are equal if they have the same case and all their parts are equal.
 class Eq: $ -> $ := T => ((==): T -> T -> Bool);
 
-/// Types with an order. `<`, `>` and `>=` follow from `<=`.
+/// Types with an order. `<`, `>` and `>=` follow from `<=`. Products and sums have it if all their
+/// parts do. The first part that differs decides, and earlier cases of a sum come first.
 class Ord: (T: $) where T is Eq -> $ := T => ((<=): T -> T -> Bool);
 
 # The compiler supplies the operators of integers, so these don't call themselves. `U0`, `I0` and `I1`
@@ -110,3 +112,6 @@ instance Eq(Unit) := (
 instance Ord(Unit) := (
     (<=) := _ => _ => true
 );
+
+instance ∀T where T is Eq. Eq(Option(T));
+instance ∀T where T is Ord. Ord(Option(T));

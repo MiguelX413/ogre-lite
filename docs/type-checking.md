@@ -272,6 +272,10 @@ that the type has:
 - Numbers always use the operators of the compiler. A type with conditions, such as `Nat`, has the
   instances of the type under them.
 - `-x`, `+x` and `~x` only work on numbers.
+- The compiler supplies `Eq` and `Ord` for products and sums whose parts all have them, so
+  `instance Eq(U8 × U8)` is an error. `type Point := U8 × U8;` still needs `instance Eq(Point);`.
+- `(n: Nat) × U(n)` has both too, because every `U(n)` does. Its second parts are only compared
+  if the first ones are equal, and then both are of the same type.
 
 The compiler can't compute the operations of an instance yet.
 
@@ -297,8 +301,6 @@ The compiler never runs actions, so their results can't be used in types.
 
 ## Not checked yet
 
-- `==` and `<` on products and sums, unless someone wrote an instance. Later they will work
-  whenever they work on all the parts.
 - Conditions about values in `∀`, as in `∀(n: Nat) where n != 0.`
 - Generic code used with a type such as `(n: Nat) × U(n)`, whose values have different layouts.
 - `(/)`, `(%)` and `U8::from` as functions, unless `from` always fits. They need a proof for every

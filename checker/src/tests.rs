@@ -1809,10 +1809,10 @@ fn operators_need_an_instance() {
             ("`Meters` has no instance of `Mul`", "Num(Meters)"),
         ),
         (
-            "instance Eq(U8 × U8);",
+            "instance Add(U8 × U8);",
             (
                 "`U8 × U8` isn't a `type`, so it has no contents to take this from",
-                "Eq(U8 × U8)",
+                "Add(U8 × U8)",
             ),
         ),
         (
@@ -1858,14 +1858,84 @@ fn operators_need_an_instance() {
 }
 
 #[test]
+fn products_and_sums_are_compared_by_their_parts() {
+    for source in [
+        "const a := (1, 2) == (1, 2); const b := (1, (2, ())) < (3, (4, ()));",
+        "const f: ((x: U8) × (y: I8)) -> Bool := p => p == p && p != p && p < p && p >= p;",
+        "const f: ((a: U8) ⨿ (b: U8 × Int)) -> Bool := s => s == s && s <= s;",
+        "const f: Option(Option(U8)) -> Bool := o => o == o && o < Option::none();",
+        "const f: ∀T where T is Ord. T × Option(T) -> Bool := p => p == p && p < p;",
+        "const same: ∀T where T is Eq. T -> T -> Bool := a => b => a == b; const a := same((1, 2))((3, 4));",
+        // A later part is compared only if the earlier ones are equal.
+        "const f: ((n: Nat) × U(n)) -> Bool := p => p == p && p < p;",
+        "const f: ((n: Nat) × ((m: U(n)) where m > 0)) -> Bool := p => p == p;",
+        "type List := (nil: Unit) ⨿ (cons: U8 × List); instance Eq(List); instance Ord(List);
+        const f: List -> Bool := l => l == l && l < l;",
+        "type Tree: $ -> $ := T => (leaf: Unit) ⨿ (node: Tree(T) × T × Tree(T));
+        instance ∀T where T is Eq. Eq(Tree(T)); const f: Tree(U8 × U8) -> Bool := t => t == t;",
+        "const a: U(if (U8 × (U8 -> U8)) is Eq then 3 else 9) := 511;",
+    ] {
+        assert_problems(source, &[]);
+    }
+    for (source, problem) in [
+        (
+            "const f: ((U8 -> U8) × U8) -> Bool := p => p == p;",
+            ("`(U8 -> U8) × U8` has no instance of `Eq`", "p == p"),
+        ),
+        (
+            "const f: ((a: U8) ⨿ (b: U8 -> U8)) -> Bool := s => s < s;",
+            (
+                "`(a: U8) ⨿ (b: U8 -> U8)` has no instance of `Ord`",
+                "s < s",
+            ),
+        ),
+        (
+            "type Meters := U8; const f: (Meters × U8) -> Bool := p => p == p;",
+            ("`Meters × U8` has no instance of `Eq`", "p == p"),
+        ),
+        (
+            "const f: ∀T where T is Eq. T × T -> Bool := p => p < p;",
+            ("`T × T` has no instance of `Ord`", "p < p"),
+        ),
+        (
+            "const f: ((T: $) × T) -> Bool := p => p == p;",
+            ("`(T: $) × T` has no instance of `Eq`", "p == p"),
+        ),
+        (
+            "const f: ∀T. Option(T) -> Bool := o => o == o;",
+            ("`Option(T)` has no instance of `Eq`", "o == o"),
+        ),
+        (
+            "instance Eq(U8 × U8) := ((==) := _ => _ => true);",
+            (
+                "another instance could be for the same type, and there can only be one",
+                "Eq(U8 × U8)",
+            ),
+        ),
+    ] {
+        assert_problems(source, &[problem]);
+    }
+}
+
+#[test]
 fn the_standard_file_has_no_problems() {
-    // Only there does the compiler supply an instance.
+    // Only there does the compiler supply instances. In a copy, these are other classes.
     assert_problems(
         resolver::prelude().source(),
-        &[(
-            "`IO` isn't a `type`, so it has no contents to take this from",
-            "Monad(IO)",
-        )],
+        &[
+            (
+                "`IO` isn't a `type`, so it has no contents to take this from",
+                "Monad(IO)",
+            ),
+            (
+                "`(none: Unit) ⨿ (some: T)` has no instance of `Eq`",
+                "∀T where T is Eq. Eq(Option(T))",
+            ),
+            (
+                "`(none: Unit) ⨿ (some: T)` has no instance of `Ord`",
+                "∀T where T is Ord. Ord(Option(T))",
+            ),
+        ],
     );
 }
 
