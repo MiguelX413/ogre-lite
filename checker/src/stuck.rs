@@ -50,6 +50,10 @@ pub(crate) enum Step {
     Promised(ValueRef, ValueRef),
     /// A part of a product, by position.
     Part(ValueRef, usize),
+    /// The position of the case of a sum. Only proofs use this and `Contents`.
+    Tag(ValueRef),
+    /// What a value of a sum contains if it has a certain case.
+    Contents(ValueRef, usize),
     Convert {
         conversion: Conversion,
         from: ValueRef,
@@ -75,6 +79,8 @@ impl Step {
                 condition: value, ..
             }
             | Self::Part(value, _)
+            | Self::Tag(value)
+            | Self::Contents(value, _)
             | Self::Promised(value, _)
             | Self::Convert {
                 argument: value, ..
@@ -122,7 +128,8 @@ impl Step {
                     ..
                 },
             ) => continues_if == other,
-            (Self::Part(_, index), Self::Part(_, other)) => index == other,
+            (Self::Part(_, index), Self::Part(_, other))
+            | (Self::Contents(_, index), Self::Contents(_, other)) => index == other,
             (
                 Self::Convert { conversion, .. },
                 Self::Convert {
@@ -130,6 +137,7 @@ impl Step {
                 },
             ) => conversion == other,
             (Self::Not(_), Self::Not(_))
+            | (Self::Tag(_), Self::Tag(_))
             | (Self::If { .. }, Self::If { .. })
             | (Self::Call { .. }, Self::Call { .. }) => true,
             _ => false,

@@ -405,7 +405,22 @@ fn conditions_of_types_are_proven_and_used() {
         "const f: NonZero -> Option(U8) := n => U8::checked_from(n); const g: NonZero -> U24 := n => U24::from(n);",
         // Products are compared part by part.
         "const f: (p: U8 × U8) where p != (0, 0) -> U8 := _ => 1; const a := f((1, 0));",
-        "const f: U8 × U8 -> U8 := p => if p.1 > 0 && p == (p.0, 0) then 1 / p.1 else 2;",
+        "const f: (p: U8 × U8) where p != (0, 0) -> U8 := p => if p.0 == 0 then 100 / p.1 else 100 / p.0;",
+        "const f: U8 × U8 -> U8 × U8 -> U8 × U8 -> Unit := p => q => r => {
+            claim p == p && p <= p && (p <= q || q <= p);
+            if p <= q && q <= r then { claim p <= r; } else { };
+            if p <= q && q <= p then { claim p == q; } else { };
+        };",
+        "const f: ((n: Nat) × U(n)) -> Unit := p => { claim p == p; };",
+        // In a sum, the case is compared first.
+        "const f: Option(U8) -> Option(U8) -> Unit := a => b => {
+            claim a == a && a <= a && Option::none() <= a;
+            if a == b then { claim b == a && !(a < b); } else { claim a < b || b < a; };
+            if a == Option::none() then { claim a != Option::some(1); } else { };
+        };",
+        // This goes on forever, but each value is still equal to itself.
+        "type List := (nil: Unit) ⨿ (cons: U8 × List); instance Eq(List); instance Ord(List);
+        const f: List -> Unit := l => { claim l == l && l <= l; };",
         // So can the conditions of a part use earlier parts.
         "type Range2 := (low: U8) × (high: (high: U8) where high > low);
          const f: Range2 -> U8 := r => 100 / (r.high - r.low);
@@ -444,6 +459,46 @@ fn conditions_of_types_are_proven_and_used() {
         }(o);",
     ] {
         assert_constraint_problems(source, &[]);
+    }
+}
+
+#[test]
+fn comparisons_follow_from_their_parts() {
+    assert_constraint_problems(
+        "const f: (o: Option(U8)) where o != Option::none() -> U8 := match { Option::some(x) => x };",
+        &[],
+    );
+    for (source, problem) in [
+        (
+            "const f: U8 × U8 -> U8 × U8 -> Unit := p => q => { if p.0 == q.0 then { claim p == q; } else { }; };",
+            "this claim can't be proven",
+        ),
+        (
+            "const f: Option(U8) -> Option(U8) -> Unit := a => b => { if a <= b then { claim a < b; } else { }; };",
+            "this claim can't be proven",
+        ),
+        // An instance doesn't have to follow any laws yet.
+        (
+            "type M := U8; instance Eq(M) := ((==) := M::new(a) => M::new(b) => a < b);
+            const f: Option(M) -> Unit := o => { claim o == o; };",
+            "this claim can't be proven",
+        ),
+        (
+            "type M := U8; instance Eq(M) := ((==) := M::new(a) => M::new(b) => a < b);
+            type List := (nil: Unit) ⨿ (cons: M × List); instance Eq(List);
+            const f: List -> Unit := l => { claim l == l; };",
+            "this claim can't be proven",
+        ),
+        (
+            "type M := U8; instance Eq(M) := ((==) := _ => _ => false); const f: M -> U8 := m => { claim m == m; 1 };",
+            "this claim is false",
+        ),
+        (
+            "const f: ∀T where T is Eq. T -> U8 := x => { claim x == x; 1 };",
+            "this claim can't be proven",
+        ),
+    ] {
+        assert_constraint_problems(source, &[problem]);
     }
 }
 
@@ -495,15 +550,6 @@ fn values_must_meet_the_conditions_of_their_type() {
         (
             "const f: (p: U8 × U8) where p != (0, 0) -> U8 := _ => 1; const a := f((0, 0));",
             "this doesn't meet the condition of `(p: U8 × U8) where p != (0, 0)`",
-        ),
-        // An instance doesn't have to follow any laws yet.
-        (
-            "type M := U8; instance Eq(M) := ((==) := _ => _ => false); const f: M -> U8 := m => { claim m == m; 1 };",
-            "this claim is false",
-        ),
-        (
-            "const f: ∀T where T is Eq. T -> U8 := x => { claim x == x; 1 };",
-            "this claim can't be proven",
         ),
         (
             "const p: (a: U8) × ((b: U8) where b <= a) := (a := 1, 2);",

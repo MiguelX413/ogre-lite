@@ -1,6 +1,7 @@
 //! Values that work for whatever the names after `∀` stand for, and types in which those names
 //! are replaced while something is computed.
 
+use crate::cases::{contents_in, tag_of};
 use crate::classes::Constraint;
 use crate::constraints::{Constrained, part_of};
 use crate::declarations::Checker;
@@ -333,6 +334,10 @@ impl Checker<'_> {
             }
             // What the type says was only there because the value wasn't known.
             Step::Promised(value, _) => self.replace(value, environment),
+            Step::Tag(value) => Ok(tag_of(&self.replace(value, environment)?)),
+            Step::Contents(value, case) => {
+                Ok(contents_in(&self.replace(value, environment)?, *case))
+            }
             Step::Part(value, index) => Ok(part_of(&self.replace(value, environment)?, *index)),
             Step::Convert {
                 conversion,

@@ -82,6 +82,10 @@ impl Checker<'_> {
                 if !matches!(*found, Value::Later) {
                     return Ok(found);
                 }
+                // Looking at the parts has no end for a type that contains itself.
+                if self.is_same_value(left, right) && self.has_clear_order(&constraint) {
+                    return Ok(Rc::new(boolean(true)));
+                }
                 break;
             }
             match self.source(&constraint, operator_name(operator))? {
@@ -105,7 +109,7 @@ impl Checker<'_> {
     }
     /// The class that an operator uses. In a type, this can be needed before the operator is
     /// checked.
-    fn supplier(&mut self, operand: &Operand, operator: Operator) -> Option<Constraint> {
+    pub(crate) fn supplier(&mut self, operand: &Operand, operator: Operator) -> Option<Constraint> {
         if let Some(constraint) = &operand.constraint {
             return Some(Constraint::clone(constraint));
         }
@@ -179,6 +183,18 @@ impl Checker<'_> {
             return Ok(Source::Value(Rc::clone(value)));
         }
         Ok(Source::Open)
+    }
+    /// The contents of a type that takes over their instance.
+    pub(crate) fn inherits_from(&mut self, constraint: &Constraint) -> Option<Constraint> {
+        let (id, _) = self.instance_for(constraint)?;
+        let declaration = &self.sources[id.file].declarations[id.index];
+        if !matches!(declaration, Declaration::Inherited(_)) {
+            return None;
+        }
+        match self.inherited(constraint) {
+            Ok(Source::Inherited(contents)) => Some(contents),
+            _ => None,
+        }
     }
     fn inherited(&mut self, constraint: &Constraint) -> Result<Source, Stop> {
         let mut constraint = constraint.clone();
@@ -282,7 +298,7 @@ impl Checker<'_> {
         }
         Ok(result)
     }
-    fn compare_part(
+    pub(crate) fn compare_part(
         &mut self,
         is_equality: bool,
         ty: &ValueRef,

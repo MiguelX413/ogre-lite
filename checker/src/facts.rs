@@ -38,6 +38,8 @@ pub(crate) struct Terms {
     unknowns: Vec<Option<ValueRef>>,
     values: usize,
     branches: usize,
+    /// How many sums are being looked into.
+    cases: usize,
     saw_later: bool,
     /// The values whose type is being looked at.
     promises: Vec<ValueRef>,
@@ -53,6 +55,15 @@ impl Terms {
             self.promises.push(Rc::clone(value));
         }
         is_new
+    }
+    /// Starts to look at the cases of a sum, unless there are too many around it.
+    pub(crate) fn enter_cases(&mut self, limit: usize) -> bool {
+        let is_possible = self.cases < limit && self.values < MAX_VALUES;
+        self.cases += usize::from(is_possible);
+        is_possible
+    }
+    pub(crate) fn leave_cases(&mut self) {
+        self.cases -= 1;
     }
     pub(crate) fn end_promise(&mut self) {
         self.promises.pop();
@@ -183,6 +194,18 @@ impl Checker<'_> {
                     let right = self.number(terms, Ok(Rc::clone(right)), ty, &mut known);
                     known.push(comparison(*op, left, &right, holds));
                     return Formula::All(known);
+                }
+                Step::Binary {
+                    operator: operator @ Operator::Comparison(_),
+                    operand,
+                    left,
+                    right,
+                } => {
+                    let compared = (operand, *operator);
+                    if let Some(formula) = self.compare_cases(terms, compared, [left, right], holds)
+                    {
+                        return formula;
+                    }
                 }
                 Step::Short {
                     continues_if,

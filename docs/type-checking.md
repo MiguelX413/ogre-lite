@@ -286,7 +286,10 @@ const small: U(if twice(size) == 144 then 3 else 9) := 7;    # a `U3`
 ```
 
 - What each `∀` name stands for is known in every call, so `+` and `T::zero` use the right instance.
-- Nothing is known about `==` for a `T` that is only an argument, not even that `x == x`.
+- Proofs know that products are equal if all their parts are, and sums if they have the same case
+  with equal contents. After `if p != (0, 0)`, `p.0` and `p.1` can't both be 0.
+- Nothing is known about `==` for a `T` that is only an argument, not even that `x == x`. An
+  instance could say something else.
 
 ## Actions
 
