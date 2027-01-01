@@ -5,7 +5,7 @@ use crate::arithmetic::{Formula, Linear, is_impossible};
 use crate::conversions::Conversion;
 use crate::declarations::Checker;
 use crate::evaluate::Stop;
-use crate::operators::{boolean_type, truth};
+use crate::operators::{Operand, boolean_type, truth};
 use crate::stuck::Step;
 use crate::value::{EntryKind, Environment, Lazy, Value, ValueRef};
 use ast::{BinaryOp, ComparisonOp, ExprId, Operator};
@@ -174,7 +174,7 @@ impl Checker<'_> {
                 }
                 Step::Binary {
                     operator: Operator::Comparison(op),
-                    ty,
+                    operand: Operand { ty: Some(ty), .. },
                     left,
                     right,
                 } if self.force(ty).has_numbers() => {
@@ -277,7 +277,7 @@ impl Checker<'_> {
             }
             Step::Binary {
                 operator: Operator::Binary(op),
-                ty,
+                operand: Operand { ty: Some(ty), .. },
                 left,
                 right,
             } => self.stuck_operator_number(terms, value, *op, ty, [left, right], known),

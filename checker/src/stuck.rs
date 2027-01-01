@@ -2,6 +2,7 @@
 
 use crate::conversions::Conversion;
 use crate::declarations::Checker;
+use crate::operators::Operand;
 use crate::value::{Entry, EntryKind, Environment, Lazy, Value, ValueRef};
 use ast::Operator;
 use std::rc::Rc;
@@ -22,7 +23,7 @@ pub(crate) enum Step {
     /// An operator other than `&&` and `||`, on two values of a type.
     Binary {
         operator: Operator,
-        ty: ValueRef,
+        operand: Operand,
         left: ValueRef,
         right: ValueRef,
     },
@@ -94,7 +95,8 @@ impl Step {
     }
     fn types(&self) -> Vec<ValueRef> {
         match self {
-            Self::Binary { ty, .. } | Self::Negate { ty, .. } => vec![Rc::clone(ty)],
+            Self::Binary { operand, .. } => operand.ty.iter().cloned().collect(),
+            Self::Negate { ty, .. } => vec![Rc::clone(ty)],
             Self::Convert { from, to, .. } => vec![Rc::clone(from), Rc::clone(to)],
             _ => Vec::new(),
         }
@@ -103,11 +105,15 @@ impl Step {
     fn is_like(&self, other: &Self) -> bool {
         match (self, other) {
             (
-                Self::Binary { operator, .. },
                 Self::Binary {
-                    operator: other, ..
+                    operator, operand, ..
                 },
-            ) => operator == other,
+                Self::Binary {
+                    operator: other,
+                    operand: other_operand,
+                    ..
+                },
+            ) => operator == other && operand.class() == other_operand.class(),
             (Self::Negate { inverts, .. }, Self::Negate { inverts: other, .. }) => inverts == other,
             (
                 Self::Short { continues_if, .. },
@@ -189,12 +195,16 @@ impl Checker<'_> {
         }
         value
     }
-    fn is_same_inner(&mut self, left: &Value, right: &Value) -> bool {
-        match (left, right) {
+    fn is_same_inner(&mut self, left: &ValueRef, right: &ValueRef) -> bool {
+        match (&**left, &**right) {
             (Value::Number(left), Value::Number(right)) => left == right,
             (Value::Variable(left), Value::Variable(right)) => left == right,
             (Value::Constructor(left), Value::Constructor(right)) => left == right,
-            (Value::Conversion(left), Value::Conversion(right)) => left == right,
+            (Value::Generic(left), Value::Generic(right)) => {
+                left.at == right.at
+                    && left.names == right.names
+                    && self.is_same_environment(&left.environment, &right.environment)
+            }
             (Value::Stuck(left), Value::Stuck(right)) => self.is_same_step(&left.step, &right.step),
             (Value::Tuple(left), Value::Tuple(right)) => {
                 let mut pairs = left.iter().zip(right);
@@ -236,7 +246,18 @@ impl Checker<'_> {
                     closures: other_at,
                     environment: other,
                 },
+            )
+            | (
+                Value::Conversion { at, environment },
+                Value::Conversion {
+                    at: other_at,
+                    environment: other,
+                },
             ) => at == other_at && self.is_same_environment(environment, other),
+            // What a name after `∀` stands for.
+            _ if left.is_type() && right.is_type() => {
+                self.is_same(&[Rc::clone(left)], &[Rc::clone(right)])
+            }
             _ => false,
         }
     }
@@ -275,6 +296,9 @@ impl Checker<'_> {
                     && self.is_same_environment(environment, other)
             }
             (Lazy::Named(left, _), Lazy::Named(right, _)) => left == right,
+            (Lazy::Replaced(left, environment), Lazy::Replaced(right, other)) => {
+                self.is_same_lazy(left, right) && self.is_same_environment(environment, other)
+            }
             _ => false,
         }
     }

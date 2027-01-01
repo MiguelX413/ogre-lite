@@ -232,8 +232,8 @@ type Range := (low: U8) × (high: (high: U8) where high >= low);
   `const same := identity;`, which has to state a type, generic or not.
 - Two `∀` types are equal when only their names differ.
 
-The compiler can't compute operators on a width that isn't known, so a generic function that
-uses them can't be called where a type or a proof needs its result yet.
+Inside a generic function, proofs know nothing about `a + b` on a width that isn't known. A call
+with a known width can be computed.
 
 ## Classes and instances
 
@@ -277,7 +277,16 @@ that the type has:
 - `(n: Nat) × U(n)` has both too, because every `U(n)` does. Its second parts are only compared
   if the first ones are equal, and then both are of the same type.
 
-The compiler can't compute the operations of an instance yet.
+The compiler can compute the operations of every instance, so types and conditions can use them:
+
+```ogre
+const twice: ∀T where T is Add. T -> T := x => x + x;
+const size: U8 := 200;
+const small: U(if twice(size) == 144 then 3 else 9) := 7;    # a `U3`
+```
+
+- What each `∀` name stands for is known in every call, so `+` and `T::zero` use the right instance.
+- Nothing is known about `==` for a `T` that is only an argument, not even that `x == x`.
 
 ## Actions
 

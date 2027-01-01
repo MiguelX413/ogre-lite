@@ -252,6 +252,7 @@ impl Checker<'_> {
             ));
         };
         self.refer(self.at(id), operation.origin);
+        self.note_supplier(id, &constraint);
         self.require_instance(constraint, span);
         Some(operation.ty)
     }
@@ -290,6 +291,7 @@ impl Checker<'_> {
         }
         let (constraint, answer, operation) = found.pop()?;
         self.refer(self.at(id), operation.origin);
+        self.note_supplier(id, &constraint);
         if answer == Answer::Later {
             self.note_later(span);
         } else {

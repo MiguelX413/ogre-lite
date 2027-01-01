@@ -18,6 +18,7 @@
 mod actions;
 mod arithmetic;
 mod blocks;
+mod choices;
 mod classes;
 mod constraints;
 mod conversions;
@@ -38,6 +39,7 @@ mod matches;
 mod members;
 mod names;
 mod numbers;
+mod operations;
 mod operators;
 mod patterns;
 mod problems;

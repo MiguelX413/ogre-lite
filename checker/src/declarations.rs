@@ -1,4 +1,5 @@
 use crate::Checked;
+use crate::choices::Choices;
 use crate::classes::{Class, Constraint, DeclarationId, Instance};
 use crate::conversions::Converted;
 use crate::dependent::Dependent;
@@ -87,6 +88,10 @@ pub(crate) struct Checker<'a> {
     pub(crate) members: HashMap<Location, Target>,
     /// The types that operators work on, by the expression with the operator.
     pub(crate) operands: HashMap<Location, ValueRef>,
+    /// The classes that supply the operators and members of types, by the whole expression.
+    pub(crate) suppliers: HashMap<Location, Rc<Constraint>>,
+    /// What was decided about `∀`, by expression.
+    pub(crate) choices: HashMap<Location, Rc<Choices>>,
     /// The constrained types of expressions, which are otherwise treated as the type under
     /// the conditions.
     pub(crate) promised: HashMap<Location, ValueRef>,
@@ -139,6 +144,8 @@ impl<'a> Checker<'a> {
             referents: HashMap::new(),
             members: HashMap::new(),
             operands: HashMap::new(),
+            suppliers: HashMap::new(),
+            choices: HashMap::new(),
             promised: HashMap::new(),
             converted: HashMap::new(),
             arguments: HashMap::new(),

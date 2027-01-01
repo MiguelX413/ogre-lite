@@ -127,7 +127,8 @@ impl Checker<'_> {
         {
             let value = self.attempt(|checker| {
                 let argument = checker.evaluate(checker.at(argument), environment)?;
-                checker.convert(at, kind, &argument).map(Rc::new)
+                let converted = checker.convert_at(at, environment, &argument);
+                converted.map(Rc::new)
             });
             self.prove_meets(&constrained, span, value, environment);
         }

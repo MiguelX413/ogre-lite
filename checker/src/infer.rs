@@ -121,7 +121,7 @@ impl Checker<'_> {
     /// The type that an expression can be used with. Conditions are remembered separately,
     /// since operations work on the type under them.
     fn inferred(&mut self, id: ExprId, ty: ValueRef) -> ValueRef {
-        let ty = self.instantiate(ty, self.span(id));
+        let ty = self.instantiate(id, ty);
         self.note_member(self.at(id), &ty);
         if !matches!(*self.normal(&ty), Value::Where(_)) {
             return ty;
@@ -218,7 +218,7 @@ impl Checker<'_> {
                 }
                 // A chain has either `==` and `!=`, or the others, so they share an operation.
                 if let Some(link) = links.first() {
-                    self.operand(id, &ty, self.supplied(Operator::Comparison(link.op)));
+                    self.operand(id, &ty, self.supplied(id, Operator::Comparison(link.op)));
                 }
                 boolean_type()
             }

@@ -23,7 +23,7 @@ pub(crate) enum ObligationKind {
     /// The type must have an operator that only integers have.
     Computed(NumberOperator),
     /// The type must have an operator, given the classes that are known where it is used.
-    Supplied(Operator, Rc<Vec<Constraint>>),
+    Supplied(Operator, ExprId, Rc<Vec<Constraint>>),
     /// The patterns must cover every value of the type.
     Covered(Vec<ExprId>),
     /// The type of a result that nothing uses.
@@ -119,9 +119,9 @@ impl Checker<'_> {
             match kind {
                 ObligationKind::Holds(number) => self.check_number(&ty, span, &number),
                 ObligationKind::Computed(operator) => self.check_operator(&ty, span, operator),
-                ObligationKind::Supplied(operator, assumptions) => {
+                ObligationKind::Supplied(operator, id, assumptions) => {
                     let outer = std::mem::replace(&mut self.context.assumptions, assumptions);
-                    self.check_supplied(&ty, span, operator);
+                    self.check_supplied(id, &ty, span, operator);
                     self.context.assumptions = outer;
                 }
                 ObligationKind::Covered(ids) => patterns.push((ty, span, ids)),

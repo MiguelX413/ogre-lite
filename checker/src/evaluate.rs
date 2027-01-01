@@ -7,11 +7,11 @@ use crate::dependent::Dependent;
 use crate::entailment::Answer;
 use crate::layouts::PartBody;
 use crate::members::Target;
-use crate::operators::{boolean, truth};
+use crate::operators::boolean;
 use crate::patterns::Fit;
 use crate::stuck::Step;
 use crate::value::{Environment, Lazy, Location, NewType, Part, Value, ValueRef, Variable};
-use ast::{CompoundOp, Declaration, ExprId, ExprKind};
+use ast::{CompoundOp, Declaration, ExprId, ExprKind, MemberName};
 use num_bigint::Sign;
 use resolver::{Builtin, Definition};
 use std::rc::Rc;
@@ -63,9 +63,12 @@ impl Checker<'_> {
         if !self.step() {
             return Err(Stop::TooManySteps);
         }
+        if let Some(choices) = self.choices.get(&at).cloned() {
+            return crate::grow(|| self.evaluate_with_choices(at, &choices, environment));
+        }
         crate::grow(|| self.evaluate_inner(at, environment))
     }
-    fn evaluate_inner(
+    pub(crate) fn evaluate_inner(
         &mut self,
         at: Location,
         environment: &Environment,
@@ -133,7 +136,9 @@ impl Checker<'_> {
                     _ => Value::Later,
                 }
             }
-            ExprKind::Associated { .. } => self.evaluate_associated(at),
+            ExprKind::Associated { member, .. } => {
+                return self.evaluate_associated(at, member.as_ref(), environment);
+            }
             ExprKind::Match { .. } => Value::Match {
                 closures: at,
                 environment: environment.clone(),
@@ -141,6 +146,7 @@ impl Checker<'_> {
             ExprKind::Operator { .. } => Value::Operator {
                 operator: at,
                 first: None,
+                environment: environment.clone(),
             },
             ExprKind::Is { ty, class, .. } => {
                 return self.evaluate_is(inner(*ty), inner(*class), environment);
@@ -231,13 +237,27 @@ impl Checker<'_> {
         }))
     }
     /// Evaluates `Type::member`.
-    fn evaluate_associated(&self, at: Location) -> Value {
-        match self.members.get(&at) {
+    fn evaluate_associated(
+        &mut self,
+        at: Location,
+        member: Option<&MemberName<'_>>,
+        environment: &Environment,
+    ) -> Result<ValueRef, Stop> {
+        if let Some(constraint) = self.suppliers.get(&at).cloned()
+            && let Some(member) = member
+        {
+            let constraint = self.replace_constraint(&constraint, environment)?;
+            return self.operation_value(constraint, member.text);
+        }
+        Ok(Rc::new(match self.members.get(&at) {
             Some(Target::New) => Value::Constructor(None),
             Some(Target::Case(index)) => Value::Constructor(Some(*index)),
-            Some(Target::Convert(_)) => Value::Conversion(at),
+            Some(Target::Convert(_)) => Value::Conversion {
+                at,
+                environment: environment.clone(),
+            },
             Some(Target::Part(_)) | None => Value::Later,
-        }
+        }))
     }
     fn evaluate_if(
         &mut self,
@@ -246,21 +266,8 @@ impl Checker<'_> {
         environment: &Environment,
     ) -> Result<ValueRef, Stop> {
         let condition = self.evaluate(condition, environment)?;
-        match truth(&self.force(&condition)) {
-            Some(true) => self.evaluate(then_branch, environment),
-            Some(false) => self.evaluate(else_branch, environment),
-            None => {
-                let branch = |at| Lazy::Waiting(at, environment.clone());
-                Ok(Rc::new(
-                    Step::If {
-                        condition,
-                        then_branch: branch(then_branch),
-                        else_branch: branch(else_branch),
-                    }
-                    .into(),
-                ))
-            }
-        }
+        let branch = |at| Lazy::Waiting(at, environment.clone());
+        self.either(condition, branch(then_branch), branch(else_branch))
     }
     fn evaluate_parts(
         &mut self,
@@ -394,6 +401,10 @@ impl Checker<'_> {
                 value,
                 environment,
             } => self.evaluate_part_of(*name, *pattern, *value, environment),
+            Lazy::Replaced(lazy, environment) => {
+                let value = self.compute_lazy(lazy)?;
+                self.replace(&value, environment)
+            }
             Lazy::Named(name, lazy) => {
                 let value = self.compute_lazy(lazy)?;
                 let is_unclear = match &*value {
@@ -526,12 +537,8 @@ impl Checker<'_> {
                 index: *index,
                 contents: Rc::clone(argument),
             },
-            Value::Conversion(at) => {
-                let Some(Target::Convert(conversion)) = self.members.get(at) else {
-                    return Ok(Rc::new(Value::Later));
-                };
-                self.convert(*at, *conversion, argument)?
-            }
+            Value::Conversion { at, environment } => self.convert_at(*at, environment, argument)?,
+            Value::Generic(_) => return self.choose_value(&function, argument),
             Value::New {
                 definition,
                 arguments,
@@ -568,18 +575,22 @@ impl Checker<'_> {
             Value::Operator {
                 operator,
                 first: None,
+                environment,
             } => Value::Operator {
                 operator: *operator,
                 first: Some(Rc::clone(argument)),
+                environment: environment.clone(),
             },
             Value::Operator {
                 operator,
                 first: Some(first),
+                environment,
             } => {
                 let ExprKind::Operator { op, .. } = self.kind(*operator) else {
                     return Ok(Rc::new(Value::Later));
                 };
-                self.compute(*operator, *op, first, argument)?
+                let operand = self.operand_at(*operator, environment)?;
+                return self.compute(&operand, *op, first, argument);
             }
             Value::Variable(_) | Value::Apply { .. } | Value::Meta(_) => Value::Apply {
                 function: Rc::clone(&function),

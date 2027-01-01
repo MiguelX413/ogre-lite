@@ -141,6 +141,22 @@ impl Checker<'_> {
         }
         answer
     }
+    /// The instance of a type that someone wrote, and what its names stand for.
+    pub(crate) fn instance_for(
+        &mut self,
+        constraint: &Constraint,
+    ) -> Option<(DeclarationId, Environment)> {
+        for id in self.instances_of(constraint.class) {
+            let first = self.metas.len();
+            if let Some(instance) = self.instances.get(&id).cloned()
+                && let Some((environment, arguments)) = self.open_instance(&instance)
+                && self.compare(&arguments, &constraint.arguments, first) == Answer::Yes
+            {
+                return Some((id, environment));
+            }
+        }
+        None
+    }
     /// Whether every part of a product or sum has a class, whatever the earlier parts are.
     fn all_parts_have(&mut self, constraint: &Constraint, depth: usize) -> Answer {
         let ty = constraint.arguments.last().map(|ty| self.force(ty));

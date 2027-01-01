@@ -1,5 +1,6 @@
 //! Checks `∀`, and picks what it stands for at each use.
 
+use crate::choices::Choices;
 use crate::classes::Constraint;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
@@ -10,7 +11,6 @@ use crate::numbers::ObligationKind;
 use crate::value::{Environment, ForAll, Lazy, Location, Value, ValueRef, Variable};
 use ast::{ExprId, ExprKind};
 use std::rc::Rc;
-use syntax::Span;
 
 /// What comes between `∀` and the dot.
 pub(crate) struct Quantified {
@@ -152,7 +152,8 @@ impl Checker<'_> {
         (body, constraints)
     }
     /// Leaves open what each leading `∀` stands for, to be decided by how the value is used.
-    pub(crate) fn instantiate(&mut self, ty: ValueRef, span: Span) -> ValueRef {
+    pub(crate) fn instantiate(&mut self, id: ExprId, ty: ValueRef) -> ValueRef {
+        let span = self.span(id);
         let mut ty = ty;
         while let Value::ForAll(for_all) = &*self.normal(&ty) {
             let choice = self.open_type(span);
@@ -161,6 +162,7 @@ impl Checker<'_> {
                 span,
                 ObligationKind::Chosen(Rc::clone(&choice)),
             );
+            self.choices_at(id).chosen.push(Rc::clone(&choice));
             let (body, constraints) = self.choose(for_all, &choice);
             for constraint in constraints {
                 self.require_instance(constraint, span);
@@ -169,9 +171,14 @@ impl Checker<'_> {
         }
         ty
     }
+    fn choices_at(&mut self, id: ExprId) -> &mut Choices {
+        let at = self.at(id);
+        Rc::make_mut(self.choices.entry(at).or_default())
+    }
     /// Checks a value that must work for whatever the name stands for.
     pub(crate) fn check_for_all(&mut self, id: ExprId, for_all: &ForAll) {
         let outer = self.context.environment.clone();
+        self.choices_at(id).names.push(for_all.name);
         let choice = self.fixed(for_all.name);
         let (ty, constraints) = self.choose(for_all, &choice);
         let assumptions = Rc::clone(&self.context.assumptions);

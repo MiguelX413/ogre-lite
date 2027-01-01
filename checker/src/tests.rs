@@ -405,8 +405,8 @@ fn unsupported_declarations_are_reported_once() {
     );
     // The operations of classes aren't computed yet.
     assert_problems(
-        "const f: (n: Nat) -> U(n) := _ => 0; const a: Unit -> U8 := _ => { let b := f(Nat::one); 0 };",
-        &[(message, "Nat::one")],
+        "class Size: $ -> $ := T => (size: Nat); const f: (n: Nat) -> U(n) := _ => 0; const a: ∀T where T is Size. T -> U8 := _ => { let b := f(T::size); 0 };",
+        &[(message, "T::size")],
     );
 }
 
@@ -1914,6 +1914,114 @@ fn products_and_sums_are_compared_by_their_parts() {
         ),
     ] {
         assert_problems(source, &[problem]);
+    }
+}
+
+/// Checks that the compiler knows a condition, by using it in a type.
+fn assert_computed(declarations: &str, condition: &str) {
+    let source = format!("{declarations} const r: U(if {condition} then 3 else 9) := 8;");
+    assert_problems(&source, &[("this number doesn't fit in `U3`", "8")]);
+}
+
+#[test]
+fn comparisons_of_products_and_sums_are_computed() {
+    for condition in [
+        "(1, 2) == (1, 2) && (1, 2) != (1, 3) && (1, 2) != (2, 2)",
+        "(1, 2) < (1, 3) && (1, 3) < (2, 0) && !((1, 2) < (1, 2))",
+        "(1, 2) <= (1, 2) && (1, 2) >= (1, 2) && (2, 0) > (1, 9)",
+        "((1, 2), 3) < ((1, 3), 0) && () == ()",
+    ] {
+        assert_computed("", condition);
+    }
+    let options =
+        "const none: Option(U8) := Option::none(); const one: Option(U8) := Option::some(1);
+        const two: Option(U8) := Option::some(2);";
+    assert_computed(options, "one == one && one != two && one != none");
+    assert_computed(
+        options,
+        "none < one && one < two && !(one < none) && none <= none",
+    );
+    let list =
+        "type List := (nil: Unit) ⨿ (cons: U8 × List); instance Eq(List); instance Ord(List);
+        const a := List::cons((1, List::nil())); const b := List::cons((1, a));";
+    assert_computed(list, "a == a && a != b && a < b");
+    // The second parts have different types, so only the first ones can decide.
+    let sized = "type Sized := (n: Nat) × (v: U(n)); instance Eq(Sized); instance Ord(Sized);
+        const a := Sized::new((n := 3, v := 7)); const b := Sized::new((n := 4, v := 7));";
+    assert_computed(sized, "a == a && a != b && a < b");
+}
+
+#[test]
+fn instances_are_computed() {
+    for (declarations, condition) in [
+        (
+            "type Same := U8; instance Eq(Same) := ((==) := _ => _ => true); const a := Same::new(1);
+            const b := Same::new(2);",
+            "a == b && !(a != b) && (a, 3) == (b, 3) && (a, 3) != (b, 4)",
+        ),
+        (
+            "type Down := U8; instance Eq(Down);
+            instance Ord(Down) := ((<=) := Down::new(a) => Down::new(b) => b <= a);",
+            "Down::new(2) < Down::new(1) && Down::new(1) >= Down::new(2)",
+        ),
+        (
+            "type Pair := U8 × U8; instance Eq(Pair); instance Add(Pair) := (
+                (+) := Pair::new((a, b)) => Pair::new((c, d)) => Pair::new((a + c, b + d)),
+                zero := Pair::new((0, 0)),
+            );",
+            "Pair::new((1, 200)) + Pair::new((3, 100)) == Pair::new((4, 44))",
+        ),
+        // One instance for many types uses those of the parts.
+        (
+            "class Size: $ -> $ := T => (size: Int); instance ∀(n: Nat). Size(U(n)) := (size := n);
+            instance ∀A where A is Size. ∀B where B is Size. Size(A × B) := (size := A::size + B::size);",
+            "(U8 × (U3 × U1))::size == 12",
+        ),
+    ] {
+        assert_computed(declarations, condition);
+    }
+    assert_problems(
+        "type M := U8; instance Eq(M) := ((==) := a => b => a == b);
+        const r: U(if M::new(1) == M::new(1) then 3 else 9) := 8;",
+        &[(
+            "computing this at compile time takes too many steps",
+            "U(if M::new(1) == M::new(1) then 3 else 9)",
+        )],
+    );
+}
+
+#[test]
+fn generic_functions_are_computed() {
+    for (declarations, condition) in [
+        (
+            "const same: ∀T where T is Eq. T -> T -> Bool := a => b => a == b;",
+            "same((1, 2))((1, 2)) && !same(Option::some(3))(Option::none())",
+        ),
+        // `T` decides where the sum wraps around.
+        (
+            "const x: U8 := 200; const y: U9 := 200;
+            const twice: ∀T where T is Add. T -> T := a => a + a + T::zero;",
+            "twice(x) == 144 && twice(y) == 400",
+        ),
+        (
+            "const x: U8 := 200; const twice: ∀(n: Nat). U(n) -> U(n) := a => (+)(a)(a);
+            const four: ∀(n: Nat). U(n) -> U(n) := a => twice(twice(a));",
+            "twice(x) == 144 && four(x) == 32",
+        ),
+        (
+            "const x: U8 := 200; const twice: (n: Nat) -> U(n) -> U(n) := n => a => a + a;",
+            "twice(8)(x) == 144",
+        ),
+        (
+            "const wrap: ∀(n: Nat). Int -> U(n) := a => U(n)::wrapping_from(a); const f: Int -> U8 := wrap;",
+            "f(300) == 44",
+        ),
+        (
+            "const both: (∀T. T -> T) -> Bool := f => f(1) == 1 && f((1, 2)) == (1, 2);",
+            "both(x => x)",
+        ),
+    ] {
+        assert_computed(declarations, condition);
     }
 }
 

@@ -8,7 +8,7 @@ use crate::members::Target;
 use crate::numbers::{ObligationKind, fits};
 use crate::proofs::Claim;
 use crate::stuck::Step;
-use crate::value::{Location, Value, ValueRef};
+use crate::value::{Environment, Location, Value, ValueRef};
 use ast::{Binding, Declaration, ExprId, ExprKind};
 use num_bigint::{BigInt, Sign};
 use std::rc::Rc;
@@ -176,16 +176,31 @@ impl Checker<'_> {
             _ => width <= target,
         }
     }
-    pub(crate) fn convert(
+    /// Calls a function such as `U8::from`.
+    pub(crate) fn convert_at(
         &mut self,
         at: Location,
+        environment: &Environment,
+        argument: &ValueRef,
+    ) -> Result<Value, Stop> {
+        let (Some(Target::Convert(conversion)), Some(Converted { from, to })) =
+            (self.members.get(&at).copied(), self.converted.get(&at))
+        else {
+            return Ok(Value::Later);
+        };
+        let (from, to) = (Rc::clone(from), Rc::clone(to));
+        let from = self.replace(&from, environment)?;
+        let to = self.replace(&to, environment)?;
+        self.convert(conversion, &from, &to, argument)
+    }
+    pub(crate) fn convert(
+        &mut self,
         conversion: Conversion,
+        from: &ValueRef,
+        to: &ValueRef,
         argument: &ValueRef,
     ) -> Result<Value, Stop> {
         let argument = self.force(argument);
-        let Some(Converted { from, to }) = self.converted.get(&at) else {
-            return Ok(Value::Later);
-        };
         let Value::Number(number) = &*argument else {
             return Ok(Step::Convert {
                 conversion,
@@ -195,14 +210,13 @@ impl Checker<'_> {
             }
             .into());
         };
-        let whole = Rc::clone(to);
-        let ty = self.unconstrained(&whole);
+        let ty = self.unconstrained(to);
         let mut holds = self.holds(&ty, number);
         if conversion == Conversion::Checked && holds == Some(true) {
-            holds = self.meets_directly(&whole, &argument);
+            holds = self.meets_directly(to, &argument);
         }
         Ok(match (conversion, holds) {
-            (Conversion::Wrapping, _) => return self.wrap(at, number.clone()),
+            (Conversion::Wrapping, _) => return self.wrap(Some(&ty), number.clone()),
             (Conversion::Exact, Some(true)) => Value::Number(number.clone()),
             (Conversion::Checked, Some(true)) => Value::Case {
                 index: SOME,

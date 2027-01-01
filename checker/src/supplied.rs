@@ -82,10 +82,16 @@ fn role(operator: Operator) -> Role {
 
 impl Checker<'_> {
     /// Requires a type to have an operator, given what is known here.
-    pub(crate) fn supplied(&self, operator: Operator) -> ObligationKind {
-        ObligationKind::Supplied(operator, Rc::clone(&self.context.assumptions))
+    pub(crate) fn supplied(&self, id: ExprId, operator: Operator) -> ObligationKind {
+        ObligationKind::Supplied(operator, id, Rc::clone(&self.context.assumptions))
     }
-    pub(crate) fn check_supplied(&mut self, ty: &ValueRef, span: Span, operator: Operator) {
+    pub(crate) fn check_supplied(
+        &mut self,
+        id: ExprId,
+        ty: &ValueRef,
+        span: Span,
+        operator: Operator,
+    ) {
         let ty = self.look(ty, span);
         match &*ty {
             Value::Unknown | Value::Meta(_) => return,
@@ -111,7 +117,7 @@ impl Checker<'_> {
             Some((constraint, Answer::Open, _)) if constraint.arguments.len() > 1 => {
                 self.report(DiagnosticKind::TypeNeeded, span);
             }
-            Some(_) => {}
+            Some((constraint, ..)) => self.note_supplier(id, &constraint),
             None => {
                 let ty = self.show(&ty);
                 let kind = match self.standard_class(name, span) {

@@ -111,7 +111,8 @@ impl Checker<'_> {
             Value::Closure { .. }
             | Value::Match { .. }
             | Value::Constructor(_)
-            | Value::Conversion(_)
+            | Value::Conversion { .. }
+            | Value::Generic(_)
             | Value::Operator { .. } => text.push_str("(… => …)"),
             Value::Number(number) => {
                 let _ = write!(text, "{number}");

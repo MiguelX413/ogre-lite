@@ -403,6 +403,9 @@ fn conditions_of_types_are_proven_and_used() {
         // The type under the condition decides what can be done with a value.
         "const f: NonZero -> U8 := n => n + 1; const g: NonZero -> NonZero -> Bool := a => b => a == b;",
         "const f: NonZero -> Option(U8) := n => U8::checked_from(n); const g: NonZero -> U24 := n => U24::from(n);",
+        // Products are compared part by part.
+        "const f: (p: U8 × U8) where p != (0, 0) -> U8 := _ => 1; const a := f((1, 0));",
+        "const f: U8 × U8 -> U8 := p => if p.1 > 0 && p == (p.0, 0) then 1 / p.1 else 2;",
         // So can the conditions of a part use earlier parts.
         "type Range2 := (low: U8) × (high: (high: U8) where high > low);
          const f: Range2 -> U8 := r => 100 / (r.high - r.low);
@@ -488,6 +491,19 @@ fn values_must_meet_the_conditions_of_their_type() {
         (
             "const f: (a: U8) -> (b: U8) where b <= a -> U8 := a => b => a - b; const g: U8 -> U8 -> U8 := a => b => f(b)(a);",
             "this might not meet the condition of `(b: U8) where b <= a`",
+        ),
+        (
+            "const f: (p: U8 × U8) where p != (0, 0) -> U8 := _ => 1; const a := f((0, 0));",
+            "this doesn't meet the condition of `(p: U8 × U8) where p != (0, 0)`",
+        ),
+        // An instance doesn't have to follow any laws yet.
+        (
+            "type M := U8; instance Eq(M) := ((==) := _ => _ => false); const f: M -> U8 := m => { claim m == m; 1 };",
+            "this claim is false",
+        ),
+        (
+            "const f: ∀T where T is Eq. T -> U8 := x => { claim x == x; 1 };",
+            "this claim can't be proven",
         ),
         (
             "const p: (a: U8) × ((b: U8) where b <= a) := (a := 1, 2);",

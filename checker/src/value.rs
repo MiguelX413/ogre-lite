@@ -1,3 +1,4 @@
+use crate::choices::Generic;
 use crate::classes::{Constraint, DeclarationId};
 use crate::constraints::Constrained;
 use crate::dependent::Dependent;
@@ -80,7 +81,10 @@ pub(crate) enum Value {
     /// `Type::name`, where a case has an index and `new` doesn't.
     Constructor(Option<usize>),
     /// `U8::from` and the like.
-    Conversion(Location),
+    Conversion {
+        at: Location,
+        environment: Environment,
+    },
     Number(BigInt),
     /// The values of the parts of a product, which is empty for `()`.
     Tuple(Vec<ValueRef>),
@@ -93,7 +97,10 @@ pub(crate) enum Value {
     Operator {
         operator: Location,
         first: Option<ValueRef>,
+        environment: Environment,
     },
+    /// A value of a `∀` type.
+    Generic(Generic),
 }
 
 /// A type for every choice of a name.
@@ -175,6 +182,8 @@ pub(crate) enum Lazy {
     },
     /// A name in the code being checked, which stands for itself if its value can't be computed.
     Named(Location, Box<Lazy>),
+    /// A value in which names are replaced by what they are in an environment.
+    Replaced(Box<Lazy>, Environment),
 }
 
 impl Value {
@@ -189,8 +198,26 @@ impl Value {
             Self::Closure { .. }
                 | Self::Match { .. }
                 | Self::Constructor(_)
-                | Self::Conversion(_)
+                | Self::Conversion { .. }
                 | Self::Operator { .. }
+                | Self::Generic(_)
+        )
+    }
+    /// Whether this is certainly a type.
+    pub(crate) fn is_type(&self) -> bool {
+        matches!(
+            self,
+            Self::Universe(_)
+                | Self::Integer { .. }
+                | Self::Int
+                | Self::Io(_)
+                | Self::Function { .. }
+                | Self::Dependent(_)
+                | Self::Product(_)
+                | Self::Sum(_)
+                | Self::New { .. }
+                | Self::ForAll(_)
+                | Self::Where(_)
         )
     }
     /// Whether this is a type of whole numbers.
