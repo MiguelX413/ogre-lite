@@ -188,8 +188,11 @@ impl Checker<'_> {
             };
         }
         match self.kind(at) {
-            ExprKind::Name(_) => Fit::Yes(environment.with(at, Lazy::Ready(Rc::clone(&value)))),
-            ExprKind::Discard | ExprKind::Unit { .. } => Fit::Yes(environment.clone()),
+            // The type of a result can depend on what `_` stands for.
+            ExprKind::Name(_) | ExprKind::Discard => {
+                Fit::Yes(environment.with(at, Lazy::Ready(Rc::clone(&value))))
+            }
+            ExprKind::Unit { .. } => Fit::Yes(environment.clone()),
             ExprKind::Group { expression, .. } if self.is_named_in(at.sibling(*expression)) => {
                 self.fit_parts(at, &[*expression], &value, environment)
             }

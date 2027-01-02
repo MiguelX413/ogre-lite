@@ -616,6 +616,25 @@ fn types_in_classes_can_use_their_operations() {
 }
 
 #[test]
+fn ignored_arguments_still_decide_types() {
+    for source in [
+        "const f: (n: Nat) where n > 1 -> U(n) := _ => 1 + 1; const a: U(Nat::from(f(2)) + 1) := 7;",
+        "const f: (n: Nat) -> U(n) -> U(n) := _ => x => x + x; const a: U(Nat::from(f(2)(3)) + 1) := 7;",
+        "const f: (n: Nat) where n > 1 -> U(n) := match { 5 => 0, _ => 1 + 1 };
+        const a: U(Nat::from(f(2)) + 1) := 7;",
+        "const f: (n: Nat) × (m: Nat) where n > 1 && m > 1 -> U(n) := (n := _, m := _) => 1 + 1;
+        const a: U(Nat::from(f(n := 2, m := 3)) + 1) := 7;",
+    ] {
+        assert_problems(source, &[]);
+    }
+    // `1 + 1` wraps around to 0 here.
+    assert_problems(
+        "const f: (n: Nat) where n > 0 -> U(n) := _ => 1 + 1; const a: U(Nat::from(f(1))) := 1;",
+        &[("this number doesn't fit in `U0`", "1")],
+    );
+}
+
+#[test]
 fn conditions_can_only_ask_for_classes() {
     let message = "a condition about classes can only ask for them, as in `T is Eq && T is Num`";
     for condition in [
