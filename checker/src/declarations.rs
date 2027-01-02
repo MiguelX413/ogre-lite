@@ -6,6 +6,7 @@ use crate::defaults::Promises;
 use crate::dependent::Dependent;
 use crate::diagnostics::{Diagnostic, DiagnosticKind, Spelling};
 use crate::endings::Routine;
+use crate::erased::Erased;
 use crate::evaluate::Stop;
 use crate::members::Target;
 use crate::numbers::Obligation;
@@ -115,8 +116,12 @@ pub(crate) struct Checker<'a> {
     pub(crate) converted: HashMap<Location, Converted>,
     /// The instances that an expression with `∀` in its type needs.
     pub(crate) needed: HashMap<Location, Vec<Constraint>>,
-    /// The expressions in the main file that are proofs, and the declarations they are in.
-    pub(crate) proofs: Vec<(Option<DeclarationId>, ExprId)>,
+    /// The expressions that only the compiler runs.
+    pub(crate) erased: Vec<Erased>,
+    /// What each name in the pattern of a `let` gets a value from.
+    pub(crate) let_values: HashMap<Location, Location>,
+    /// Whether those have a function that might not end, for the expression being checked.
+    pub(crate) endless_values: HashMap<Location, bool>,
     /// What has to be proven about the defaults of classes, by their value.
     pub(crate) promises_of_defaults: HashMap<Location, Promises>,
     /// What is known where a function calls itself, by the argument.
@@ -179,7 +184,9 @@ impl<'a> Checker<'a> {
             promised: HashMap::new(),
             converted: HashMap::new(),
             needed: HashMap::new(),
-            proofs: Vec::new(),
+            erased: Vec::new(),
+            let_values: HashMap::new(),
+            endless_values: HashMap::new(),
             promises_of_defaults: HashMap::new(),
             recursion: HashMap::new(),
             endings: HashMap::new(),
@@ -228,7 +235,7 @@ impl<'a> Checker<'a> {
             })
             .collect();
         self.check_circles();
-        self.check_proofs();
+        self.check_erased();
         self.diagnostics
             .sort_by_key(|diagnostic| diagnostic.span.byte_start);
         Checked {

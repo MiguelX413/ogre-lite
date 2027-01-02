@@ -303,10 +303,16 @@ fn compile_time_work_has_a_limit() {
     let source = "const F: $ -> $ := T => F(T); const a: F(U24) := 1;";
     assert_problems(
         source,
-        &[(
-            "computing this at compile time takes too many steps",
-            "F(U24)",
-        )],
+        &[
+            (
+                "this might never end, since nothing shows that an argument gets smaller",
+                "F",
+            ),
+            (
+                "computing this at compile time takes too many steps",
+                "F(U24)",
+            ),
+        ],
     );
 }
 

@@ -3,6 +3,7 @@
 use crate::constraints::part_of;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
+use crate::erased::Role;
 use crate::evaluate::{Stop, variable};
 use crate::infer::unit;
 use crate::members::Target;
@@ -357,6 +358,9 @@ impl Checker<'_> {
         let expected = self.look(expected, self.span(id));
         if let Some(parts) = self.matching_parts(elements, &expected) {
             let is_dependent = parts.iter().any(|part| part.body.is_some());
+            if is_dependent {
+                self.note_erased(id, Role::Mentioned, &expected);
+            }
             let mut values = Vec::new();
             for (index, element) in elements.iter().enumerate() {
                 let ty = self.part_type(&parts, index, &Rc::new(Value::Tuple(values.clone())));

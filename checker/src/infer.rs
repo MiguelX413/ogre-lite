@@ -2,6 +2,7 @@
 
 use crate::declarations::{Checker, PRELUDE};
 use crate::diagnostics::DiagnosticKind;
+use crate::erased::Role;
 use crate::evaluate::variable;
 use crate::numbers::{ObligationKind, parse};
 use crate::operators::boolean_type;
@@ -25,7 +26,7 @@ impl Checker<'_> {
     /// Checks an expression whose type is known.
     pub(crate) fn check(&mut self, id: ExprId, expected: &ValueRef) {
         let expected = &self.normal(expected);
-        self.note_proof(id, expected);
+        self.note_by_type(id, expected);
         crate::grow(|| match self.kind(self.at(id)) {
             _ if let Value::ForAll(for_all) = &**expected => self.check_for_all(id, for_all),
             _ if matches!(**expected, Value::Where(_)) && !self.passes_type_on(id) => {
@@ -124,7 +125,10 @@ impl Checker<'_> {
     fn inferred(&mut self, id: ExprId, ty: ValueRef) -> ValueRef {
         let ty = self.instantiate(id, ty);
         self.note_member(self.at(id), &ty);
-        self.note_proof(id, &ty);
+        self.note_by_type(id, &ty);
+        if self.needed.contains_key(&self.at(id)) {
+            self.note_erased(id, Role::Instances, &ty);
+        }
         if !matches!(*self.normal(&ty), Value::Where(_)) {
             return ty;
         }
@@ -344,6 +348,7 @@ impl Checker<'_> {
             }
             Value::Dependent(dependent) => {
                 self.check(argument, &dependent.parameter);
+                self.note_erased(argument, Role::Mentioned, &dependent.parameter);
                 let value = self.value_or_later(argument);
                 let result = self.result_of(&ty, &value);
                 let result = result.unwrap_or_else(|| Rc::new(Value::Unknown));
@@ -439,6 +444,7 @@ impl Checker<'_> {
             } => {
                 let level = self.binder_level(*base);
                 self.condition(*condition);
+                self.note_erased(*condition, Role::Condition, &boolean_type());
                 self.given(*condition, true);
                 // Conditions on types only work in `∀` and classes.
                 if level > 1 {

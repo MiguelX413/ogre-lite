@@ -37,7 +37,6 @@ struct DefaultClaim {
 #[derive(Clone, Debug)]
 pub(crate) struct Promises {
     claims: Vec<DefaultClaim>,
-    pub(crate) is_proof: bool,
 }
 
 impl Checker<'_> {
@@ -105,8 +104,7 @@ impl Checker<'_> {
                 self.require(&ty, span, kind);
             }
         }
-        let is_proof = self.is_proof(ty);
-        let promises = Promises { claims, is_proof };
+        let promises = Promises { claims };
         self.promises_of_defaults.insert(default.value, promises);
     }
 

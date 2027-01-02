@@ -31,6 +31,7 @@ mod diagnostics;
 mod display;
 mod endings;
 mod entailment;
+mod erased;
 mod evaluate;
 mod examples;
 mod facts;

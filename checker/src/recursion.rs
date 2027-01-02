@@ -139,7 +139,7 @@ impl Checker<'_> {
         self.place(at).0
     }
     /// Where an expression starts and ends.
-    fn place(&self, at: Location) -> (usize, usize) {
+    pub(crate) fn place(&self, at: Location) -> (usize, usize) {
         let ast = self.sources[at.file].ast;
         let span = ast.get(at.id).map(|expression| expression.span);
         span.map_or((0, 0), |span| (span.byte_start, span.byte_end))

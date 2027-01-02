@@ -1,14 +1,15 @@
-//! Checks that proofs end.
+//! Finds functions that might not end.
 //!
 //! A proof is a function that returns something like `Unit where a == b`. It never runs, so one
 //! that calls itself forever could promise anything. That is why everything that a proof uses must
-//! be sure to end.
+//! be sure to end. The same goes for anything else that only the compiler runs.
 
 use crate::classes::{Constraint, DeclarationId};
 use crate::declarations::{Checker, ENCLOSING, MAIN, PRELUDE, Progress};
 use crate::defaults::PartDefault;
 use crate::dependent::Dependent;
 use crate::diagnostics::DiagnosticKind;
+use crate::erased::Role;
 use crate::supplied::{operation, operator_name};
 use crate::value::{ForAll, Location, Value, ValueRef};
 use ast::{Declaration, ExprId, ExprKind, Operator};
@@ -22,9 +23,9 @@ const MAX_INSTANCES: usize = 100;
 /// A constant, or an operation of an instance.
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Routine {
-    declaration: DeclarationId,
+    pub(crate) declaration: DeclarationId,
     /// The expression that defines it. Instances that use the same default share this.
-    at: Location,
+    pub(crate) at: Location,
 }
 
 /// A routine that an expression uses.
@@ -37,12 +38,6 @@ struct Use {
 }
 
 impl<'a> Checker<'a> {
-    /// Remembers an expression whose type makes it a proof.
-    pub(crate) fn note_proof(&mut self, id: ExprId, ty: &ValueRef) {
-        if self.context.file == MAIN && self.is_proof(ty) {
-            self.proofs.push((self.context.declaration, id));
-        }
-    }
     /// Whether this is something like `Unit where a == b`, after any arguments.
     pub(crate) fn is_proof(&mut self, ty: &ValueRef) -> bool {
         let result = self.final_result(ty);
@@ -60,63 +55,7 @@ impl<'a> Checker<'a> {
         ty
     }
 
-    /// Reports proofs in the main file that might not end.
-    pub(crate) fn check_proofs(&mut self) {
-        let routines = self.main_routines();
-        let mut proofs = std::mem::take(&mut self.proofs);
-        // Outer ones come first, and include those inside them.
-        proofs.sort_by_key(|(_, id)| {
-            let span = self.span(*id);
-            (span.byte_start, std::cmp::Reverse(span.byte_end))
-        });
-        let mut end = 0;
-        let mut reported = HashSet::new();
-        for (declaration, id) in proofs {
-            let span = self.span(id);
-            if span.byte_end <= end || self.failed.contains(&declaration) {
-                continue;
-            }
-            end = span.byte_end;
-            let routine = routines.get(&id).copied();
-            let root = self.at(id);
-            let problem = self.with_own_steps(|checker| checker.find_endless(root, routine));
-            if let Some((at, problem)) = problem {
-                self.report(problem, self.span(at.id));
-                reported.insert(root);
-            }
-        }
-        self.check_default_proofs(&reported);
-    }
-    /// Reports instances in the main file where the proof in a default might not end. Problems
-    /// that were already reported in the class are left out.
-    fn check_default_proofs(&mut self, reported: &HashSet<Location>) {
-        for (id, declaration) in self.main_declarations() {
-            let Declaration::Instance(binding) = declaration else {
-                continue;
-            };
-            if self.failed.contains(&Some(id)) {
-                continue;
-            }
-            for default in self.defaults_in(id) {
-                let promises = self.promises_of_defaults.get(&default.value);
-                if reported.contains(&default.value)
-                    || !promises.is_some_and(|promises| promises.is_proof)
-                {
-                    continue;
-                }
-                let routine = Routine {
-                    declaration: id,
-                    at: default.value,
-                };
-                let problem = self
-                    .with_own_steps(|checker| checker.find_endless(default.value, Some(routine)));
-                if let Some((_, problem)) = problem {
-                    self.report_default(&default, &problem, self.span(binding.pattern));
-                }
-            }
-        }
-    }
-    fn main_declarations(
+    pub(crate) fn main_declarations(
         &self,
     ) -> impl Iterator<Item = (DeclarationId, &'a Declaration)> + use<'a> {
         let declarations = self.sources[MAIN].declarations.iter().enumerate();
@@ -126,7 +65,7 @@ impl<'a> Checker<'a> {
         })
     }
     /// The routines of the main file by their expressions.
-    fn main_routines(&self) -> HashMap<ExprId, Routine> {
+    pub(crate) fn main_routines(&self) -> HashMap<ExprId, Routine> {
         let mut found = HashMap::new();
         for (declaration, _) in self.main_declarations() {
             let mut routines = self.routines(declaration);
@@ -155,7 +94,7 @@ impl<'a> Checker<'a> {
                 .any(|default| default.value == routine.at)
     }
     /// The defaults that an instance uses.
-    fn defaults_in(&self, id: DeclarationId) -> Vec<PartDefault> {
+    pub(crate) fn defaults_in(&self, id: DeclarationId) -> Vec<PartDefault> {
         match (self.instances.get(&id), self.declared(id)) {
             (Some(instance), Declaration::Instance(binding)) => {
                 let initializer = Location {
@@ -214,13 +153,18 @@ impl<'a> Checker<'a> {
         &self.sources[id.file].declarations[id.index]
     }
     /// Finds something in an expression that might not end, and says why. The routine is the one
-    /// that the expression defines, if there is one.
-    fn find_endless(
+    /// that the expression defines, if there is one. In a class, the instance says what the names
+    /// of the class stand for.
+    pub(crate) fn find_endless(
         &mut self,
         root: Location,
         routine: Option<Routine>,
+        instance: Option<&Constraint>,
+        role: Role,
     ) -> Option<(Location, DiagnosticKind)> {
-        if let Some(problem) = routine.and_then(|routine| self.find_endless_type(routine)) {
+        // A type can be about functions that take it. Only their values matter.
+        let is_type = role == Role::Type;
+        if !is_type && let Some(problem) = routine.and_then(|known| self.find_endless_type(known)) {
             return Some(problem);
         }
         let ast = self.sources[root.file].ast;
@@ -230,12 +174,15 @@ impl<'a> Checker<'a> {
             .collect();
         inside.reverse();
         let mut own_uses = Vec::new();
-        let instance = routine.and_then(|routine| self.instance_of_default(routine));
+        let own_instance = routine.and_then(|routine| self.instance_of_default(routine));
+        let instance = own_instance.as_ref().or(instance);
+        // Callers check what they give to something generic.
+        let is_checked_here = routine.is_none() && matches!(role, Role::Proof | Role::Mentioned);
         for at in inside {
-            if let Some(ty) = self.endless_type_at(at) {
+            if !is_type && let Some(ty) = self.endless_type_at(at) {
                 return Some((at, ty));
             }
-            let is_endless = match self.uses(at, instance.as_ref()) {
+            let is_endless = match self.uses(at, instance) {
                 None => true,
                 Some(uses) => uses.into_iter().any(|used| {
                     let is_own = Some(used.routine) == routine;
@@ -247,17 +194,73 @@ impl<'a> Checker<'a> {
                 }),
             };
             let is_operation = instance
-                .as_ref()
                 .is_some_and(|instance| self.class_part_named(instance.class, at).is_some());
-            let is_loose = !is_operation && self.is_loose_name(root, at)
-                || routine.is_none() && self.is_loose_operation(at);
-            if is_endless || is_loose {
+            let is_loose = matches!(role, Role::Proof | Role::Mentioned)
+                && !is_operation
+                && self.is_loose_name(root, at)
+                || is_checked_here && self.is_loose_operation(at);
+            if is_endless || is_loose || self.has_endless_value(root, at, instance) {
                 let name = self.used_name(at);
                 return Some((at, DiagnosticKind::MightNotEnd { name }));
             }
         }
         let at = self.endless_call(root, &own_uses)?;
         Some((at, DiagnosticKind::EndlessProof))
+    }
+    /// Whether a name from a `let` around an expression has a function in it that might not end.
+    /// What isn't a function was computed there, so that did end.
+    fn has_endless_value(
+        &mut self,
+        root: Location,
+        at: Location,
+        instance: Option<&Constraint>,
+    ) -> bool {
+        let Some(Definition::Local(name)) = self.definition(at) else {
+            return false;
+        };
+        let name = at.sibling(name);
+        let Some(value) = self.let_values.get(&name).copied() else {
+            return false;
+        };
+        let ast = self.sources[root.file].ast;
+        if ast.within(root.id).any(|(id, _)| id == name.id) {
+            return false;
+        }
+        let ty = self.locals.get(&name).cloned();
+        if !ty.is_some_and(|ty| self.has_functions(&ty)) {
+            return false;
+        }
+        if let Some(is_endless) = self.endless_values.get(&value) {
+            return *is_endless;
+        }
+        let problem = crate::grow(|| self.find_endless(value, None, instance, Role::Condition));
+        self.endless_values.insert(value, problem.is_some());
+        problem.is_some()
+    }
+    /// An operation that might not end in the instances that something generic gets.
+    pub(crate) fn endless_instance(
+        &mut self,
+        at: Location,
+        instance: Option<&Constraint>,
+    ) -> Option<String> {
+        let environment = instance.map(|instance| self.class_environment(instance));
+        for constraint in self.needed.get(&at).cloned().unwrap_or_default() {
+            let constraint = match &environment {
+                Some(environment) => self.replace_constraint(&constraint, environment).ok()?,
+                None => constraint,
+            };
+            let mut uses = Vec::new();
+            if self.add_suppliers(&constraint, None, &mut uses).is_none() {
+                return Some(self.used_name(at));
+            }
+            let mut uses = uses.into_iter().map(|used| used.routine);
+            if let Some(routine) = uses.find(|routine| !self.ends(*routine)) {
+                let mut named = self.named_routines(routine.declaration).into_iter();
+                let name = named.find_map(|(name, other)| (other == routine).then_some(name)?);
+                return Some(name.map_or_else(|| self.used_name(at), |name| name.to_string()));
+            }
+        }
+        None
     }
     /// Whether a routine is sure to end for every argument, if the functions in those do.
     fn ends(&mut self, routine: Routine) -> bool {
@@ -272,7 +275,8 @@ impl<'a> Checker<'a> {
         self.check_body(file, index);
         // One with an error has to be changed anyway.
         let ends = self.failed.contains(&Some(routine.declaration))
-            || crate::grow(|| self.find_endless(routine.at, Some(routine))).is_none();
+            || crate::grow(|| self.find_endless(routine.at, Some(routine), None, Role::Proof))
+                .is_none();
         self.endings.insert(routine, Progress::Done(ends));
         ends
     }

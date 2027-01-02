@@ -4,6 +4,7 @@ use crate::arithmetic::Formula;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
 use crate::entailment::Answer;
+use crate::erased::Role;
 use crate::facts::{Proof, Terms};
 use crate::numbers::ObligationKind;
 use crate::operators::truth;
@@ -105,6 +106,7 @@ impl Checker<'_> {
     }
     /// Requires the value of an expression to meet the conditions of a type.
     pub(crate) fn require_conditions(&mut self, id: ExprId, ty: &ValueRef) {
+        self.note_erased(id, Role::Mentioned, ty);
         let environment = self.context.environment.clone();
         let claim = Claim::Meets(id);
         self.require(

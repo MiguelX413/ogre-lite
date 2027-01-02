@@ -294,7 +294,7 @@ fn proofs_can_call_themselves_with_something_smaller() {
 
 #[test]
 fn proofs_that_might_not_end_are_an_error() {
-    let own = "this proof might never end";
+    let own = "this might never end";
     for (source, message) in [
         ("const f: U8 -> Fact := x => f(x);", own),
         ("const f: Nats -> Fact := a => f(Nats::next(a));", own),
@@ -378,7 +378,7 @@ fn proofs_end_through_instances_too() {
         ("const f: U8 -> Fact := lemma;", None),
         (
             "instance Good(Tree) := (size := _ => 1, proof := t => Tree::proof(t));",
-            Some("this proof might never end"),
+            Some("this might never end"),
         ),
         // The proof is an argument of its own proof.
         (
@@ -510,7 +510,7 @@ fn instances_prove_the_laws_of_their_class() {
             "instance Same(U8) := (same := a => b => a <= b, reflexive := _ => (),
                 symmetric := a => b => Same(U8)::symmetric(a)(b));"
                 .to_owned(),
-            Some("this proof might never end"),
+            Some("this might never end"),
         ),
     ] {
         let source = format!("{SAME} {source}");
@@ -1257,7 +1257,7 @@ fn proofs_in_defaults_end() {
             instance A(U8) := (a := x => U8::b(x));",
             Some(
                 "this instance needs its own `b`, since the default has a problem: \
-                 `a` might never end, so a proof can't use it",
+                 `a` might never end, so only code that runs can use it",
             ),
         ),
         (
@@ -1266,7 +1266,7 @@ fn proofs_in_defaults_end() {
             instance A(U8) := ();",
             Some(
                 "this instance needs its own `a`, since the default has a problem: \
-                 `b` might never end, so a proof can't use it",
+                 `b` might never end, so only code that runs can use it",
             ),
         ),
         (
@@ -1274,7 +1274,7 @@ fn proofs_in_defaults_end() {
             instance A(U8) := ();",
             Some(
                 "this instance needs its own `a`, since the default has a problem: \
-                 this proof might never end, since nothing shows that an argument gets smaller",
+                 this might never end, since nothing shows that an argument gets smaller",
             ),
         ),
         // An instance doesn't have to be a tuple.
@@ -1282,14 +1282,14 @@ fn proofs_in_defaults_end() {
             "class A: $ -> $ := T => (a: (x: U8) -> Unit where x == 3);
             const parts: (a: (x: U8) -> Unit where x == 3) := (a := x => U8::a(x));
             instance A(U8) := parts;",
-            Some("`a` might never end, so a proof can't use it"),
+            Some("`a` might never end, so only code that runs can use it"),
         ),
         // What the instance defines matters too.
         (
             "class A: $ -> $ := T => (make: U8 -> Unit where false) × (a: Unit where false := make(1));
             const spin: U8 -> Unit where false := x => spin(x);
             instance A(U8) := (make := spin);",
-            Some("this proof might never end, since nothing shows that an argument gets smaller"),
+            Some("this might never end, since nothing shows that an argument gets smaller"),
         ),
         (
             "type List: $ -> $ := T => (empty: Unit) ⨿ (more: T × List(T));
@@ -1443,4 +1443,117 @@ fn comparisons_must_follow_their_laws() {
         problems(source)[0].0,
         "`Eq` and `Ord` both have this, so the class must be named"
     );
+}
+
+/// A function that never ends for most numbers, and would make anything true if it did.
+const ODD: &str = "const odd: U8 -> Bool := n => if n == 0 then true else !odd(n);";
+
+#[test]
+fn only_code_that_runs_can_use_functions_that_might_not_end() {
+    let pair = "(f: U8 -> Bool) × (x: (y: U8) where f(y) == f(y))";
+    let class = "class Odd: $ -> $ := T => (odd: T -> Bool)";
+    let instance = "type M := U8; instance Eq(M);
+        instance Odd(M) := (odd := n => if n == M::new(0) then true else !M::odd(n)";
+    for (source, name) in [
+        (
+            "const f: (n: U8) where n != 0 -> U8 -> U8 := n => m => { claim odd(n) == !odd(n); 100 / m };".to_owned(),
+            "odd",
+        ),
+        (
+            "const f: U8 -> U8 := n => { trust odd(n) == odd(n); n };".to_owned(),
+            "odd",
+        ),
+        // Another name for it changes nothing.
+        (
+            "const f: (n: U8) where n != 0 -> U8 -> U8 := n => m => { let a := odd; let c := a; claim c(n) == !c(n); 100 / m };".to_owned(),
+            "c",
+        ),
+        (
+            "const f: U8 -> U8 := n => { let p := (run := odd, size := 3); claim p.run(n) == p.run(n); n };".to_owned(),
+            "p",
+        ),
+        (
+            "const f: U8 -> U8 := n => { let g: U8 -> Bool := x => odd(x); claim g(n) == g(n); n };".to_owned(),
+            "g",
+        ),
+        // Conditions and types.
+        (
+            "const f: (n: U8) -> (r: U8) where odd(n) == odd(n) := n => n;".to_owned(),
+            "odd",
+        ),
+        (
+            "const Same: Bool -> $ := x => (y: U8) where x == x;
+            const f: U8 -> U8 := n => { let y: Same(odd(n)) := 1; y };".to_owned(),
+            "odd",
+        ),
+        (
+            "const g: U8 -> Nat := n => if n == 3 then 9 else g(n + 1); const a: U(g(1)) := 4;".to_owned(),
+            "g",
+        ),
+        // Conditions use these arguments and parts.
+        (
+            "const g: (f: U8 -> Bool) -> (n: U8) -> (r: U8) where f(n) == f(n) := _ => n => n;
+            const f: U8 -> U8 := n => g(odd)(n);".to_owned(),
+            "odd",
+        ),
+        (
+            format!("type Pair := {pair}; const f: U8 -> Pair := n => Pair::new((f := odd, x := n));"),
+            "odd",
+        ),
+        (
+            format!("const f: U8 -> {pair} := n => {{ let c := odd; (f := c, x := n) }};"),
+            "c",
+        ),
+        // So do these operations.
+        (
+            format!("{class}; {instance});
+                const g: ∀T where T is Odd. (x: T) -> (r: U8) where T::odd(x) == T::odd(x) := _ => 1;
+                const f: M -> U8 := n => g(n);"),
+            "odd",
+        ),
+        (
+            format!("{class} × (law: (x: T) -> Unit where T::odd(x) == T::odd(x)); {instance}, law := _ => ());"),
+            "odd",
+        ),
+        (
+            "type M := U8; instance Eq(M);
+            instance Ord(M) := ((<=) := M::new(a) => M::new(b) => if odd(a) then a <= b else a <= b);".to_owned(),
+            "(<=)",
+        ),
+    ] {
+        let source = format!("{ODD} {source}");
+        let message = format!("`{name}` might never end, so only code that runs can use it");
+        let found = problems(&source);
+        let found: Vec<_> = found.iter().map(|(message, _)| message).collect();
+        assert_eq!(found, [&message], "{source}");
+    }
+    let source = format!(
+        "{ODD} {class} × (two: T -> U8 := x => {{ claim T::odd(x) == T::odd(x); 1 }}); {instance});"
+    );
+    assert_eq!(
+        problems(&source)[0].0,
+        "this instance needs its own `two`, since the default has a problem: \
+         `odd` might never end, so only code that runs can use it"
+    );
+}
+
+#[test]
+fn code_that_runs_can_go_on_forever() {
+    for source in [
+        // The result of something that ended can be relied on.
+        "const f: U8 -> U8 := n => if odd(n) then { let x := odd(n); claim x == x; 1 } else 2;",
+        "const g: (x: Bool) -> (r: Bool) where r == x := x => x; const f: U8 -> Bool := n => g(odd(n));",
+        "const f: (U8 -> Bool) -> U8 -> U8 := g => n => { let h := g; claim h(n) == g(n); 1 };",
+        "const sum: Nat -> Int := n => if n == 0 then 0 else n + sum(Nat::from(n - 1));
+        const f: Unit := { claim sum(3) == 6; };",
+        "const Row: $ -> Nat -> $ := T => n => if n == 0 then Unit else T × Row(T)(Nat::from(n - 1));
+        const a: Row(U8)(2) := (1, (2, ()));",
+        "type Loop := (run: Loop -> U8); const f: Loop -> U8 := l => l.run(l);",
+        // A default is code, and not part of the type around it.
+        "class Run: $ -> $ := T => (run: T -> Bool) × (again: T -> Bool := x => T::run(x));
+        instance Run(U8) := (run := odd); const f: U8 -> Bool := n => U8::again(n);",
+    ] {
+        let source = format!("{ODD} {source}");
+        assert_eq!(problems(&source), [], "{source}");
+    }
 }

@@ -205,7 +205,7 @@ impl DiagnosticKind {
             Self::FalseTrust => "this is false, so it can't be trusted",
             Self::UnprovenClaim => "this claim can't be proven",
             Self::EndlessProof => {
-                "this proof might never end, since nothing shows that an argument gets smaller"
+                "this might never end, since nothing shows that an argument gets smaller"
             }
             Self::CircularConstant => "the value of this constant depends on itself",
             Self::DependsOnItself => "computing this needs its own result",
@@ -324,12 +324,15 @@ impl Display for DiagnosticKind {
                 write!(f, "only integers can be converted, not `{ty}`")
             }
             Self::MightNotEnd { name } => {
-                write!(f, "`{name}` might never end, so a proof can't use it")
+                write!(
+                    f,
+                    "`{name}` might never end, so only code that runs can use it"
+                )
             }
             Self::TakesItself { ty } => {
                 write!(
                     f,
-                    "a function in `{ty}` takes a `{ty}`, so a proof can't use it"
+                    "a function in `{ty}` takes a `{ty}`, so only code that runs can use it"
                 )
             }
             Self::NotCovered { example } => {

@@ -1,6 +1,7 @@
 //! Checks and runs the statements in `{ }`.
 
 use crate::declarations::Checker;
+use crate::erased::Role;
 use crate::evaluate::Stop;
 use crate::infer::unit;
 use crate::operators::boolean_type;
@@ -44,12 +45,14 @@ impl<'a> Checker<'a> {
             StmtKind::Expression { expression, .. } => self.check_discarded(*expression),
             StmtKind::Claim { condition, .. } => {
                 self.condition(*condition);
+                self.note_erased(*condition, Role::Proof, &boolean_type());
                 let claim = Claim::Stated(*condition);
                 self.claim(&boolean_type(), self.span(*condition), claim);
                 self.given(*condition, true);
             }
             StmtKind::Trust { condition, .. } => {
                 self.condition(*condition);
+                self.note_erased(*condition, Role::Proof, &boolean_type());
                 let span = self.span(*condition);
                 self.claim(&boolean_type(), span, Claim::Trusted(*condition));
                 self.lint(Lint::TrustedCondition, span);
@@ -79,6 +82,11 @@ impl<'a> Checker<'a> {
         } else {
             self.infer_whole(binding.initializer)
         };
+        let ast = self.sources[self.context.file].ast;
+        for (name, _) in ast.within(binding.pattern) {
+            let value = self.at(binding.initializer);
+            self.let_values.insert(self.at(name), value);
+        }
         // The names have a type first, and then the values that the pattern gives them.
         let is_name = matches!(
             self.kind(self.at(binding.pattern)),

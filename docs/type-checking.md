@@ -169,7 +169,7 @@ const third := (n: U24) => {
 - A proof that takes too much work counts as missing. Stating a step in between with `claim` can
   help.
 
-### Proofs must end
+### What only the compiler runs must end
 
 A function that returns something like `Unit where a == b` is a proof. Proofs only matter to the
 compiler, and aren't part of the finished program.
@@ -187,19 +187,36 @@ const plus_zero: (a: Nats) -> Unit where plus(a)(Nats::zero()) == a := match {
 };
 ```
 
-A proof that goes on forever could promise anything, so each one must be sure to end, and so must
-every function that it uses:
+A proof that goes on forever could promise anything, so each one must be sure to end. The same goes
+for the conditions of `claim`, `trust` and `where`, for types, and for functions that a condition
+gets as an argument. Every function that these use must be sure to end as well:
 
 - Each time such a function calls itself, one of its arguments must get smaller, and always the same
   one. That can be a part that a pattern takes out of the argument, like `a` above, or a number that
   is proven to be smaller and not negative.
-- Two functions that call each other can't be used in a proof.
+- Two functions that call each other can't be used there.
 - Neither can a function that is an argument of an ordinary function, if nobody knows whether it
   ends and its type promises something, as in `U8 -> (n: U8) where n > 9`.
 - A type such as `type Loop := (run: Loop -> U8);`, with a function that takes the type itself,
-  can't be used in a proof either.
+  can't be used in a proof or condition either.
 
-Other functions can go on forever.
+No compiler can tell for every function whether it ends. This one only accepts what the rules above
+show, so it also refuses some functions that do end.
+
+Code that runs can still use all of them, since nothing after a call that goes on forever is
+reached. To use the result in a claim, compute it first:
+
+```ogre
+const steps: Nat -> Int := n =>
+    if n <= 1 then 0
+    else if n % 2 == 0 then 1 + steps(n / 2)
+    else 1 + steps(3 * n + 1);
+const shown: Nat -> Int := n => {
+    let count := steps(n);    # `claim steps(n) == steps(n);` would be an error
+    claim count - count == 0;
+    count
+};
+```
 
 ## Constraints
 

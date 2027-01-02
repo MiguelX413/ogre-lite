@@ -107,6 +107,8 @@ checking](type-checking.md) lists what the compiler checks so far.
 - `trust condition;` is believed without a proof, and isn't checked at run time either. If the
   condition is false, the program can do anything. It's an error if the compiler can prove that the
   condition is false.
+- Conditions, claims, types and proofs only exist at compile time, so they can only use functions
+  that are [sure to end](type-checking.md#what-only-the-compiler-runs-must-end).
 - A constrained type is accepted wherever its condition implies the one that is needed.
   Two are equal when each implies the other.
 - A constrained type uses the operations of its underlying type, and gets a result of the
