@@ -129,6 +129,9 @@ checking](type-checking.md) lists what the compiler checks so far.
   earlier cases come first. `Option` takes over both, so `none` comes before `some`.
 - `a != b` means `!(a == b)`, `a > b` means `!(a <= b)`, `a >= b` means `b <= a`, and `a < b`
   means `!(b <= a)`, for every type.
+- A part of a class can be a law: a function whose type promises something about the others, as in
+  `reflexive: (x: T) -> Unit where T::same(x)(x)`. An instance proves it by defining it. Laws only
+  matter to the compiler, and aren't part of the finished program.
 - `instance Eq(Meters);` takes over the instance of what the `type` contains. It works for
   every class. Without that, a new type has no instances of its own.
 

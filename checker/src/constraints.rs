@@ -139,14 +139,15 @@ impl Checker<'_> {
         environment: &Environment,
     ) {
         let value = value.unwrap_or_else(|| Rc::new(Value::Later));
-        if self.meets_directly(ty, &value) == Some(false) {
-            let ty = self.show(ty);
-            return self.report(DiagnosticKind::UnmetCondition { ty }, span);
-        }
         let proof = self.find_proof(environment, |checker, terms| {
             checker.meets(terms, ty, &value, false)
         });
+        // Even something false is proven where the code can't be reached.
+        let is_false = proof != Proof::Found && self.meets_directly(ty, &value) == Some(false);
         let ty = self.show(ty);
+        if is_false {
+            return self.report(DiagnosticKind::UnmetCondition { ty }, span);
+        }
         self.require_proof(proof, DiagnosticKind::MaybeUnmetCondition { ty }, span);
     }
     /// Checks what a name in `∀` stands for, once that is decided.

@@ -119,6 +119,11 @@ pub enum DiagnosticKind {
     FalseClaim,
     /// Nothing shows that the condition of a `claim` is true.
     UnprovenClaim,
+    /// A type takes over a class with laws about another one, but not that one.
+    MustInherit {
+        class: String,
+        required: String,
+    },
     /// A function that a proof uses might call itself forever.
     MightNotEnd {
         name: String,
@@ -207,6 +212,7 @@ impl DiagnosticKind {
             | Self::NotConvertible { .. }
             | Self::UnmetCondition { .. }
             | Self::MaybeUnmetCondition { .. }
+            | Self::MustInherit { .. }
             | Self::MightNotEnd { .. }
             | Self::TakesItself { .. }
             | Self::NotCovered { .. }
@@ -258,6 +264,13 @@ impl Display for DiagnosticKind {
             }
             Self::NotConvertible { ty } => {
                 write!(f, "only integers can be converted, not `{ty}`")
+            }
+            Self::MustInherit { class, required } => {
+                write!(
+                    f,
+                    "`{class}` has laws that can be about `{required}`, so this type must take over \
+                     that too"
+                )
             }
             Self::MightNotEnd { name } => {
                 write!(f, "`{name}` might never end, so a proof can't use it")

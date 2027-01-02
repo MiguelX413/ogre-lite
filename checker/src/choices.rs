@@ -350,6 +350,10 @@ impl Checker<'_> {
                 let argument = self.replace(argument, environment)?;
                 Ok(Rc::new(self.convert(*conversion, &from, &to, &argument)?))
             }
+            Step::Operation(constraint, name) => {
+                let constraint = self.replace_constraint(constraint, environment)?;
+                self.operation_value(constraint, name)
+            }
             Step::Call { function, argument } => {
                 let function = self.replace(function, environment)?;
                 let argument = self.replace(argument, environment)?;

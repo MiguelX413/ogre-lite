@@ -144,6 +144,8 @@ impl Checker<'_> {
         for (ty, span, value) in layouts {
             self.check_layout(&ty, span, &value);
         }
+        // What an instance promises is about its own operations.
+        self.finish_operations();
         // These only make sense once the numbers in them are known to be right.
         for (ty, span, ids) in patterns {
             self.check_coverage(&ty, &ids, span);

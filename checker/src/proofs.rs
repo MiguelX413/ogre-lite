@@ -163,14 +163,17 @@ impl Checker<'_> {
     }
     fn prove_stated(&mut self, span: Span, condition: ExprId, environment: &Environment) {
         let at = self.at(condition);
-        let value = self.attempt(|checker| checker.evaluate(at, environment));
-        if value.is_some_and(|value| truth(&self.force(&value)) == Some(false)) {
-            return self.report(DiagnosticKind::FalseClaim, span);
-        }
         let proof = self.find_proof(environment, |checker, terms| {
             let value = checker.evaluate(at, environment);
             checker.formula(terms, value, false)
         });
+        // Even something false is proven where the code can't be reached.
+        if proof != Proof::Found {
+            let value = self.attempt(|checker| checker.evaluate(at, environment));
+            if value.is_some_and(|value| truth(&self.force(&value)) == Some(false)) {
+                return self.report(DiagnosticKind::FalseClaim, span);
+            }
+        }
         self.require_proof(proof, DiagnosticKind::UnprovenClaim, span);
     }
     pub(crate) fn require_proof(&mut self, proof: Proof, problem: DiagnosticKind, span: Span) {

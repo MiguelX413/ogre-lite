@@ -403,10 +403,12 @@ fn unsupported_declarations_are_reported_once() {
             ("expected `U24`, found `Unit`", "()"),
         ],
     );
-    // The operations of classes aren't computed yet.
+    // The type of the argument decides the width only after the type of the result is needed.
     assert_problems(
-        "class Size: $ -> $ := T => (size: Nat); const f: (n: Nat) -> U(n) := _ => 0; const a: ∀T where T is Size. T -> U8 := _ => { let b := f(T::size); 0 };",
-        &[(message, "T::size")],
+        "class Size: $ -> $ := _ => (size: Nat); instance Size(U8) := (size := 8);
+        const f: (n: Nat) -> U(n) := _ => 0; const g: ∀T where T is Size. T -> U(T::size) := _ => f(T::size);
+        const a: U8 := g(U8::from(1)); const h: ∀T where T is Size. T -> U8 := _ => f(T::size);",
+        &[(message, "g(U8::from(1))"), ("expected `U8`, found `U(T::size)`", "f(T::size)")],
     );
 }
 

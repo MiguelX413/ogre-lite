@@ -304,6 +304,34 @@ instance ∀A where A is Empty. ∀B where B is Empty. Empty(A × B) := (
 - `instance Eq(Meters);` needs `Meters` to be a `type` whose contents have an instance of `Eq`.
   The classes that `Eq` requires are needed as well, as for any instance.
 
+A class can have laws, which are parts that [promise something](#proofs) about the others. An instance
+proves a law by defining it:
+
+```ogre
+class Same: $ -> $ := T =>
+    (same: T -> T -> Bool)
+    × (reflexive: (x: T) -> Unit where T::same(x)(x));
+
+type Parity := Int;
+instance Same(Parity) := (
+    same := match { Parity::new(a) => match { Parity::new(b) => a % 2 == b % 2 } },
+    reflexive := _ => (),
+);
+
+const compare: ∀T where T is Same. T -> Bool := x => {
+    T::reflexive(x);
+    claim T::same(x)(x);
+    T::same(x)(x)
+};
+```
+
+- Inside a class, its operations already work on `T`, so a class with `(==)` can say `x == x`. The
+  names of earlier parts work too, as in `same(x)(x)`.
+- If the compiler can't find the proof by itself, the definition can help with `claim` and with other
+  proofs, such as the laws of a type inside this one.
+- If a class has laws and requires another class, `instance Ord(Meters);` needs
+  `instance Eq(Meters);` too, and not an instance of its own, since the laws can be about both.
+
 An operator on something other than an integer looks for a class with that operator among those
 that the type has:
 
@@ -331,8 +359,8 @@ const small: U(if twice(size) == 144 then 3 else 9) := 7;    # a `U3`
 - What each `∀` name stands for is known in every call, so `+` and `T::zero` use the right instance.
 - Proofs know that products are equal if all their parts are, and sums if they have the same case
   with equal contents. After `if p != (0, 0)`, `p.0` and `p.1` can't both be 0.
-- Nothing is known about `==` for a `T` that is only an argument, not even that `x == x`. An
-  instance could say something else.
+- Nothing is known about `==` for a `T` that is only an argument, not even that `x == x`, unless a law
+  of its class says so.
 
 ## Actions
 

@@ -163,6 +163,12 @@ impl Checker<'_> {
                 let _ = write!(text, " {} ", &name[1..name.len() - 1]);
                 self.write(right, Place::Callee, text);
             }),
+            Step::Operation(constraint, name) => {
+                if let Some(ty) = constraint.arguments.last() {
+                    self.write(ty, Place::Callee, text);
+                }
+                let _ = write!(text, "::{name}");
+            }
             _ => text.push('_'),
         }
     }

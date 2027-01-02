@@ -157,7 +157,13 @@ impl Checker<'_> {
                 Source::Open => break,
             }
         }
-        Ok(Rc::new(Value::Later))
+        // An open type can still get an instance, and an instance can still be unchecked.
+        let mut arguments = constraint.arguments.iter();
+        let is_open = arguments.any(|ty| self.any(ty, &|value| matches!(value, Value::Meta(_))));
+        if is_open || self.instance_for(&constraint).is_some() {
+            return Ok(Rc::new(Value::Later));
+        }
+        Ok(Rc::new(Step::Operation(constraint, name.into()).into()))
     }
     fn source(&mut self, constraint: &Constraint, name: &str) -> Result<Source, Stop> {
         let Some((id, environment)) = self.instance_for(constraint) else {

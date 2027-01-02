@@ -1,5 +1,6 @@
 //! Values that depend on something that isn't known, such as `n + 1` for an argument `n`.
 
+use crate::classes::Constraint;
 use crate::conversions::Conversion;
 use crate::declarations::Checker;
 use crate::operators::Operand;
@@ -60,6 +61,8 @@ pub(crate) enum Step {
         to: ValueRef,
         argument: ValueRef,
     },
+    /// `T::name`, where nothing says which instance `T` has.
+    Operation(Constraint, Rc<str>),
     /// A function that needs to know more about its argument.
     Call {
         function: ValueRef,
@@ -86,6 +89,7 @@ impl Step {
                 argument: value, ..
             } => vec![value],
             Self::Call { function, argument } => vec![function, argument],
+            Self::Operation(..) => Vec::new(),
         }
     }
     pub(crate) fn lazy_values(&self) -> Vec<&Lazy> {
@@ -104,6 +108,7 @@ impl Step {
             Self::Binary { operand, .. } => operand.ty.iter().cloned().collect(),
             Self::Negate { ty, .. } => vec![Rc::clone(ty)],
             Self::Convert { from, to, .. } => vec![Rc::clone(from), Rc::clone(to)],
+            Self::Operation(constraint, _) => constraint.arguments.clone(),
             _ => Vec::new(),
         }
     }
@@ -128,6 +133,9 @@ impl Step {
                     ..
                 },
             ) => continues_if == other,
+            (Self::Operation(constraint, name), Self::Operation(other, other_name)) => {
+                constraint.class == other.class && name == other_name
+            }
             (Self::Part(_, index), Self::Part(_, other))
             | (Self::Contents(_, index), Self::Contents(_, other)) => index == other,
             (

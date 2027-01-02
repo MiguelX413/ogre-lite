@@ -432,6 +432,179 @@ fn proofs_end_through_instances_too() {
 }
 
 #[test]
+fn anything_is_proven_where_the_code_cannot_be_reached() {
+    assert_proven(&[
+        "(n: U8) => if n < 3 && n > 5 then { claim 1 == 2; n } else 1",
+        "(n: U8) => if n != n then { let m: (m: U8) where m > 9 := 3; m } else 1",
+    ]);
+}
+
+/// A class whose laws are about its own operation, and the ways to define it below.
+const SAME: &str = "
+    class Same: $ -> $ := T => (same: T -> T -> Bool)
+        × (reflexive: (x: T) -> Unit where T::same(x)(x))
+        × (symmetric: (a: T) -> (b: T) where T::same(a)(b) -> Unit where T::same(b)(a));";
+
+#[test]
+fn instances_prove_the_laws_of_their_class() {
+    let easy = "reflexive := _ => (), symmetric := _ => _ => ()";
+    for (source, problem) in [
+        (
+            format!("instance Same(U8) := (same := a => b => a == b, {easy});"),
+            None,
+        ),
+        (
+            format!("instance Same(U8) := (same := _ => _ => false, {easy});"),
+            Some("this doesn't meet the condition of `Unit where T::same(x)(x)`"),
+        ),
+        (
+            format!("instance Same(U8) := (same := a => b => a <= b, {easy});"),
+            Some("this might not meet the condition of `Unit where T::same(b)(a)`"),
+        ),
+        // Different values can count as the same.
+        (
+            format!("instance Same(Int) := (same := a => b => a % 2 == b % 2, {easy});"),
+            None,
+        ),
+        (
+            "instance Same(U8) := (same := a => b => a == b, reflexive := _ => ());".to_owned(),
+            Some("this instance needs a `symmetric`"),
+        ),
+        // The laws of the type inside help with those of the one around it.
+        (
+            "type List: $ -> $ := T => (empty: Unit) ⨿ (more: T × List(T));
+            instance ∀A where A is Same. Same(List(A)) := (
+                same := match {
+                    List::empty() => match { List::empty() => true, _ => false },
+                    List::more(a, rest) => match {
+                        List::more(b, others) => A::same(a)(b) && List(A)::same(rest)(others),
+                        _ => false,
+                    },
+                },
+                reflexive := match {
+                    List::empty() => (),
+                    List::more(a, rest) => { A::reflexive(a); List(A)::reflexive(rest); },
+                },
+                symmetric := match {
+                    List::empty() => match { List::empty() => () },
+                    List::more(a, rest) => match {
+                        List::more(b, others) => { A::symmetric(a)(b); List(A)::symmetric(rest)(others); },
+                    },
+                },
+            );"
+            .to_owned(),
+            None,
+        ),
+        (
+            "type Box: $ -> $ := T => T;
+            instance ∀A where A is Same. Same(Box(A)) := (
+                same := match { Box::new(a) => match { Box::new(b) => A::same(a)(b) } },
+                reflexive := _ => (),
+                symmetric := match { Box::new(a) => match { Box::new(b) => A::symmetric(a)(b) } },
+            );"
+            .to_owned(),
+            Some("this might not meet the condition of `Unit where T::same(x)(x)`"),
+        ),
+        // A law can't rely on itself.
+        (
+            "instance Same(U8) := (same := a => b => a <= b, reflexive := _ => (),
+                symmetric := a => b => U8::symmetric(a)(b));"
+                .to_owned(),
+            Some("this proof might never end"),
+        ),
+    ] {
+        let source = format!("{SAME} {source}");
+        let found: Vec<_> = problems(&source).into_iter().map(|(text, _)| text).collect();
+        match problem {
+            None => assert_eq!(found, [""; 0], "{source}"),
+            Some(problem) => assert!(
+                found.len() == 1 && found[0].starts_with(problem),
+                "{source}: {found:?}"
+            ),
+        }
+    }
+}
+
+#[test]
+fn laws_can_be_used_wherever_the_class_is_known() {
+    for (source, problems_found) in [
+        ("const f: ∀T where T is Same. (x: T) -> Unit where T::same(x)(x) := x => T::reflexive(x);", 0),
+        ("const f: ∀T where T is Same. (x: T) -> Unit where T::same(x)(x) := _ => ();", 1),
+        (
+            "const f: ∀T where T is Same. T -> T -> Unit := a => b =>
+                if T::same(a)(b) then { T::symmetric(a)(b); claim T::same(b)(a); } else ();",
+            0,
+        ),
+        (
+            "const f: ∀T where T is Same. T -> T -> Unit := a => b => { T::symmetric(a)(b); };",
+            1,
+        ),
+        (
+            "type Word := U8; instance Same(Word);
+            instance Same(U8) := (same := a => b => a == b, reflexive := _ => (), symmetric := _ => _ => ());
+            const f: (w: Word) -> Unit where Word::same(w)(w) := Word::reflexive;",
+            0,
+        ),
+    ] {
+        let source = format!("{SAME} {source}");
+        let found = problems(&source);
+        assert_eq!(found.len(), problems_found, "{source}: {found:?}");
+    }
+}
+
+#[test]
+fn classes_can_name_their_operations_in_laws() {
+    let classes = "
+        class Equal: $ -> $ := T => ((==): T -> T -> Bool) × (reflexive: (x: T) -> Unit where x == x);
+        class Less: (T: $) where T is Equal -> $ := T =>
+            (less: T -> T -> Bool) × (equal: (a: T) -> (b: T) where a == b -> Unit where less(a)(b));
+        type Mod := Int;
+        const same: Mod -> Mod -> Bool := match { Mod::new(a) => match { Mod::new(b) => a % 2 == b % 2 } };
+        instance Equal(Mod) := ((==) := same, reflexive := _ => ());";
+    for (source, problem) in [
+        (
+            "const f: (a: Mod) -> Unit where a == a := x => Mod::reflexive(x);
+            const g: ∀T where T is Equal. (a: T) -> Unit where a == a := x => { T::reflexive(x); };
+            const h: ∀T where T is Less. (a: T) -> (b: T) where a == b -> Unit where T::less(a)(b) :=
+                a => b => T::equal(a)(b);",
+            None,
+        ),
+        (
+            "instance Less(Mod) := (
+                less := match { Mod::new(a) => match { Mod::new(b) => a % 2 <= b % 2 } }, equal := _ => _ => ());",
+            None,
+        ),
+        (
+            "instance Less(Mod) := (
+                less := match { Mod::new(a) => match { Mod::new(b) => a <= b } }, equal := _ => _ => ());",
+            Some("this might not meet the condition of `Unit where less(a)(b)`"),
+        ),
+        // The laws of `Less` are only known for the `Equal` of the same type.
+        (
+            "type Outer := Mod; instance Equal(Outer); instance Less(Outer);
+            instance Less(Mod) := (less := _ => _ => true, equal := _ => _ => ());",
+            None,
+        ),
+        (
+            "type Outer := Mod; instance Less(Outer);
+            instance Equal(Outer) := ((==) := _ => _ => true, reflexive := _ => ());
+            instance Less(Mod) := (less := _ => _ => true, equal := _ => _ => ());",
+            Some("`Less` has laws that can be about `Equal`"),
+        ),
+    ] {
+        let source = format!("{classes} {source}");
+        let found: Vec<_> = problems(&source).into_iter().map(|(text, _)| text).collect();
+        match problem {
+            None => assert_eq!(found, [""; 0], "{source}"),
+            Some(problem) => assert!(
+                found.len() == 1 && found[0].starts_with(problem),
+                "{source}: {found:?}"
+            ),
+        }
+    }
+}
+
+#[test]
 fn impossible_cases_can_be_left_out() {
     for source in [
         "const f: (n: U1) where n != 0 -> U8 := match { 1 => 5 };",

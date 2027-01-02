@@ -268,10 +268,21 @@ impl Checker<'_> {
         let Value::Product(parts) = &*operations else {
             return None;
         };
-        let mut parts = parts.iter();
-        parts
-            .find(|part| part.name.as_deref() == Some(name))
-            .cloned()
+        let index = crate::operations::position(&operations, name)?;
+        let mut operation = parts[index].clone();
+        if operation.body.is_some() {
+            // Its type is about the earlier operations of the same instance.
+            let earlier = parts[..index].iter().map(|part| {
+                let name = part.name.clone().unwrap_or_default();
+                let value =
+                    self.attempt(|checker| checker.operation_value(constraint.clone(), &name));
+                value.unwrap_or_else(|| Rc::new(Value::Later))
+            });
+            let earlier = Rc::new(Value::Tuple(earlier.collect()));
+            operation.ty = self.part_type(parts, index, &earlier);
+            operation.body = None;
+        }
+        Some(operation)
     }
     /// Finds a member that one of the classes of a type has.
     fn class_member(

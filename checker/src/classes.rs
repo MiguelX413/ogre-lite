@@ -7,7 +7,7 @@ use crate::evaluate::{Stop, variable};
 use crate::infer::function;
 use crate::numbers::ObligationKind;
 use crate::operators::boolean_type;
-use crate::value::{Environment, Location, Part, Value, ValueRef};
+use crate::value::{Environment, Lazy, Location, Part, Value, ValueRef};
 use ast::{Binding, ExprId, ExprKind};
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -250,7 +250,7 @@ impl<'a> Checker<'a> {
         let mut found = Vec::new();
         for (parameter, argument) in class.parameters.iter().zip(&constraint.arguments) {
             if let Some(name) = parameter.name {
-                let argument = crate::value::Lazy::Ready(Rc::clone(argument));
+                let argument = Lazy::Ready(Rc::clone(argument));
                 environment = environment.with(name, argument);
             }
             for condition in &parameter.conditions {
@@ -281,11 +281,24 @@ impl<'a> Checker<'a> {
     }
     /// Checks that a class makes a product whose parts all have names.
     pub(crate) fn check_class(&mut self, id: DeclarationId, initializer: ExprId, kind: &ValueRef) {
+        let arity = self.classes.get(&id).map_or(0, |class| class.arity());
+        // The type of a part can use the operations of the class, as in `x == x`.
+        let names = self.argument_names(self.at(initializer), arity);
+        if names.len() == arity {
+            let arguments = names.into_iter().map(|name| match variable(name) {
+                Lazy::Ready(argument) => argument,
+                _ => Rc::new(Value::Later),
+            });
+            let arguments = arguments.collect();
+            self.assume(vec![Constraint {
+                class: id,
+                arguments,
+            }]);
+        }
         self.check(initializer, kind);
         if self.has_failed() {
             return;
         }
-        let arity = self.classes.get(&id).map_or(0, |class| class.arity());
         let mut contents = self.value(initializer);
         let arguments = self.sample_arguments(self.at(initializer), arity);
         for argument in &arguments {
@@ -294,7 +307,7 @@ impl<'a> Checker<'a> {
         }
         let is_named = match &*self.normal(&contents) {
             Value::Product(parts) => {
-                if parts.iter().any(|part| part.body.is_some()) {
+                if self.has_open_layout(&contents) {
                     self.note_later(self.span(initializer));
                 }
                 if let Some(subject) = arguments.last() {
@@ -437,8 +450,37 @@ impl<'a> Checker<'a> {
         if matches!(*contents, Value::Closure { .. } | Value::Match { .. }) {
             return self.note_later(span);
         }
+        let mut whole = constraint.clone();
+        whole.arguments.push(Rc::clone(&ty));
+        self.check_inherited_laws(&whole, span);
         constraint.arguments.push(contents);
         self.require_instance(constraint, span);
+    }
+    /// The laws of a class can be about the classes that it requires. They only still hold if the
+    /// type takes over those as well.
+    fn check_inherited_laws(&mut self, constraint: &Constraint, span: Span) {
+        let operations = self.operations(constraint);
+        let operations = self.or_report(operations, span);
+        let Value::Product(parts) = &*operations else {
+            return;
+        };
+        if !parts.iter().any(|part| self.is_proof(&part.ty)) {
+            return;
+        }
+        let mut seen = HashSet::from([constraint.class]);
+        let mut pending = self.requirements(constraint);
+        while let Some(required) = pending.pop() {
+            if !seen.insert(required.class) {
+                continue;
+            }
+            if self.instance_for(&required).is_some() && self.inherits_from(&required).is_none() {
+                let class = self.class_name(constraint.class).to_owned();
+                let required = self.class_name(required.class).to_owned();
+                self.report(DiagnosticKind::MustInherit { class, required }, span);
+                return;
+            }
+            pending.extend(self.requirements(&required));
+        }
     }
     /// Reports the operations that an instance leaves out, and those that its class doesn't
     /// have.

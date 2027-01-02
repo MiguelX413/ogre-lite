@@ -42,7 +42,7 @@ impl<'a> Checker<'a> {
         }
     }
     /// Whether this is something like `Unit where a == b`, after any arguments.
-    fn is_proof(&mut self, ty: &ValueRef) -> bool {
+    pub(crate) fn is_proof(&mut self, ty: &ValueRef) -> bool {
         let result = self.final_result(ty);
         matches!(*result, Value::Where(_))
             && matches!(&*self.unconstrained(&result), Value::Product(parts) if parts.is_empty())

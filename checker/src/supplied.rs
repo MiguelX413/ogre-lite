@@ -154,20 +154,23 @@ impl Checker<'_> {
     }
 
     /// A type for each argument of a class, called what the class calls it.
-    pub(crate) fn sample_arguments(&mut self, mut class: Location, arity: usize) -> Vec<ValueRef> {
-        let mut arguments = Vec::new();
-        for _ in 0..arity {
-            let mut name = class;
-            if let ExprKind::Closure {
+    pub(crate) fn sample_arguments(&mut self, class: Location, arity: usize) -> Vec<ValueRef> {
+        let mut names = self.argument_names(class, arity);
+        names.resize(arity, class);
+        names.into_iter().map(|name| self.fixed(name)).collect()
+    }
+    /// What a class calls its arguments, as far as it is written as a function.
+    pub(crate) fn argument_names(&self, mut class: Location, arity: usize) -> Vec<Location> {
+        let mut names = Vec::new();
+        while names.len() < arity
+            && let ExprKind::Closure {
                 parameter, body, ..
             } = self.kind(self.inside(class))
-            {
-                name = class.sibling(*parameter);
-                class = class.sibling(*body);
-            }
-            arguments.push(self.fixed(name));
+        {
+            names.push(class.sibling(*parameter));
+            class = class.sibling(*body);
         }
-        arguments
+        names
     }
     fn inside(&self, mut at: Location) -> Location {
         while let ExprKind::Group { expression, .. } = self.kind(at)

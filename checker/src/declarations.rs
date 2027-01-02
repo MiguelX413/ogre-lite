@@ -615,6 +615,17 @@ impl<'a> Checker<'a> {
         self.bodies[file][index] = Progress::Done(());
         true
     }
+    /// Lets the compiler compute the operations of the instance being checked, now that the types
+    /// in it are known.
+    pub(crate) fn finish_operations(&mut self) {
+        if let Some(DeclarationId { file, index }) = self.context.declaration
+            && matches!(self.declaration(file, index), Declaration::Instance(_))
+            && matches!(self.bodies[file][index], Progress::Started)
+            && !self.has_failed()
+        {
+            self.bodies[file][index] = Progress::Done(());
+        }
+    }
     /// Whether the type of a declaration is still being worked out.
     pub(crate) fn is_inferring(&self, file: usize, index: usize) -> bool {
         matches!(self.signatures[file][index], Progress::Started)
