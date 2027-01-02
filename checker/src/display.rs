@@ -143,7 +143,6 @@ impl Checker<'_> {
             text.push(')');
         }
     }
-    /// Writes a constrained type with its condition as it was written.
     /// Writes something like the width in `U(n + 1)`.
     fn write_step(&self, step: &Step, place: Place, text: &mut String) {
         match step {
@@ -209,6 +208,7 @@ impl Checker<'_> {
             }
         })
     }
+    /// Writes a constrained type with its condition as it was written.
     fn write_constrained(&self, constrained: &Constrained, text: &mut String) {
         if let Some((name, _)) = self.named_type(constrained.subject) {
             let _ = write!(text, "({}: ", self.part_name(name));

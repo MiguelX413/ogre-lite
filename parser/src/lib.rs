@@ -1,4 +1,4 @@
-//! File and expression parsing with partial ASTs and structured diagnostics.
+//! Parses files and single expressions. Mistakes become diagnostics, next to a tree of the rest.
 //!
 //! ```
 //! use ast::ExprKind;
@@ -48,12 +48,12 @@ fn has_errors(diagnostics: &[Diagnostic]) -> bool {
         .any(|diagnostic| diagnostic.severity == Severity::Error)
 }
 
-/// Positive parsing budgets and lint levels. Defaults: depth 256, nodes 100,000,
-/// diagnostics 100, and the default level of every lint.
+/// The limits of the parser, and the level of each lint. By default that is a depth of 256,
+/// 100,000 nodes and 100 diagnostics.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct ParseOptions {
-    /// Maximum expression nesting. Recursive parsing grows the stack on
-    /// demand; reaching this budget still produces a structured limit diagnostic.
+    /// How many expressions can be inside each other. The stack grows when needed, so a large
+    /// limit can't overflow it.
     pub max_depth: NonZeroUsize,
     pub max_nodes: NonZeroUsize,
     pub max_diagnostics: NonZeroUsize,
@@ -71,7 +71,7 @@ impl Default for ParseOptions {
     }
 }
 
-/// One source version, its tokens, and a partial AST with a guaranteed root.
+/// A parsed expression. There is always a root, which can be an `Error` node.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ParsedExpression<'src> {
     ast: Ast<'src>,
@@ -108,7 +108,7 @@ impl<'src> ParsedExpression<'src> {
     }
 }
 
-/// A parsed file retains source-ordered declarations without a synthetic root.
+/// A parsed file, with its declarations in source order.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ParsedFile<'src> {
     ast: Ast<'src>,
@@ -166,7 +166,7 @@ impl<'src> ParsedFile<'src> {
     }
 }
 
-/// Configures one parse. Tokenization and supplied-buffer validation are lazy.
+/// Parses a source with options. Nothing happens until a parse method is called.
 #[derive(Debug)]
 pub struct Parser<'src> {
     source: &'src str,
@@ -184,7 +184,7 @@ impl<'src> Parser<'src> {
         }
     }
 
-    /// Takes an unfiltered buffer, checked only when a parse method is called.
+    /// Uses tokens that were split before, including comments and the `Eof`.
     #[must_use]
     pub fn from_tokens(source: &'src str, tokens: Vec<Token<'src>>) -> Self {
         Self {
@@ -210,40 +210,39 @@ impl<'src> Parser<'src> {
         Ok((self.source, tokens, self.options))
     }
 
-    /// Parses all declarations in a file with recovery.
+    /// Parses a file.
     /// # Errors
-    /// Returns an input error if a supplied token buffer is inconsistent.
+    /// Returns an error if the given tokens don't fit the source.
     pub fn parse_file(self) -> Result<ParsedFile<'src>, TokenInputError> {
         let (source, tokens, options) = self.into_tokens()?;
         Ok(engine::parse_file(source, tokens, options))
     }
 
-    /// Parses one complete expression with recovery.
+    /// Parses a single expression.
     /// # Errors
-    /// Returns an input error if a supplied token buffer is inconsistent.
+    /// Returns an error if the given tokens don't fit the source.
     pub fn parse_expression(self) -> Result<ParsedExpression<'src>, TokenInputError> {
         let (source, tokens, options) = self.into_tokens()?;
         Ok(engine::parse(source, tokens, options))
     }
 }
 
-/// Parses exactly one expression, diagnosing any trailing non-comment tokens.
+/// Parses a single expression. Anything but comments after it is an error.
 #[must_use]
 pub fn parse_expression(source: &str) -> ParsedExpression<'_> {
     parse_expression_with_options(source, ParseOptions::default())
 }
 
-/// Limits bound parser nesting, syntax nodes, and reported diagnostics,
-/// not the size of the retained source or token buffer.
+/// Parses a single expression with other limits or lint levels.
 #[must_use]
 pub fn parse_expression_with_options(source: &str, options: ParseOptions) -> ParsedExpression<'_> {
     engine::parse(source, tokenizer::split_tokens(source).collect(), options)
 }
 
-/// Parses a complete, unfiltered token buffer for the given source.
-/// Token classifications are trusted; structural consistency is checked.
+/// Parses an expression from its tokens, including comments and the `Eof`. Their kinds aren't
+/// checked.
 /// # Errors
-/// Returns an input error for inconsistent spans, text, offsets, gaps, or EOF.
+/// Returns an error if the tokens don't fit the source.
 pub fn parse_tokens<'src>(
     source: &'src str,
     tokens: Vec<Token<'src>>,
@@ -251,9 +250,9 @@ pub fn parse_tokens<'src>(
     parse_tokens_with_options(source, tokens, ParseOptions::default())
 }
 
-/// Parses a token buffer with explicit resource limits.
+/// Like [`parse_tokens`], with other limits or lint levels.
 /// # Errors
-/// Returns an input error if the buffer is structurally inconsistent with source.
+/// Returns an error if the tokens don't fit the source.
 pub fn parse_tokens_with_options<'src>(
     source: &'src str,
     tokens: Vec<Token<'src>>,
@@ -264,7 +263,7 @@ pub fn parse_tokens_with_options<'src>(
         .parse_expression()
 }
 
-/// Parses all declarations in a source file with default limits.
+/// Parses a file.
 #[must_use]
 pub fn parse_file(source: &str) -> ParsedFile<'_> {
     parse_file_with_options(source, ParseOptions::default())
@@ -275,9 +274,9 @@ pub fn parse_file_with_options(source: &str, options: ParseOptions) -> ParsedFil
     engine::parse_file(source, tokenizer::split_tokens(source).collect(), options)
 }
 
-/// Parses an existing complete token buffer as a file.
+/// Parses a file from its tokens, like [`parse_tokens`].
 /// # Errors
-/// Returns an input error for a structurally inconsistent buffer.
+/// Returns an error if the tokens don't fit the source.
 pub fn parse_file_tokens<'src>(
     source: &'src str,
     tokens: Vec<Token<'src>>,
@@ -285,9 +284,9 @@ pub fn parse_file_tokens<'src>(
     parse_file_tokens_with_options(source, tokens, ParseOptions::default())
 }
 
-/// Parses a file token buffer with explicit shared resource budgets.
+/// Like [`parse_file_tokens`], with other limits or lint levels.
 /// # Errors
-/// Returns an input error for a structurally inconsistent buffer.
+/// Returns an error if the tokens don't fit the source.
 pub fn parse_file_tokens_with_options<'src>(
     source: &'src str,
     tokens: Vec<Token<'src>>,

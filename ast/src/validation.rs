@@ -17,9 +17,9 @@ impl Ast<'_> {
 }
 
 impl<'src> AstBuilder<'src> {
-    /// Adds a statement whose expression children already exist.
+    /// Adds a statement, after the expressions in it.
     /// # Errors
-    /// Rejects invalid spans, text, and child references.
+    /// Returns an error if a span, text or child isn't valid.
     pub fn alloc_statement(&mut self, kind: StmtKind, span: Span) -> Result<StmtId, BuildError> {
         self.check_span(span, span)?;
         match &kind {
@@ -67,9 +67,9 @@ impl<'src> AstBuilder<'src> {
         Ok(id)
     }
 
-    /// Validates an inline file declaration without allocating it.
+    /// Checks a declaration, which isn't part of the `Ast`.
     /// # Errors
-    /// Rejects invalid source data and unallocated initializer references.
+    /// Returns an error if a span, text or child isn't valid.
     pub fn validate_declaration(&self, declaration: &Declaration) -> Result<(), BuildError> {
         match declaration {
             Declaration::Const(binding)

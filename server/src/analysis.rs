@@ -528,7 +528,7 @@ mod tests {
     }
 
     #[test]
-    fn edited_documentation_keeps_source_bounded_spans() {
+    fn edited_documentation_keeps_valid_spans() {
         let source = "/** 😀\n * ```ogre\n * const id: U8 -> U8 := x => x;\n * const result: U8 := id(1);\n * ```\n */\nconst a: U8 := 1;";
         let offsets = source
             .char_indices()

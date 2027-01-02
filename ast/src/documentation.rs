@@ -72,7 +72,7 @@ impl Ast<'_> {
         }
         found
     }
-    /// All fenced Ogre examples, including examples not attached to a declaration.
+    /// Every example in Ogre, including those that don't belong to a declaration.
     #[must_use]
     pub fn examples(&self) -> Vec<DocumentationExample> {
         self.documentation()
@@ -178,7 +178,7 @@ impl Documentation<'_> {
         });
         roles.collect()
     }
-    /// Ogre examples, with source byte ranges for each line after its comment marker.
+    /// The examples in Ogre.
     fn examples(&self) -> Vec<DocumentationExample> {
         let mut examples = Vec::new();
         let mut current = None;
@@ -241,7 +241,7 @@ impl Documentation<'_> {
     }
 }
 
-/// A fenced Ogre example. Its byte ranges refer to the source containing the comment.
+/// An example in Ogre. The ranges of its lines are in the source with the comment.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DocumentationExample {
     pub lines: Vec<std::ops::Range<usize>>,
@@ -250,8 +250,8 @@ pub struct DocumentationExample {
 }
 
 impl DocumentationExample {
-    /// Copies the example into its original positions, blanking everything else.
-    /// Line breaks stay in place, so parser spans also refer to the original source.
+    /// The source up to the end of the example, with spaces for everything else but line breaks.
+    /// This way, spans in the example are also right for the whole source.
     #[must_use]
     pub fn source(&self, original: &str) -> String {
         let end = self

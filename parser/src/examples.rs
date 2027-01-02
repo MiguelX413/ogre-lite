@@ -1,4 +1,4 @@
-//! Parses documentation examples as declarations or a single expression.
+//! Parses the examples in documentation comments.
 
 use crate::{
     Diagnostic, ParseOptions, ParsedExpression, ParsedFile, parse_expression_with_options,
@@ -7,7 +7,7 @@ use crate::{
 use ast::{Ast, Declaration, ExprId};
 use syntax::{Keyword, Token, TokenType};
 
-/// A documentation example is a file when its first token starts a declaration.
+/// An example, which is a file if it starts with a declaration.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ParsedExample<'src> {
     File(ParsedFile<'src>),
@@ -52,7 +52,7 @@ impl<'src> ParsedExample<'src> {
     }
 }
 
-/// Parses a fenced example. Comments before its first token don't affect the choice of grammar.
+/// Parses an example. Comments at the start don't decide whether it is a file.
 #[must_use]
 pub fn parse_example(source: &str, options: ParseOptions) -> ParsedExample<'_> {
     let first = tokenizer::split_tokens(source)

@@ -362,18 +362,14 @@ impl<'src> Parser<'src> {
     }
     fn alloc(&mut self, kind: ExprKind<'src>, span: Span) -> Option<ExprId> {
         self.reserve(span)?;
-        Some(
-            self.builder
-                .alloc(kind, span)
-                .expect("parser constructs source-bounded nodes with earlier children"),
-        )
+        Some(self.builder.alloc(kind, span).expect("the node is valid"))
     }
     fn alloc_statement(&mut self, kind: StmtKind, span: Span) -> Option<StmtId> {
         self.reserve(span)?;
         Some(
             self.builder
                 .alloc_statement(kind, span)
-                .expect("parser constructs source-bounded statements with earlier children"),
+                .expect("the statement is valid"),
         )
     }
     fn outer_closer(&self, close: Delimiter) -> bool {
@@ -934,7 +930,7 @@ impl<'src> Parser<'src> {
                         kind,
                         span: token.span,
                     })
-                    .expect("source-ordered comment tokens");
+                    .expect("comments are in source order");
             }
         }
     }
@@ -958,9 +954,9 @@ impl<'src> Parser<'src> {
             self.builder
                 .alloc(
                     ExprKind::Error,
-                    self.aborted.expect("only resource limits abort parsing"),
+                    self.aborted.expect("only a limit stops the parser"),
                 )
-                .expect("source-bounded error root")
+                .expect("the root is valid")
         };
         self.retain_comments();
         ParsedExpression {

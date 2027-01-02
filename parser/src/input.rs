@@ -24,23 +24,23 @@ pub struct TokenInputError {
 impl Display for TokenInputError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let reason = match self.kind {
-            TokenInputErrorKind::MissingEof => "missing final EOF token",
-            TokenInputErrorKind::UnexpectedEof => "EOF must be the final token",
-            TokenInputErrorKind::InvalidEof => "EOF must be empty at the physical source end",
-            TokenInputErrorKind::EmptyToken => "non-EOF tokens must be nonempty",
-            TokenInputErrorKind::InvalidSpan => "invalid byte range or UTF-8 boundary",
-            TokenInputErrorKind::PositionMismatch => "line/column positions do not match source",
-            TokenInputErrorKind::TextMismatch => "lexeme does not match source",
-            TokenInputErrorKind::SkippedText => "gap contains non-whitespace source text",
+            TokenInputErrorKind::MissingEof => "the EOF token is missing",
+            TokenInputErrorKind::UnexpectedEof => "EOF must be the last token",
+            TokenInputErrorKind::InvalidEof => "EOF must be empty and at the end of the source",
+            TokenInputErrorKind::EmptyToken => "only EOF can be empty",
+            TokenInputErrorKind::InvalidSpan => "the span isn't valid in the source",
+            TokenInputErrorKind::PositionMismatch => "the line or column is wrong",
+            TokenInputErrorKind::TextMismatch => "the text isn't the same as in the source",
+            TokenInputErrorKind::SkippedText => "there is text before this that no token has",
             TokenInputErrorKind::InvalidIssueOffset => {
-                "validity offset is outside the lexeme or splits UTF-8"
+                "the offset of a problem isn't valid in the token"
             }
-            TokenInputErrorKind::SplitCrLf => "token boundary splits a CRLF line ending",
+            TokenInputErrorKind::SplitCrLf => "a token can't start or end inside a CRLF",
         };
         if let Some(i) = self.token {
-            write!(f, "invalid token buffer at token {i}: {reason}")
+            write!(f, "token {i} doesn't fit the source: {reason}")
         } else {
-            write!(f, "invalid token buffer: {reason}")
+            write!(f, "the tokens don't fit the source: {reason}")
         }
     }
 }

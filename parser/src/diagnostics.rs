@@ -99,7 +99,7 @@ pub(crate) struct Diagnostics {
     items: Vec<Diagnostic>,
     max: usize,
     omitted: Option<Span>,
-    /// The most severe omitted diagnostic.
+    /// The severity of the worst diagnostic that was left out.
     omitted_severity: Severity,
 }
 
@@ -131,21 +131,21 @@ impl Diagnostics {
         }
         self.items.insert(i, diagnostic);
         if self.items.len() > self.max {
-            let removed = self.items.pop().expect("nonempty diagnostics");
+            let removed = self.items.pop().expect("there are diagnostics");
             self.omit(removed.severity, removed.span);
         }
     }
     pub(crate) fn finish(mut self) -> Vec<Diagnostic> {
         if self.omitted.is_some() {
             if self.items.len() == self.max {
-                let removed = self.items.pop().expect("positive diagnostic budget");
+                let removed = self.items.pop().expect("the limit isn't zero");
                 self.omit(removed.severity, removed.span);
             }
             self.items.push(Diagnostic {
                 severity: self.omitted_severity,
                 ..Diagnostic::syntax(
                     DiagnosticKind::Limit(LimitKind::Diagnostics),
-                    self.omitted.expect("omission recorded"),
+                    self.omitted.expect("something was left out"),
                 )
             });
             self.items.sort_by_key(Diagnostic::key);

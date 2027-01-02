@@ -1,7 +1,7 @@
 use crate::ExprId;
 use syntax::Span;
 
-/// A statement index, valid only in the arena that created it.
+/// The index of a statement, which only means something in its own `Ast`.
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub struct StmtId(pub(crate) usize);
 

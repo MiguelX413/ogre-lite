@@ -1,4 +1,4 @@
-//! Immutable expression and statement arenas with borrowed source text.
+//! The syntax tree, which borrows from the source.
 
 mod documentation;
 mod nodes;
@@ -10,7 +10,7 @@ pub use nodes::{Annotation, Binding, Declaration, Inherited, Stmt, StmtId, StmtK
 use std::fmt::{Display, Formatter};
 use syntax::{Comment, Literal, Span};
 
-/// An expression index, valid only in the arena that created it.
+/// The index of an expression, which only means something in its own `Ast`.
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub struct ExprId(usize);
 
@@ -129,7 +129,7 @@ pub enum CompoundOp {
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum IfForm {
-    /// `if condition then a else b`, retaining a missing `then` as `None`.
+    /// `if condition then a else b`. A missing `then` is `None`.
     Leading { then: Option<Span> },
     /// `a if condition else b`.
     Trailing,
@@ -378,19 +378,17 @@ impl Display for BuildError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::InvalidSpan => "invalid source span",
-            Self::InvalidChild => "child must already exist in this arena",
+            Self::InvalidChild => "a child must be added before its parent",
             Self::InvalidText => "text does not match its source span",
-            Self::InvalidComparison => {
-                "comparison links must be nonempty and belong to one precedence tier"
-            }
-            Self::UnorderedComment => "comments must be in source order without overlap",
+            Self::InvalidComparison => "a chain needs comparisons, all of the same precedence",
+            Self::UnorderedComment => "comments must be in source order and can't overlap",
         })
     }
 }
 impl std::error::Error for BuildError {}
 
-/// Appends nodes whose children have already been allocated, preventing cycles.
-/// Checks byte boundaries and references; callers supply line/column positions.
+/// Makes an `Ast`. Children are added before their parent, so there can't be cycles. Line and
+/// column numbers aren't checked against the source.
 #[derive(Debug)]
 pub struct AstBuilder<'src> {
     ast: Ast<'src>,
@@ -429,9 +427,9 @@ impl<'src> AstBuilder<'src> {
             && (span.start.line, span.start.column) <= (span.end.line, span.end.column)
     }
 
-    /// Adds an expression. IDs supplied as children must belong to this builder.
+    /// Adds an expression, whose children must come from this builder.
     /// # Errors
-    /// Rejects invalid spans/text, unallocated children, and invalid comparison chains.
+    /// Returns an error if a span, text, child or chain of comparisons isn't valid.
     pub fn alloc(&mut self, kind: ExprKind<'src>, span: Span) -> Result<ExprId, BuildError> {
         if !self.valid_span(span) {
             return Err(BuildError::InvalidSpan);
@@ -523,9 +521,9 @@ impl<'src> AstBuilder<'src> {
         Ok(id)
     }
 
-    /// Retains a comment in source order.
+    /// Adds a comment.
     /// # Errors
-    /// Rejects invalid spans/text and comments that overlap or precede an earlier comment.
+    /// Returns an error if its span or text isn't valid, or if it isn't after the last comment.
     pub fn add_comment(&mut self, comment: AstComment<'src>) -> Result<(), BuildError> {
         if !self.valid_span(comment.span) {
             return Err(BuildError::InvalidSpan);

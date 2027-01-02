@@ -1,4 +1,4 @@
-//! Checks fenced documentation examples in the scope of their source file.
+//! Checks the examples in documentation comments, which can use the names of their file.
 
 use crate::declarations::{Checker, Source};
 use crate::{Checked, Problem};
@@ -7,7 +7,7 @@ use parser::{ParseOptions, ParsedExample, ParsedFile, parse_example};
 use resolver::{Resolution, prelude, resolve, resolve_example};
 use syntax::{LintLevels, Severity};
 
-/// Checks a parsed example against the file containing it and the standard file.
+/// Checks the types in an example, which can use its file and the standard one.
 #[must_use]
 pub fn check_example(
     example: &ParsedExample<'_>,
@@ -32,8 +32,8 @@ pub fn check_example(
     })
 }
 
-/// Checks all examples, retaining their original source positions. An `error` example
-/// succeeds only if it has an error; its expected diagnostics aren't reported.
+/// The problems in the examples of a file. For an example marked with `error`, the only problem
+/// is having no error.
 #[must_use]
 pub fn example_problems(
     file: &ParsedFile<'_>,
@@ -58,7 +58,7 @@ pub fn example_problems(
     problems
 }
 
-/// Reports an already checked example, applying its `error` marker and original columns.
+/// The problems in an example that is already checked, at their places in the file.
 #[must_use]
 pub fn problems_in_example(
     parsed: &ParsedExample<'_>,
@@ -106,7 +106,7 @@ fn expected_error(file: &ParsedFile<'_>, example: &DocumentationExample) -> Prob
     }
 }
 
-// Blanking a multibyte margin preserves byte offsets, but changes scalar columns.
+// Each byte before the example became a space, so an `é` there counts as two columns.
 fn original_columns(source: &str, span: &mut syntax::Span) {
     let column = |offset| {
         source[..offset]

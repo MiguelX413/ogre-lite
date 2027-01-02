@@ -1,4 +1,4 @@
-//! Zero-copy lexical analysis with source spans and token-specific validity offsets.
+//! Splits source text into tokens, which borrow from it. A malformed token says where it is wrong.
 //!
 //! ```
 //! use tokenizer::{split_tokens, Base, Literal, TokenType};
@@ -8,7 +8,7 @@
 //! assert!(matches!(tokens[1].token_type,
 //!     TokenType::Literal(Literal::Float { base: Base::Decimal, .. })));
 //! let TokenType::Literal(Literal::Int { issues, .. }) = tokens[2].token_type else {
-//!     panic!("expected an integer-form literal");
+//!     panic!("expected an integer");
 //! };
 //! assert_eq!(issues.invalid_digit, Some(4));
 //! assert_eq!(tokens[3].token_type, TokenType::Eof);
@@ -97,8 +97,8 @@ impl Display for ParseEscapesError {
 
 impl std::error::Error for ParseEscapesError {}
 
-/// Decodes escapes in the content between string or character literal delimiters.
-/// Tokenization preserves the raw source and does not call this function.
+/// Decodes the escapes in a string or character, given without its quotes. The tokenizer itself
+/// leaves them as they are.
 /// # Errors
 /// Returns `Err` if there is an invalid escape in `s`.
 pub fn parse_escapes(s: &str) -> Result<Cow<'_, str>, ParseEscapesError> {
@@ -318,7 +318,7 @@ impl<'a> Iterator for SplitTokens<'a> {
                 };
                 (TokenType::Literal(literal), end)
             }
-            // Block comments nest; quotes and escapes do not shield delimiters.
+            // Block comments nest, even when the markers are in quotes.
             sp!('/', '*') => {
                 let mut chars = self.remainder.char_indices().skip(2).peekable();
                 let mut depth: usize = 1;
@@ -423,7 +423,7 @@ impl<'a> Iterator for SplitTokens<'a> {
             sp!('(') => st!('(', TokenType::Delimiter(Delimiter::ParLeft)),
             sp!(')') => st!(')', TokenType::Delimiter(Delimiter::ParRight)),
 
-            // Quoted literals retain their delimiters and escapes.
+            // Strings and characters, with their quotes and escapes
             sp!(quote @ ('"' | '\'')) => {
                 let mut escaped = false;
                 let mut end = self.remainder.len();
@@ -558,9 +558,7 @@ impl<'a> Iterator for SplitTokens<'a> {
 
 impl FusedIterator for SplitTokens<'_> {}
 
-/// Splits source into borrowed tokens with byte ranges and line/column spans.
-/// Malformed source is represented by token-specific validity offsets.
-/// Emits one Eof token at the physical source end, followed by None forever.
+/// Splits a source into tokens. The last one is an `Eof`, even if the source is empty.
 #[must_use]
 pub fn split_tokens(string: &str) -> SplitTokens<'_> {
     SplitTokens::new(string)

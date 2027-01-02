@@ -579,7 +579,7 @@ fn options(depth: usize, nodes: usize, diagnostics: usize) -> ParseOptions {
     }
 }
 #[test]
-fn depth_and_node_limits_return_a_valid_root_with_all_comments_and_tokens() {
+fn limits_keep_the_comments_and_tokens() {
     for (source, opts, limit) in [
         ("f((a)) # retained", options(1, 100, 10), LimitKind::Depth),
         ("a + b # retained", options(100, 1, 10), LimitKind::Nodes),
@@ -602,7 +602,7 @@ fn depth_and_node_limits_return_a_valid_root_with_all_comments_and_tokens() {
 }
 
 #[test]
-fn diagnostic_cap_keeps_earliest_issues_then_reports_truncation() {
+fn the_first_diagnostics_are_kept() {
     let parsed = parse_expression_with_options("é + badName + Bad_name", options(256, 100, 3));
     assert_eq!(
         kinds(&parsed),
@@ -820,7 +820,7 @@ fn synchronization_preserves_closers_owned_by_enclosing_expressions() {
 }
 
 #[test]
-fn long_delimiter_recovery_respects_the_diagnostic_budget() {
+fn long_runs_of_brackets_stop_at_the_diagnostic_limit() {
     let source = format!("f(a @ {}{}, d)", "[".repeat(10_000), "}".repeat(10_000));
     let parsed = parse_expression_with_options(&source, options(2, 5, 3));
     assert_eq!(root_shape(&parsed), "call(f, tuple(a, d))");
@@ -833,7 +833,7 @@ fn long_delimiter_recovery_respects_the_diagnostic_budget() {
 }
 
 #[test]
-fn consuming_builder_matches_expression_convenience_apis() {
+fn the_builder_and_the_functions_agree() {
     let source = "f(a[b) /* retained */";
     let opts = options(16, 100, 10);
     let expected = parse_expression_with_options(source, opts);
@@ -859,7 +859,7 @@ fn consuming_builder_matches_expression_convenience_apis() {
 }
 
 #[test]
-fn approved_runtime_examples_parse_through_all_entry_points() {
+fn the_syntax_examples_can_be_parsed() {
     let document = include_str!("../../docs/lite-syntax-examples.md");
     let source = document
         .split("```ogre\n")
@@ -1819,7 +1819,7 @@ fn malformed_trailing_conditionals_keep_their_remaining_parts() {
 }
 
 #[test]
-fn conditional_token_soup_terminates_with_consistent_results() {
+fn random_conditionals_do_not_break_the_parser() {
     let pieces = [
         "if", "then", "else", "a", "{", "}", "(", ")", ";", ",", "|", "+", ".", "@", "=>", "_",
         ": U3", "->", "$", "∀", "where", "×", "⨿", "::", ":=", "let a", "<-", "ret",
@@ -2621,7 +2621,7 @@ fn malformed_classes_keep_their_parts_and_later_declarations() {
 }
 
 #[test]
-fn file_token_soup_terminates_with_consistent_results() {
+fn random_declarations_do_not_break_the_parser() {
     let pieces = [
         "class", "instance", "Num(T)", "{", "}", "(", ")", "(+)", ":", ":=", ";", "a", "T",
         "const", "type", "let", "match", "=>", "->", ",", "if", "∀", "@", "where", "is", ".", "::",

@@ -356,7 +356,7 @@ impl<'src> Parser<'src> {
             self.report_misplaced();
             self.builder
                 .validate_declaration(&declaration)
-                .expect("source-bounded file declaration");
+                .expect("the declaration is valid");
             declarations.push(declaration);
         }
         self.retain_comments();

@@ -11,7 +11,7 @@ fn span(start: usize, end: usize) -> Span {
 }
 
 #[test]
-fn arena_retains_borrowed_leaves_and_checked_ids() {
+fn expressions_keep_their_text() {
     let source = String::from("a+b");
     let mut builder = AstBuilder::new(&source);
     let name = |text| {
@@ -151,7 +151,7 @@ fn failed_construction_does_not_change_the_arena() {
 }
 
 #[test]
-fn statements_and_blocks_require_existing_cross_arena_children() {
+fn statements_and_blocks_need_existing_children() {
     let mut builder = AstBuilder::new("{}");
     assert_eq!(
         builder.alloc(

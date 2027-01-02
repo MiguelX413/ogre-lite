@@ -1,4 +1,4 @@
-//! Shared source positions, lexical token types, and lint levels.
+//! Tokens, their positions in the source, and lint levels.
 
 mod impls;
 mod lints;
@@ -9,9 +9,9 @@ pub use lints::{Lint, LintLevel, LintLevels, Severity};
 pub struct Span {
     pub start: LineColumn,
     pub end: LineColumn,
-    /// Inclusive UTF-8 byte offset into the original source.
+    /// The offset of the first byte.
     pub byte_start: usize,
-    /// Exclusive UTF-8 byte offset into the original source.
+    /// The offset after the last byte.
     pub byte_end: usize,
 }
 
@@ -39,8 +39,7 @@ impl LineColumn {
         Self { line, column }
     }
 
-    /// Advances over a source segment, counting CRLF as one line break.
-    /// Segment boundaries must not split a CRLF pair.
+    /// Moves past some text, where CRLF is one line break. The text can't start or end inside one.
     pub fn advance(&mut self, text: &str) {
         let mut previous_cr = false;
         for c in text.chars() {
@@ -195,17 +194,17 @@ impl Base {
     }
 }
 
-/// First issue offsets in bytes relative to the literal. None means no issue.
-/// Missing digits are reported at the end of their digit body.
+/// What is wrong with a number, with the byte offset in it of the first place for each. `None`
+/// means that there is no such problem.
 #[derive(Copy, Clone, Default, Debug, Eq, Hash, PartialEq)]
 pub struct NumericIssues {
-    /// End of the integer digit body when it contains no valid digit.
+    /// Where the digits end, if none of them is valid.
     pub empty_digits: Option<usize>,
-    /// End of an exponent body that contains no valid decimal digit.
+    /// Where the exponent ends, if it has no valid digit.
     pub empty_exponent: Option<usize>,
-    /// First invalid digit or attached ASCII identifier character.
+    /// A digit or letter that doesn't belong there.
     pub invalid_digit: Option<usize>,
-    /// First underscore that does not separate two valid digits.
+    /// An underscore that isn't between two valid digits.
     pub invalid_underscore: Option<usize>,
 }
 

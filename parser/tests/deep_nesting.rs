@@ -64,7 +64,7 @@ mod tests {
     }
 
     #[test]
-    fn high_custom_depth_survives_parsing_and_ast_operations() {
+    fn a_high_depth_limit_does_not_overflow_the_stack() {
         if let Ok(probe) = std::env::var(PROBE) {
             std::thread::Builder::new()
                 .stack_size(128 * 1024)
@@ -78,12 +78,12 @@ mod tests {
                 .unwrap();
             return;
         }
-        // Stack overflow aborts the process, so isolate each probe.
+        // A stack overflow ends the whole process, so each of these has its own.
         for probe in ["expressions", "limits"] {
             let output = Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    "tests::high_custom_depth_survives_parsing_and_ast_operations",
+                    "tests::a_high_depth_limit_does_not_overflow_the_stack",
                 ])
                 .env(PROBE, probe)
                 .output()

@@ -1,10 +1,8 @@
 # Editors
 
 The colours are in `editors/vscode`, for VS Code and the JetBrains IDEs, and `editors/vim`. They
-only look at how the code is written, so they work in files with mistakes too. That includes the
-examples in [documentation comments](lite-syntax-design.md#documentation-comments).
-Documentation uses the editor's documentation-comment style; code inside examples keeps its
-usual colours. The appearance follows your colour scheme.
+only look at how the code is written, so they work in files with mistakes too. Examples in
+[documentation comments](lite-syntax-design.md#documentation-comments) are coloured like other code.
 
 Types, errors and renaming come from the [language server](#language-server), which is part of the
 `ogre` command. To install or update it:
@@ -80,10 +78,10 @@ vim -Nu NONE -n -es -S editors/vim/tests/documentation.vim
 
 Editors start `ogre lsp` and talk to it over standard input and output. It gives them:
 
-- The problems that `ogre check` finds, including documentation examples, while you type. `ogre lsp`
-  takes the same [`--lint` options](type-checking.md#warnings).
+- The problems that `ogre check` finds, while you type. `ogre lsp` takes the same
+  [`--lint` options](type-checking.md#warnings).
 - Formatting, in the style of `ogre fmt`. A file with syntax errors isn't formatted.
-- The type of the name under the mouse, including inside documentation examples, and its
+- The type of the name under the mouse, and its
   [documentation](lite-syntax-design.md#documentation-comments).
 - Where a name is defined, and everywhere it is used. This includes the parts of a type, such as
   `x` in `point.x`. The standard file can't be opened yet.
@@ -93,16 +91,15 @@ Editors start `ogre lsp` and talk to it over standard input and output. It gives
 - Colours that tell functions, arguments, types, classes and cases apart.
 - The types of constants, arguments and `let` names, where the code doesn't state them.
 
+Apart from formatting, the outline and those last types, this also works in documentation examples.
+
 ## Changing the colours
 
 The grammar is `editors/vscode/syntaxes/ogre.tmLanguage.json`, and the Vim rules are in
-`editors/vim/syntax/ogre.vim`. A new keyword has to go in both. The tests check keyword coverage,
-documentation scopes, and opening/closing bracket scopes.
+`editors/vim/syntax/ogre.vim`. A new keyword has to go in both, which the tests check.
 
-Documentation also has the `comment.documentation.ogre` scope, which JetBrains maps to its
-Documentation comment setting. The existing line/block documentation scopes remain available
-for VS Code themes. In Vim, `ogreDocumentation` links to `SpecialComment`.
+Documentation comments have the scope `comment.documentation.ogre`, which the JetBrains IDEs show in
+their own documentation colour. In Vim, `ogreDocumentation` links to `SpecialComment`.
 
-The TextMate grammar gives `()`, `[]`, and `{}` separate opening and closing scopes, including
-inside documentation examples. Rainbow Brackets also needs a compatible JetBrains brace-pair
-provider; adding TextMate scopes does not supply that integration.
+Opening and closing brackets have different scopes. The Rainbow Brackets plugin for JetBrains IDEs
+needs more than that, so it doesn't colour them.
