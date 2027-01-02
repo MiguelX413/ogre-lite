@@ -185,20 +185,6 @@ impl<'file, 'src> Resolver<'file, 'src> {
             });
         }
     }
-    /// Reports a statement in a plain block that only computes a value. In `@{ }` it runs
-    /// an action.
-    fn discarded_value(&mut self, statement: StmtId) {
-        let statement = self
-            .ast
-            .statement(statement)
-            .expect("statement in this file");
-        if let StmtKind::Expression { expression, .. } = &statement.kind {
-            let value = self.ast.get(*expression).expect("expression in this file");
-            if !matches!(value.kind, ExprKind::Error) {
-                self.lint(Lint::DiscardedValue, *expression);
-            }
-        }
-    }
     /// Adds a local name.
     fn introduce(&mut self, name: ExprId, kind: LocalKind) {
         let ExprKind::Name(text) = self.kind(name) else {
@@ -315,15 +301,9 @@ impl<'file, 'src> Resolver<'file, 'src> {
                     ..
                 } => self.named_values(id, LocalKind::Part),
                 ExprKind::Block {
-                    marker,
-                    statements,
-                    tail,
-                    ..
+                    statements, tail, ..
                 } => {
                     for statement in statements {
-                        if marker.is_none() {
-                            self.discarded_value(*statement);
-                        }
                         self.statement(*statement);
                     }
                     if let Some(tail) = tail {

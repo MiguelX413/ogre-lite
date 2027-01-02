@@ -76,8 +76,8 @@ reported again further on.
   a distance of its width or more gives 0, or -1 for `>>` on a negative number.
 - Both branches of an `if` have the same type. Outside `@{ }` it needs an `else`.
 - A block has the type of the expression at its end, or `Unit` without one. A statement
-  such as `f(x);` in a plain block does nothing, which [name
-  resolution](name-resolution.md) reports as the warning `DiscardedValue`.
+  such as `f(x);` in a plain block does nothing, which is the warning `DiscardedValue`, unless
+  the type of `f(x)` [promises something](#proofs).
 
 The compiler computes these with the same wrapping as at run time. It doesn't compute numbers
 with more than 100,000 bits.
@@ -121,6 +121,15 @@ const third := (n: U24) => {
 - The branches of an `if` know what its condition was. The right side of `&&` knows that the left
   one is true, and that of `||` that it's false. The patterns of a `match` say nothing.
 - `claim condition;` must be proven too. The rest of its block can use it.
+- After `f(x);` or `let y := f(x);`, the rest of the block can use what the type of `f(x)` promises:
+
+  ```ogre
+  const divide: (f: U8 -> U8) -> (positive: (x: U8) -> Unit where f(x) > 0) -> U8 -> U8 :=
+      f => positive => x => {
+          positive(x);
+          100 / f(x)
+      };
+  ```
 - The compiler understands comparisons, `!`, `&&`, `||`, `if`, `+`, `-`, `~`, conversions,
   multiplying by a constant, and dividing by a positive constant, all with the wrapping that
   happens at run time. So `n + 1 > n` can be proven for an `Int` but not for a `U8`.

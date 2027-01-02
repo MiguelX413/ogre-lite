@@ -131,6 +131,44 @@ fn claims_hold_for_the_rest_of_a_block() {
 }
 
 #[test]
+fn calls_make_their_promises_known() {
+    let functions = "
+const use_it: (f: U8 -> U8) -> (proof: (x: U8) -> Unit where f(x) < x) -> U8 -> Unit := ";
+    for (body, problems_found) in [
+        ("f => proof => x => { proof(x); claim f(x) < x; }", 0),
+        (
+            "f => proof => x => { let _ := proof(x); claim f(x) < x; }",
+            0,
+        ),
+        (
+            "f => proof => x => { let () := proof(x); claim f(x) < x; }",
+            0,
+        ),
+        (
+            "f => proof => x => { let a := proof(x); claim f(x) < x; a }",
+            0,
+        ),
+        ("f => proof => x => @{ proof(x); claim f(x) < x; }", 1),
+        // Each call only says something about its own argument, and only after it.
+        ("f => proof => x => { proof(x + 1); claim f(x) < x; }", 1),
+        ("f => proof => x => { claim f(x) < x; proof(x); }", 1),
+        ("f => proof => x => { { proof(x); }; claim f(x) < x; }", 1),
+        (
+            "f => proof => x => { proof(x); proof(f(x)); claim f(f(x)) < x - 1; }",
+            0,
+        ),
+    ] {
+        let source = format!("{functions} {body};");
+        assert_eq!(
+            problems(&source).len(),
+            problems_found,
+            "{source}: {:?}",
+            problems(&source)
+        );
+    }
+}
+
+#[test]
 fn impossible_cases_can_be_left_out() {
     for source in [
         "const f: (n: U1) where n != 0 -> U8 := match { 1 => 5 };",

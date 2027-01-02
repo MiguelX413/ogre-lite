@@ -50,7 +50,6 @@ Functions such as `print` aren't included, since nothing can define them yet.
 | `RepeatedInPattern` | A name used twice in one pattern, as in `(a, a) => a` |
 | `ReservedInteger` | A definition of a name such as `U24` |
 | `Lint(UnusedName)` | A `let` name or closure argument that nothing uses |
-| `Lint(DiscardedValue)` | A statement such as `f(x);` in a plain block, which has no effect |
 
 `earlier` gives the first definition of a repeated name. Diagnostics are in source order.
 A file with syntax errors is resolved as far as it was parsed.

@@ -6,9 +6,7 @@ use syntax::{Lint, LintLevel};
 
 /// Resolves a file without reporting unused names.
 fn resolve_quietly(file: &ParsedFile<'_>) -> Resolution {
-    let lints = LintLevels::default()
-        .with(Lint::UnusedName, LintLevel::Off)
-        .with(Lint::DiscardedValue, LintLevel::Off);
+    let lints = LintLevels::default().with(Lint::UnusedName, LintLevel::Off);
     resolve_with_lints(file, lints)
 }
 
@@ -317,43 +315,6 @@ fn unused_local_names_are_a_lint() {
     let lints = LintLevels::default().with(Lint::UnusedName, LintLevel::Error);
     assert!(resolve_with_lints(&file, lints).has_errors());
     assert_eq!(resolve_quietly(&file).diagnostics(), []);
-}
-
-#[test]
-fn values_that_a_plain_block_discards_are_a_lint() {
-    let lint = DiagnosticKind::Lint(Lint::DiscardedValue);
-    for (source, discarded) in [
-        ("const f := (x: U8) => { f(x); x };", vec!["f(x)"]),
-        ("const f := (x: U8) => { f(x); };", vec!["f(x)"]),
-        (
-            "const f := (x: U8) => { { f(x); 1 }; x };",
-            vec!["{ f(x); 1 }", "f(x)"],
-        ),
-        // It doesn't matter whether the types around it are supported yet.
-        ("const f: ∀T. T -> T := x => { f(x); x };", vec!["f(x)"]),
-        (
-            "const f := (x: U8) => @{ let y := { f(x); x }; ret y; };",
-            vec!["f(x)"],
-        ),
-        // Statements in `@{ }` are actions, and `let _` says that the value isn't needed.
-        ("const f := (x: IO(U8)) => @{ x; };", vec![]),
-        ("const f := (x: U8) => { let _ := f(x); x };", vec![]),
-        ("const f := (x: U8) => { ; x };", vec![]),
-    ] {
-        let resolution = resolve(&parse_file(source));
-        let found: Vec<_> = resolution
-            .diagnostics()
-            .iter()
-            .filter(|diagnostic| diagnostic.kind == lint)
-            .map(|diagnostic| &source[diagnostic.span.byte_start..diagnostic.span.byte_end])
-            .collect();
-        assert_eq!(found, discarded, "{source}");
-    }
-    let file = parse_file("const a := { 1; 2 };");
-    let error = LintLevels::default().with(Lint::DiscardedValue, LintLevel::Error);
-    assert!(resolve_with_lints(&file, error).has_errors());
-    let off = LintLevels::default().with(Lint::DiscardedValue, LintLevel::Off);
-    assert_eq!(resolve_with_lints(&file, off).diagnostics(), []);
 }
 
 #[test]

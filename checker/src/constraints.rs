@@ -212,7 +212,17 @@ impl Checker<'_> {
     /// Remembers that the value of a pattern meets the conditions of its type.
     pub(crate) fn given_by_type(&mut self, pattern: ExprId, ty: &ValueRef) {
         let value = self.pattern_value(self.at(pattern));
-        for condition in self.conditions_for(ty, &value) {
+        self.given_by(ty, &value);
+    }
+    /// Remembers that the value of an expression meets the conditions of its type.
+    pub(crate) fn given_by_value(&mut self, id: ExprId, ty: &ValueRef) {
+        if matches!(*self.normal(ty), Value::Where(_)) {
+            let value = self.value_or_later(id);
+            self.given_by(ty, &value);
+        }
+    }
+    fn given_by(&mut self, ty: &ValueRef, value: &ValueRef) {
+        for condition in self.conditions_for(ty, value) {
             self.context.environment = self.context.environment.given(condition, true);
         }
     }

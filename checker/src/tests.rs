@@ -782,7 +782,10 @@ fn blocks_have_the_type_of_their_end() {
         last_type("const a := (f: U8 -> U8) => { let b := 1; let c := f(b); b };"),
         "(U8 -> U8) -> U8"
     );
-    assert_eq!(last_type("const a := { let b: U8 := 1; b + 1; b };"), "U8");
+    assert_eq!(
+        last_type("const a := { let b: U8 := 1; let _ := b + 1; b };"),
+        "U8"
+    );
     assert_problems(
         "const f := (x: U8) => { type A := U8; type B := U8; let g: A -> A := a => a;
         let h: B -> A := g; x };",
@@ -2433,4 +2436,36 @@ fn examples_do_not_share_declarations_and_warnings_are_not_errors() {
     let problems = crate::example_problems(&file, &resolver::resolve(&file));
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert_eq!(problems[0].span.start.column, 3);
+}
+
+#[test]
+fn values_that_a_plain_block_discards_are_a_lint() {
+    let message = "nothing uses this value";
+    let more = "const g: U8 -> U8 := x => x; const h: (x: U8) -> Unit where x == x := _ => ();
+        const k: U8 -> (n: U8) where n != 0 := _ => 1;";
+    for (function, discarded) in [
+        ("(x: U8) => { g(x); x }", vec!["g(x)"]),
+        ("(x: U8) => { g(x); }", vec!["g(x)"]),
+        ("(x: U8) => { { g(x); 1 }; x }", vec!["{ g(x); 1 }", "g(x)"]),
+        (
+            "(x: U8) => @{ let y := { g(x); x }; let _ <- Option::some(y); }",
+            vec!["g(x)"],
+        ),
+        // `let _` says that the value isn't needed.
+        ("(x: U8) => { let _ := g(x); x }", vec![]),
+        ("(x: U8) => { ; x }", vec![]),
+        // These say something about the values around them.
+        ("(x: U8) => { h(x); (k(x)); x }", vec![]),
+        ("(x: U8) => { h; x }", vec!["h"]),
+    ] {
+        let source = format!("{more} const f := {function};");
+        let expected: Vec<_> = discarded.iter().map(|text| (message, *text)).collect();
+        assert_problems(&source, &expected);
+    }
+    let file = parse_file("const a: U8 := { (); 2 };");
+    let resolution = resolve(&file);
+    let error = LintLevels::default().with(syntax::Lint::DiscardedValue, syntax::LintLevel::Error);
+    assert!(check_with_lints(&file, &resolution, error).has_errors());
+    let off = LintLevels::default().with(syntax::Lint::DiscardedValue, syntax::LintLevel::Off);
+    assert_eq!(check_with_lints(&file, &resolution, off).diagnostics(), []);
 }

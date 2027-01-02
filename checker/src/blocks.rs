@@ -8,6 +8,7 @@ use crate::proofs::Claim;
 use crate::value::{Environment, Lazy, Location, NewType, Value, ValueRef};
 use ast::{Binding, ExprId, ExprKind, StmtId, StmtKind};
 use std::rc::Rc;
+use syntax::Lint;
 
 impl<'a> Checker<'a> {
     pub(crate) fn statement(&self, file: usize, id: StmtId) -> &'a StmtKind {
@@ -36,9 +37,7 @@ impl<'a> Checker<'a> {
         match self.statement(self.context.file, id) {
             StmtKind::Let(binding) => self.check_let(binding),
             StmtKind::Type(binding) => self.check_local_type(binding),
-            StmtKind::Expression { expression, .. } => {
-                self.infer(*expression);
-            }
+            StmtKind::Expression { expression, .. } => self.check_discarded(*expression),
             StmtKind::Claim { condition, .. } => {
                 self.condition(*condition);
                 let claim = Claim::Stated(*condition);
@@ -48,6 +47,16 @@ impl<'a> Checker<'a> {
             StmtKind::Empty { .. } => {}
             // The parser reports these outside `@{ }`.
             StmtKind::Bind(_) | StmtKind::Return { .. } | StmtKind::Error => self.note_unknown(),
+        }
+    }
+    /// Checks a statement that only computes a value. It is there for what the type of the value
+    /// promises, or for nothing.
+    fn check_discarded(&mut self, id: ExprId) {
+        let ty = self.infer_whole(id);
+        if matches!(*self.normal(&ty), Value::Where(_)) {
+            self.given_by_value(id, &ty);
+        } else if !matches!(self.kind(self.at(id)), ExprKind::Error) {
+            self.lint(Lint::DiscardedValue, self.span(id));
         }
     }
     fn check_let(&mut self, binding: &Binding) {
@@ -69,7 +78,10 @@ impl<'a> Checker<'a> {
         self.pattern(binding.pattern, &ty, value.as_ref());
         self.require_coverage(&ty, vec![binding.pattern], self.span(binding.pattern));
         let value = self.at(binding.initializer);
-        self.context.environment = self.bind(self.at(binding.pattern), value, &outer, Lazy::Named);
+        self.context.environment = outer;
+        self.given_by_value(binding.initializer, &ty);
+        let known = self.context.environment.clone();
+        self.context.environment = self.bind(self.at(binding.pattern), value, &known, Lazy::Named);
     }
     fn check_local_type(&mut self, binding: &Binding) {
         let kind = self.kind_of_type(binding);
