@@ -1,7 +1,7 @@
 //! Follows how long borrowed values last.
 //!
-//! Types are equal even if their lifetimes aren't. Comparing two types only remembers which
-//! lifetimes met, so that whatever one of them borrows, the other one can borrow too. Every use of
+//! Types are equal even if their lifetimes aren't. Comparing two types only records the
+//! pairs of lifetimes in them: whatever one of a pair borrows, the other can borrow too. Every use of
 //! a name and every call has lifetimes of its own, which keeps what one use needs away from others.
 //! Once the types are known, `moves.rs` looks at which values are still borrowed where.
 
@@ -56,8 +56,8 @@ impl Flows {
             found: HashMap::new(),
         }
     }
-    /// Every lifetime that one gets something from, and the lifetime itself. Nothing is followed
-    /// through the ones where this should stop.
+    /// The lifetime itself and every one that it gets something from, directly or through others.
+    /// Nothing is followed past those for which `stops` is true.
     fn sources(&self, region: Region, stops: impl Fn(Region) -> bool) -> Vec<Region> {
         let mut seen = HashSet::from([region]);
         let mut all = vec![region];

@@ -1,6 +1,6 @@
 //! Checks borrowed values, as in `&x`, whose types are written `&T`.
 //!
-//! Only types know the difference. A borrowed value is computed like the value itself.
+//! Only the types differ. At compile time, a borrowed value is the value itself.
 
 use crate::classes::Constraint;
 use crate::declarations::Checker;
@@ -128,7 +128,7 @@ impl Checker<'_> {
     pub(crate) fn unborrowed(&mut self, ty: &ValueRef) -> ValueRef {
         self.without_borrows(ty).0
     }
-    /// The same, with the lifetime of the value if it is borrowed.
+    /// Like `unborrowed`, together with the lifetime of the value if it is borrowed.
     pub(crate) fn without_borrows(&mut self, ty: &ValueRef) -> (ValueRef, Option<ValueRef>) {
         let mut ty = self.unconstrained(ty);
         let mut borrowed = None;

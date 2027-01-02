@@ -398,7 +398,7 @@ impl Checker<'_> {
                 self.declaration_value(crate::declarations::ENCLOSING, index)
             }
             Some(Definition::Builtin(builtin)) => Ok(Rc::new(match builtin {
-                // Only a call of it is anything.
+                // It only has a value in a call, as in `foreign("abs")`.
                 Builtin::Foreign => Value::Unknown,
                 Builtin::Unit => Value::Product(Vec::new()),
                 Builtin::Int => Value::Int,
@@ -525,7 +525,6 @@ impl Checker<'_> {
         self.values[file][index] = Progress::Done(Rc::clone(&value));
         Ok(value)
     }
-    /// Calls a function with an argument.
     pub(crate) fn apply(
         &mut self,
         function: &ValueRef,

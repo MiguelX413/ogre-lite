@@ -327,7 +327,7 @@ impl Checker<'_> {
     pub(crate) fn depends_on_argument(&mut self, ty: &ValueRef) -> bool {
         let bound = RefCell::new(HashSet::new());
         self.any(ty, &|value| match value {
-            // This comes before whatever is inside.
+            // A type comes before its parts, so its names are known by the time they are used.
             Value::ForAll(for_all) => {
                 bound.borrow_mut().insert(for_all.name);
                 false

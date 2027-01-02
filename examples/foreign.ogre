@@ -1,7 +1,7 @@
 # Functions written in C, and how to wrap them.
 
 
-# --- `foreign` gives a function that nobody has checked, so it is `unsafe`. ---
+# `foreign` gives a function that nobody has checked, so it is `unsafe`.
 
 const c_abs: unsafe CInt -> CInt := foreign("abs");
 const c_putchar: unsafe CInt -> IO(CInt) := foreign("putchar");
@@ -15,7 +15,7 @@ const put: CInt -> IO(Unit) := c => @{
 const absolute: (n: CInt) where n > -2147483648 -> CInt := n => unsafe { c_abs(n) };
 
 
-# --- Memory from C gets an owner. ---
+# Memory from C gets an owner.
 
 const c_calloc: unsafe (count: CSize) × (size: CSize) -> IO(Buffer) := foreign("calloc");
 const c_free: unsafe Pointer(U8) -> IO(Unit) := foreign("free");

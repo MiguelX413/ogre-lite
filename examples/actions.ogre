@@ -1,7 +1,7 @@
 # Actions in Ogre Lite. The rest of the language is in pure.ogre.
 
 
-# --- Stand-ins for a library that doesn't exist yet. ---
+# Stand-ins for a library that doesn't exist yet.
 
 type Text := Unit;
 const missing: ∀T. Unit -> T := () => missing();
@@ -12,7 +12,7 @@ const to_text: U24 -> Text := missing();
 const join: Text -> Text -> Text := missing();
 
 
-# --- An action is an ordinary value. Naming or passing it doesn't run it. ---
+# An action is an ordinary value. Naming or passing it doesn't run it.
 # A constant makes a new one wherever it is named.
 
 const greet: Text -> IO(Unit) := name => print(join("Hello, ")(name));
@@ -21,7 +21,7 @@ const greet: Text -> IO(Unit) := name => print(join("Hello, ")(name));
 const report: Bool -> IO(Unit) := ok => if ok then print("ok") else print("failed");
 
 
-# --- `@{ }` joins several steps into one action. ---
+# `@{ }` joins several steps into one action.
 
 /// Asks for a name and prints a greeting.
 ///
@@ -50,7 +50,7 @@ const ask_area: IO(U24) := @{
 };
 
 
-# --- Every block that runs steps has its own `@`. ---
+# Every block that runs steps has its own `@`.
 
 const countdown: U24 -> IO(Unit) := n => @{
     print(to_text(n));
@@ -88,7 +88,7 @@ const mixed: IO(Unit) := @{
 };
 
 
-# --- `@{ }` works for any type with an instance of Monad, such as Option. ---
+# `@{ }` works for any type with an instance of Monad, such as Option.
 
 /* A step that is none ends the block with none. */
 /**
@@ -122,7 +122,7 @@ const repeat_lines: IO(Unit) := forever(() => @{
 });
 
 
-# --- Running a program runs `main`. ---
+# Running a program runs `main`.
 
 const main: IO(Unit) := @{
     introduce;
@@ -133,7 +133,7 @@ const main: IO(Unit) := @{
 };
 
 
-# --- Mistakes the parser reports. ---
+# Mistakes the parser reports.
 #
 # const a: U24 := { let x <- read_number; x };        # <- outside @{ }
 # const b: IO(Unit) := @{ { let x <- read_line; } };  # <- in a plain block

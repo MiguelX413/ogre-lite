@@ -10,9 +10,7 @@ use std::collections::HashMap;
 /// What a name after `.` or `::` stands for.
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Member {
-    /// A part of a product.
     Part,
-    /// A case of a sum.
     Case,
     /// `new`, which makes a `type` from what it contains.
     New,

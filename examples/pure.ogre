@@ -1,7 +1,7 @@
 # The pure part of Ogre Lite. Actions are in actions.ogre.
 
 
-# --- Constants name everything: values, types and functions. ---
+# Constants name everything: values, types and functions.
 
 const limit: U24 := 100;
 
@@ -11,7 +11,7 @@ const true: Bool := 1;
 const false: Bool := 0;
 
 
-# --- Functions take one argument. `->` is their type, `=>` makes one. ---
+# Functions take one argument. `->` is their type, `=>` makes one.
 
 /// Squares a number.
 ///
@@ -54,7 +54,7 @@ const answer: Unit -> U24 := () => 42;
 const forty_two := answer();
 
 
-# --- Functions as arguments and results. ---
+# Functions as arguments and results.
 
 const apply: (U24 -> U24) -> U24 -> U24 := f => x => f(x);
 # The `~>` is explained below.
@@ -64,7 +64,7 @@ const add_four := compose(add_two)(add_two);
 const nine := apply(x => clamp(0)(9)(x))(50);
 
 
-# --- Types are ordinary values at compile time. ---
+# Types are ordinary values at compile time.
 # Each universe has its own spelling, and only values can exist at run time:
 #   values   snake_case     5, add, n
 #   types    TitleCase      U24, Bool, Endo
@@ -89,7 +89,7 @@ const FromBits: Nat -> $ -> $ := n => T => U(n) -> T;
 const is_large: FromBits(8)(Bool) := x => x > 99;
 
 
-# --- Generics. ∀ (or `forall`) means "for any". ---
+# Generics. ∀ (or `forall`) means "for any".
 # The type is never passed, because the function doesn't use it.
 
 const identity: ∀T. T -> T := x => x;
@@ -103,7 +103,7 @@ const double: ∀(n: Nat). U(n) -> U(n) := x => x + x;
 const ten: U24 := double(5);
 
 
-# --- Constraints. `T where condition` is the values of T that meet it. ---
+# Constraints. `T where condition` is the values of T that meet it.
 # A condition is a Bool that can use the names before it.
 
 const is_nonzero: U24 -> Bool := n => n != 0;
@@ -135,7 +135,7 @@ const halve: (n: U24) where n != 0 -> U24 := n => n / 2;
 const fits: U24 -> U24 -> Bool := n => size => n != 0 && size / n > 1;
 
 
-# --- Classes supply operations for a type. ---
+# Classes supply operations for a type.
 
 # An operator in parentheses is an ordinary function: (+)(2)(3) is 2 + 3.
 
@@ -163,7 +163,7 @@ const eleven: U24 := sum(5)(6);
 const add_zero: ∀T where T is Num. T -> T := x => T::zero + x;
 
 
-# --- Products: one value of each type. A tuple is a product without names. ---
+# Products: one value of each type. A tuple is a product without names.
 # `><` is another way to type `×`.
 
 const point: U24 × Bool := (1, true);
@@ -183,7 +183,7 @@ const sum_all: U24 × U24 × U24 -> U24 := numbers => {
 };
 
 
-# --- `type` makes a new type, different from every other. `const` only names one. ---
+# `type` makes a new type, different from every other. `const` only names one.
 
 type UserId := U24;    # not interchangeable with U24
 instance Eq(UserId);    # takes over `==` from U24
@@ -203,7 +203,7 @@ type Range := (low: U24) × (high: U24) where low <= high;
 const user_number: UserId -> U24 := UserId::new(number) => number;    # taking one apart
 
 
-# --- Sums: a value of one of the types. ---
+# Sums: a value of one of the types.
 # `<+>` is another way to type `⨿`.
 
 type Color := (red: Unit) ⨿ (green: Unit) ⨿ (blue: Unit);
@@ -233,7 +233,7 @@ const matched: U24 := match {
 }(5);
 
 
-# --- Loops are functions. ---
+# Loops are functions.
 # `loop` calls the function with the start value, and then with whatever follows `again`.
 
 const sum_to: U24 -> U24 := n => loop((n, 0))(match {
@@ -242,7 +242,7 @@ const sum_to: U24 -> U24 := n => loop((n, 0))(match {
 });
 
 
-# --- Passing or returning a value gives it away. ---
+# Passing or returning a value gives it away.
 # After that, it can't be used again. `&x` lets a function look at `x` without taking it, and so
 # does a comparison. Types with `Copy`, such as U24 and Bool, are copied instead.
 
@@ -264,7 +264,7 @@ const pair: ∀A. ∀B. A -> B ~> A × B := x => y => (x, y);
 const pair_often: ∀A where A is Copy. ∀B. A -> B -> A × B := x => y => (x, y);
 
 
-# --- Local names. ---
+# Local names.
 
 const locals: U24 -> U24 := x => {
     let Small := U3;    # `let` can name types too
@@ -279,7 +279,7 @@ const locals: U24 -> U24 := x => {
 };
 
 
-# --- One rule for calls: the parenthesis touches what it applies to. ---
+# One rule for calls: the parenthesis touches what it applies to.
 
 const applied := square(limit + 1);    # a call
 const Applied := U(24);    # also a call

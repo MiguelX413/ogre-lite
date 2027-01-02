@@ -52,7 +52,7 @@ It gives up after a fixed number of steps, which is an error.
   order.
 - A type can only contain itself inside a `Box`, which stores a value in memory of its own. Without
   one, each value would have another one inside it, and no size would be enough. Functions and
-  actions are stored like that anyway.
+  actions need no `Box`, since they are always stored that way.
 
   ```ogre
   type List: $ -> $ := T => (empty: Unit) ⨿ (more: T × Box(List(T)));
@@ -274,7 +274,8 @@ const hundredth: U24 -> U24 := n => 100 / at_least_one(n);
 - The arrow of a closure without a stated type depends on how it is used, so
   `Option::some(x => x)` can be an `Option(U8 ~> U8)`. If nothing decides it, it is `~>` for a
   closure that [can only be called once](semantics.md#giving-values-away), and `->` for others.
-- `(+)` is an `Int -> Int ~> Int` but a `U8 -> U8 -> U8`, since it takes its sides like any function.
+- `(+)` is an `Int -> Int ~> Int` but a `U8 -> U8 -> U8`, since it takes its sides like any
+  function.
 
 ## Products, sums and new types
 
@@ -357,8 +358,8 @@ type Range := (low: U8) × (high: (high: U8) where high >= low);
 - The type after `∀T where T is Ord.` can use the operations of `Ord` too, as in
   `(a: T) -> (b: T) -> (m: T) where b <= m`.
 - A condition about classes can only ask for them, alone or with `&&`. `∀T where !(T is Eq).` and
-  `∀T where T is Eq || T is Num.` are errors, so a new instance never makes a use wrong. The same goes
-  for classes and instances.
+  `∀T where T is Eq || T is Num.` are errors, so a new instance never makes a use wrong. The same
+  goes for classes and instances.
 - `∀` can also have conditions on values, which every use must meet and the function can rely on:
 
   ```ogre
@@ -411,7 +412,8 @@ instance ∀A where A is Empty. ∀B where B is Empty. Empty(A × B) := (
   kind can require other classes, but not in a circle. Here every type with `Sum` must also
   have `Empty`.
 - An instance defines exactly the operations of its class, in the same order, but can leave out
-  those with a [default](#defaults). One with `∀` covers every type that fits its head and meets its conditions.
+  those with a [default](#defaults). One with `∀` covers every type that fits its head and meets its
+  conditions.
 - Two instances of a class whose heads could fit the same type are an error, whatever their
   conditions are.
 - `T is Sum` holds if some instance covers `T`, or if a condition around it says so. Where that
@@ -421,8 +423,8 @@ instance ∀A where A is Empty. ∀B where B is Empty. Empty(A × B) := (
 - `instance Eq(Meters);` needs `Meters` to be a `type` whose contents have an instance of `Eq`.
   The classes that `Eq` requires are needed as well, as for any instance.
 
-A class can have laws, which are parts that [promise something](#proofs) about the others. An instance
-proves a law by defining it:
+A class can have laws, which are parts that [promise something](#proofs) about the others. An
+instance proves a law by defining it:
 
 ```ogre
 class Same: $ -> $ := T =>
@@ -446,8 +448,8 @@ const compare: ∀T where T is Same. T -> Bool := x => {
 
 - Inside a class, its operations already work on `T`, so a class with `(==)` can say `x == x`. The
   names of earlier parts work too, as in `same(x)(x)`.
-- If the compiler can't find the proof by itself, the definition can help with `claim` and with other
-  proofs, such as the laws of a type inside this one.
+- If the compiler can't find the proof by itself, the definition can help with `claim` and with
+  other proofs, such as the laws of a type inside this one.
 - If a class has laws and requires another class, `instance Ord(Meters);` needs
   `instance Eq(Meters);` too, and not an instance of its own, since the laws can be about both.
 
@@ -480,8 +482,9 @@ that the type has:
 - In a class for `T`, `(==)` and `(<=)` have the type `&T -> &T -> Bool`, and other operators
   `T -> T ~> T` or `T -> T -> T`. `a == b` borrows both sides by itself. A class can't have
   `(!=)`, `(<)`, `(>)`, `(>=)`, `(&&)` or `(||)`.
-- The sides of `/` and `%` can have conditions in the class. `a / b` then needs a proof of them, like
-  a call. In the standard file, `Div` has such a condition, and its instances include all integers:
+- The sides of `/` and `%` can have conditions in the class. `a / b` then needs a proof of them,
+  like a call. In the standard file, `Div` has such a condition, and its instances include all
+  integers:
 
   ```ogre
   const ratio: ∀T where T is Div. T -> (b: T) where b != T::zero ~> T := a => b => a / b;
@@ -493,9 +496,10 @@ that the type has:
   instances of the type under them.
 - `-x`, `+x` and `~x` only work on numbers.
 - The compiler supplies `Eq`, `Ord`, `Clone` and `Copy` for products and sums whose parts all have
-  them, so `instance Eq(U8 × U8)` is an error. `type Point := U8 × U8;` still needs `instance Eq(Point);`.
-- `(n: Nat) × U(n)` has both too, because every `U(n)` does. Its second parts are only compared
-  if the first ones are equal, and then both are of the same type.
+  them, so `instance Eq(U8 × U8)` is an error. `type Point := U8 × U8;` still needs
+  `instance Eq(Point);`.
+- `(n: Nat) × U(n)` has `Eq` and `Ord` too, because every `U(n)` does. Its second parts are only
+  compared if the first ones are equal, and then both are of the same type.
 
 The compiler can compute the operations of every instance, so types and conditions can use them:
 
@@ -569,24 +573,24 @@ The compiler never runs actions, so their results can't be used in types.
 
 ## Lifetimes
 
-- Two types are equal even if their lifetimes aren't, so `&T` always fits `Ref(a)(T)`. Comparing the types
-  only tells the checker that what one of them borrows, the other can borrow too.
+- Two types are equal even if their lifetimes aren't, so `&T` always fits `Ref(a)(T)`. Comparing the
+  types only tells the checker that what one of them borrows, the other can borrow too.
 - Once every type is known, the checker follows these links from each value back to the `&x` that
   it can come from. It reports the value if `x` is gone by then.
-- A function has to work for any lifetime of its arguments. Its result can only have the lifetime that
-  the type says, whatever the function is called with.
+- A function has to work for any lifetime of its arguments. Its result can only have the lifetime
+  that the type says, whatever the function is called with.
 - A constant that is a function can't leave out its type if it returns something borrowed.
-- Within one function, a closure without a stated type has the same lifetimes in every call. If one of
-  its results is still used, all the values that it was called with must still be there.
+- Within one function, a closure without a stated type has the same lifetimes in every call. If one
+  of its results is still used, all the values that it was called with must still be there.
 
 ## Unsafe and foreign functions
 
-- A call of an `unsafe A -> B` outside `unsafe { }` is an error, whatever it is called through: a name, a
-  part of a value, or an operation of a class.
-- `unsafe` is part of the type, so passing `c_putchar` to `>>=` is an error even in `unsafe { }`. A closure
-  there can call it: `a >>= (c => c_putchar(c))`.
-- The type of `foreign("name")` must be stated where it is used, as that of a constant or a `let`. Whether C
-  has such a function, and with that type, isn't checked.
+- A call of an `unsafe A -> B` outside `unsafe { }` is an error, whatever it is called through: a
+  name, a part of a value, or an operation of a class.
+- `unsafe` is part of the type, so passing `c_putchar` to `>>=` is an error even in `unsafe { }`. A
+  closure there can call it: `a >>= (c => c_putchar(c))`.
+- The type of `foreign("name")` must be stated where it is used, as that of a constant or a `let`.
+  Whether C has such a function, and with that type, isn't checked.
 - The compiler never runs foreign functions. Proofs only know that one gives the same result for the
   same arguments, and types can't use the result.
 
@@ -597,8 +601,8 @@ The compiler never runs actions, so their results can't be used in types.
   by hand and a type or a proof needs it.
 - Computed numbers with more than 100,000 bits, where a type or a proof needs them.
 - Some widths that come from a class: the `U(T::size)` that a function returns, if the type of an
-  argument decides `T` too late, and the one of a part that an instance defines. In a class, `U(size)`
-  works.
+  argument decides `T` too late, and the one of a part that an instance defines. In a class,
+  `U(size)` works.
 
 A declaration that uses one of these gets the warning `not-checked` at the first such place. The
 rest of it is still checked, unless its stated type is what isn't supported.

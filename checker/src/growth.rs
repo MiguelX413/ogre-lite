@@ -121,7 +121,7 @@ impl Checker<'_> {
         let mut erased = HashSet::new();
         for (id, _) in ast.within(home.root) {
             let at = Location { file: MAIN, id };
-            // This comes before whatever is inside.
+            // An expression comes before those inside it, so they are all skipped.
             if self.erased_places.contains(&at) && !erased.contains(&id) {
                 erased.extend(ast.within(id).map(|(id, _)| id));
             }

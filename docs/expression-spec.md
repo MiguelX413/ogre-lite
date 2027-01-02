@@ -62,8 +62,8 @@ cycles. The builder checks byte spans, text and children, but trusts the line an
 
 Every expression has a `Span`, and so do its operators, dots and names. Group, Tuple, Unit, Block
 and Index nodes have the spans of their brackets, where `None` means that the closing one is
-missing. A Block written `@{ … }` has the span of its `@`. Blocks and Arrows also have the span of the
-`unsafe` before them.
+missing. A Block written `@{ … }` has the span of its `@`. Blocks and Arrows also have the span of
+the `unsafe` before them.
 
 The kinds of nodes are `Error`, `Name`, `Operator`, `Literal`, `Unit`, `Group`, `Tuple`,
 `Closure`, `Match`, `Discard`, `Typed`, `Named`, `Compound`, `Arrow`, `ForAll`, `Is`, `Where`,
@@ -86,8 +86,8 @@ What is in parentheses decides the node:
 | `(a, b)`, `(a, b,)` | Tuple |
 | `(a,)` | An error |
 
-In a class, a Typed node can also have a default, as in `(x: A := a)`. Anywhere else that's an error,
-but the node keeps it.
+In a class, a Typed node can also have a default, as in `(x: A := a)`. Anywhere else that's an
+error, but the node keeps it.
 
 Tuples stay nested: `((a, b), c)` has two elements.
 

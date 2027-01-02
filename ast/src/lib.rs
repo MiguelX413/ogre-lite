@@ -364,7 +364,7 @@ impl<'src> Ast<'src> {
             .enumerate()
             .map(|(i, node)| (ExprId(i), node))
     }
-    /// An expression and everything inside it. Those are stored right before it.
+    /// An expression and everything inside it, from the outside in.
     pub fn within(&self, id: ExprId) -> impl Iterator<Item = (ExprId, &Expr<'src>)> {
         let outer = self.get(id).map(|expression| expression.span);
         let expressions = (0..=id.0).rev().map(ExprId);

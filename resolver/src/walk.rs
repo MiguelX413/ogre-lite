@@ -189,7 +189,6 @@ impl<'file, 'src> Resolver<'file, 'src> {
             });
         }
     }
-    /// Adds a local name.
     fn introduce(&mut self, name: ExprId, kind: LocalKind) {
         let ExprKind::Name(text) = self.kind(name) else {
             return;

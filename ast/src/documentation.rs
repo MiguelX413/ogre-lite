@@ -3,7 +3,7 @@
 use crate::{Ast, AstComment};
 use syntax::{Comment, Span};
 
-/// What starts or ends a code block, which can have more of them.
+/// Starts and ends a code block. There can also be more than three backticks.
 const FENCE: &str = "```";
 
 /// Some documentation: either `///` comments on lines after each other, or one `/** */`.
@@ -178,7 +178,6 @@ impl Documentation<'_> {
         });
         roles.collect()
     }
-    /// The examples in Ogre.
     fn examples(&self) -> Vec<DocumentationExample> {
         let mut examples = Vec::new();
         let mut current = None;

@@ -4,7 +4,6 @@ use syntax::{Lint, Severity, Span};
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum DiagnosticKind {
     UnknownName,
-    /// Two declarations in a file have the same name.
     AlreadyDeclared,
     /// A pattern uses a name twice, as in `(a, a) => a`.
     RepeatedInPattern,

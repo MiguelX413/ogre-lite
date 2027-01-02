@@ -24,8 +24,8 @@ npm ci
 ```
 
 Then run "Developer: Install Extension from Location..." from the command palette and choose
-`editors/vscode`. If it can't find `ogre`, put the full path in the setting `ogre.server.path`. After
-an update, run "Ogre: Restart Language Server". The setting `ogre.server.arguments` can have
+`editors/vscode`. If it can't find `ogre`, put the full path in the setting `ogre.server.path`.
+After an update, run "Ogre: Restart Language Server". The setting `ogre.server.arguments` can have
 [levels for warnings](type-checking.md#warnings).
 
 ## IntelliJ IDEA, CLion and other JetBrains IDEs
@@ -35,8 +35,8 @@ For colours, open Editor | TextMate Bundles in the settings, click the plus and 
 
 The server needs version 2026.3 or later and the plugin
 [LSP Connection Manager](https://plugins.jetbrains.com/plugin/34030-lsp-connection-manager).
-IntelliJ IDEA comes with it, but CLion may not. In the settings, open
-Languages & Frameworks | Language Servers, add a server and fill in:
+IntelliJ IDEA comes with it, but CLion may not. In the settings, open Languages & Frameworks |
+Language Servers, add a server and fill in:
 
 | Field | Value |
 | --- | --- |

@@ -15,9 +15,10 @@ checking](type-checking.md) lists what the compiler checks so far.
 - A name defined at the top of a file is visible in the whole file. A `let` name is visible
   after its definition, and can hide an earlier name.
 - The names in a leading `∀T.` are also visible in the value of the binding.
-- The [standard file](../resolver/src/prelude.ogre) defines `Bool`, `true`, `false`, `Option`, `Box`, `Pointer`,
-  `Step`, `loop`, `forever`, and classes such as `Num` and `Monad` for every program. A file's own definition
-  hides the standard one, but syntax such as `if` and `@{ }` still uses the standard one.
+- The [standard file](../resolver/src/prelude.ogre) defines `Bool`, `true`, `false`, `Option`,
+  `Box`, `Pointer`, `Step`, `loop`, `forever`, and classes such as `Num` and `Monad` for every
+  program. A file's own definition hides the standard one, but syntax such as `if` and `@{ }` still
+  uses the standard one.
 - Two declarations in a file can't share a name, and neither can two parts of one pattern.
   `U24` and similar names can't be defined again.
 - A `let` name or closure argument that nothing uses is a warning, unless it starts with
@@ -69,8 +70,8 @@ checking](type-checking.md) lists what the compiler checks so far.
 
 ## Loops
 
-- `loop(start)(step)` calls `step` with `start`. If that returns `Step::again(next)`, it calls `step` with
-  `next`, and so on. `Step::done(result)` ends the loop with that result.
+- `loop(start)(step)` calls `step` with `start`. If that returns `Step::again(next)`, it calls
+  `step` with `next`, and so on. `Step::done(result)` ends the loop with that result.
 
   ```ogre
   const sum_to: U24 -> U24 := n => loop((n, 0))(match {
@@ -78,10 +79,10 @@ checking](type-checking.md) lists what the compiler checks so far.
       (i, total) => Step::again((i - 1, total + i)),
   });
   ```
-- A loop can go on for as long as it has to, while a function that calls itself can run out of memory for
-  its calls.
-- `loop` is an ordinary function, so nothing changes while it runs. Each round gets its values from the
-  one before.
+- A loop can go on for as long as it has to, while a function that calls itself can run out of
+  memory for its calls.
+- `loop` is an ordinary function, so nothing changes while it runs. Each round gets its values from
+  the one before.
 - Nothing shows that a loop ends, so proofs and conditions can't use one.
 
 ## Products
@@ -118,13 +119,13 @@ checking](type-checking.md) lists what the compiler checks so far.
 
 - Passing, returning or naming a value gives it away. After that, it's an error to use it again. If
   only some branches of an `if` or `match` give it away, it's gone after all of them.
-- Types with the class `Copy` are the exception: their values are copied instead. Numbers with a fixed
-  size have it, and so does everything borrowed. An `Int`, a `Nat`, a function, an action and a `T`
-  that could be anything don't.
+- Types with the class `Copy` are the exception: their values are copied instead. Numbers with a
+  fixed size have it, and so does everything borrowed. An `Int`, a `Nat`, a function, an action and
+  a `T` that could be anything don't.
 - `p.x` can be given away by itself. The other parts of `p` can still be used, but not `p`.
 - What only the compiler runs doesn't count: types, conditions, claims and proofs.
-- A constant, a name after `∀`, and an argument that the type of the result depends on are known when
-  compiling. They can be used any number of times.
+- A constant, a name after `∀`, and an argument that the type of the result depends on are known
+  when compiling. They can be used any number of times.
 
 ```ogre
 const wrong: Int -> Int := n => n + n;    # error: the left side takes `n`
@@ -132,7 +133,8 @@ const double: Int -> Int := n => Int::clone(&n) + n;
 ```
 
 - A function takes what it uses from outside. Write `let r := &x;` and use `r` in the function if it
-  should only look at `x`. A closure or `match` that is called right where it is written takes nothing.
+  should only look at `x`. A closure or `match` that is called right where it is written takes
+  nothing.
 - Calling an `A -> B` only looks at it, so a `&(A -> B)` can be called too. Calling an `A ~> B`
   gives it away.
 - A function that gives away what it took from outside can only be called once. That goes for most
@@ -150,8 +152,8 @@ const double: Int -> Int := n => Int::clone(&n) + n;
 
 - `&x` borrows `x`: whoever gets it can look at the value without taking it. Its type is `&T`, which
   isn't the same as `T`. So `length(&list)` calls a function of type `&List(T) -> Nat`.
-- What is taken out of a borrowed value is borrowed as well. This goes for patterns, which are the same
-  as for other values, and for `.name`:
+- What is taken out of a borrowed value is borrowed as well. This goes for patterns, which are the
+  same as for other values, and for `.name`:
 
   ```ogre
   type List: $ -> $ := T => (empty: Unit) ⨿ (more: T × Box(List(T)));
@@ -164,11 +166,11 @@ const double: Int -> Int := n => Int::clone(&n) + n;
   borrowed: `a == b` works the same for a `T` and a `&T`.
 - `*x` copies the value that `x` borrows. It needs the class `Copy`, which numbers with a fixed size
   have: if `n` is a `&U8`, then `*n + 1` is a `U8`.
-- Other types can have `Clone`. `T::clone(&x)` makes a copy that can need more memory, such as that of a
-  list or an `Int`.
+- Other types can have `Clone`. `T::clone(&x)` makes a copy that can need more memory, such as that
+  of a list or an `Int`.
 - Products and sums have `Copy` and `Clone` if all their parts do. A `type` gets them with
-  `instance Copy(Point);` and `instance Clone(Point);`. `Copy` needs `Clone`, and can't be written in
-  another way.
+  `instance Copy(Point);` and `instance Clone(Point);`. `Copy` needs `Clone`, and can't be written
+  in another way.
 
 ### Lifetimes
 
@@ -178,8 +180,8 @@ const double: Int -> Int := n => Int::clone(&n) + n;
   ```ogre
   const wrong: Int -> Bool := n => { let r := &n; let m := n; m == r };    # error: `n` is gone
   ```
-- `&T` leaves out how long it lasts. `Ref(a)(T)` is the same type with a name for that, where `a` is a
-  `Lifetime`. Each `&` in an argument has a lifetime of its own, which the caller decides.
+- `&T` leaves out how long it lasts. `Ref(a)(T)` is the same type with a name for that, where `a` is
+  a `Lifetime`. Each `&` in an argument has a lifetime of its own, which the caller decides.
 - A `&` in a result lasts as long as the one borrowed argument before it. If there are several, or
   none, it's an error to leave out the lifetime:
 
@@ -193,22 +195,24 @@ const double: Int -> Int := n => Int::clone(&n) + n;
 
   ```ogre
   type View: Lifetime -> $ -> $ := a => T => (of: Ref(a)(T)) × (size: U8);
-  const look_at: ∀(a: Lifetime). ∀T. Ref(a)(T) -> View(a)(T) := x => View::new((of := x, size := 1));
+  const look_at: ∀(a: Lifetime). ∀T. Ref(a)(T) -> View(a)(T) :=
+      x => View::new((of := x, size := 1));
   ```
 - The type of a function or an action doesn't say what it borrowed. If a call results in one, that
   counts as borrowing everything the call got. So with `f: &A -> B -> C`, `f(&x)` still borrows `x`.
 - The steps of an `@{ }` for `IO` run one after the other, so `@{ show(&n); use(n) }` can give away
   `n` after the first one. Other actions can keep a step for later, so there `n` must last.
-- Constants last forever: `&primes` can go anywhere. Values without a name, as in `&f(x)`, last until the
-  end of the block or function around them.
+- Constants last forever: `&primes` can go anywhere. Values without a name, as in `&f(x)`, last
+  until the end of the block or function around them.
 
 ### Freeing values
 
-- A value is freed at the end of its block or function, unless it was given away. The newest one comes
-  first.
-  If only some branches of an `if` or `match` give it away, the others free it when they end.
-- A `type` with an instance of `Drop` can do something right before that, such as closing a file. `drop` looks
-  at the value and returns the action to run. After that, the parts of the value are freed.
+- A value is freed at the end of its block or function, unless it was given away. The newest one
+  comes first. If only some branches of an `if` or `match` give it away, the others free it when
+  they end.
+- A `type` with an instance of `Drop` can do something right before that, such as closing a file.
+  `drop` looks at the value and returns the action to run. After that, the parts of the value are
+  freed.
 
   ```ogre
   const close_handle: U32 -> IO(Unit) := _ => IO::pure(());
@@ -222,14 +226,16 @@ const double: Int -> Int := n => Int::clone(&n) + n;
   `file.name`. Looking at its parts is fine, as in `&file.name`, and so is copying one.
 - What such a value borrows must still be there when it is freed. That also goes for functions and
   actions that come from a call, since their types don't say what is in them.
-- An instance of `Drop` is for all values of a `type`, so it can't have conditions. The type can't have
-  `Copy` too.
+- An instance of `Drop` is for all values of a `type`, so it can't have conditions. The type can't
+  have `Copy` too.
 
 ## Foreign functions
 
-- `foreign("name")` is a function written in C. Its type has to be stated, and the compiler believes it.
-- `unsafe A -> B` is the type of a function that nobody has checked. Such a function can only be called in
-  `unsafe { }`, by code that makes sure the call is fine. What the block gives is an ordinary value:
+- `foreign("name")` is a function written in C. Its type has to be stated, and the compiler believes
+  it.
+- `unsafe A -> B` is the type of a function that nobody has checked. Such a function can only be
+  called in `unsafe { }`, by code that makes sure the call is fine. What the block gives is an
+  ordinary value:
 
   ```ogre
   const c_putchar: unsafe CInt -> IO(CInt) := foreign("putchar");
@@ -237,27 +243,28 @@ const double: Int -> Int := n => Int::clone(&n) + n;
   ```
 - `unsafe` is about the next call: with `f: unsafe A -> B -> C`, only `f(a)` needs `unsafe { }`. An
   `A -> B` also works where an `unsafe A -> B` is expected, but not the other way around.
-- `unsafe { }` is otherwise the same as `{ }`, and `unsafe @{ }` the same as `@{ }`. They allow nothing
-  but these calls. The body of an unsafe function still needs its own.
-- A type without `IO` promises that the function does nothing else, and always gives the same result for
-  the same arguments. An `IO` action calls C each time it runs.
-- C takes and returns types with the class `Foreign`: integers with 8, 16, 32 or 64 bits, `Unit`, and
-  `Pointer(T)`. `CInt`, `CSize` and the like are names for the integers that C uses. Several arguments are
-  one product, and `Unit` is no argument or no result.
-- `instance Foreign(Type);` is for a `type` whose contents have `Foreign`. C gets or gives the contents. A
-  value with `Drop` that is passed to C belongs to C after that, and one that C returns is freed like any
-  other.
-- An argument can also be a `&T`. C gets a pointer that is valid until the function returns, and can only
-  read from it.
-- Arguments can have conditions, which the caller has to prove. Results can't, since C proves nothing.
+- `unsafe { }` is otherwise the same as `{ }`, and `unsafe @{ }` the same as `@{ }`. They allow
+  nothing but these calls. The body of an unsafe function still needs its own.
+- A type without `IO` promises that the function does nothing else, and always gives the same result
+  for the same arguments. An `IO` action calls C each time it runs.
+- C takes and returns types with the class `Foreign`: integers with 8, 16, 32 or 64 bits, `Unit`,
+  and `Pointer(T)`. `CInt`, `CSize` and the like are names for the integers that C uses. Several
+  arguments are one product, and `Unit` is no argument or no result.
+- `instance Foreign(Type);` is for a `type` whose contents have `Foreign`. C gets or gives the
+  contents. A value with `Drop` that is passed to C belongs to C after that, and one that C returns
+  is freed like any other.
+- An argument can also be a `&T`. C gets a pointer that is valid until the function returns, and can
+  only read from it.
+- Arguments can have conditions, which the caller has to prove. Results can't, since C proves
+  nothing.
 
 ### Pointers
 
-- A `Pointer(T)` is an address in memory, and nothing more. It can be copied freely, nobody knows whether
-  there is a `T`, and nothing is freed with it. `Pointer::new(address := 0)` is C's `NULL`.
-- `T::read(pointer)` and `T::write(pointer)(value)` use the memory there, for any `T` with `Foreign`. Both are
-  unsafe. `T::offset(pointer)(n)` is the address of the value `n` places further, each of which
-  takes `T::byte_size` bytes.
+- A `Pointer(T)` is an address in memory, and nothing more. It can be copied freely, nobody knows
+  whether there is a `T`, and nothing is freed with it. `Pointer::new(address := 0)` is C's `NULL`.
+- `T::read(pointer)` and `T::write(pointer)(value)` use the memory there, for any `T` with
+  `Foreign`. Both are unsafe. `T::offset(pointer)(n)` is the address of the value `n` places
+  further, each of which takes `T::byte_size` bytes.
 - Memory from C gets an owner by wrapping its pointer in a `type` with `Drop`:
 
   ```ogre
@@ -316,8 +323,8 @@ const double: Int -> Int := n => Int::clone(&n) + n;
 - A part of a class can be a law: a function whose type promises something about the others, as in
   `reflexive: (x: T) -> Unit where T::same(x)(x)`. An instance proves it by defining it. Laws only
   matter to the compiler, and aren't part of the finished program.
-- A part of a class can have a default, as in `(name: Type := value)`, which can use the other parts.
-  An instance that leaves the part out gets the default.
+- A part of a class can have a default, as in `(name: Type := value)`, which can use the other
+  parts. An instance that leaves the part out gets the default.
 - `instance Eq(Meters);` takes over the instance of what the `type` contains. It works for
   every class. Without that, a new type has no instances of its own.
 
@@ -363,8 +370,8 @@ const add_zero: ∀T where T is Add. T -> T := x => T::zero + x;
   warning.
 - A plain block inside `@{ }` is pure and can't use `<-` or `ret`.
 - With `Option`, a step that is `none` ends the block with `none`.
-- `M::loop(start)(step)` is a [loop](#loops) whose `step` returns an action. `forever(make)` repeats the
-  action that `make` returns without an end:
+- `M::loop(start)(step)` is a [loop](#loops) whose `step` returns an action. `forever(make)` repeats
+  the action that `make` returns without an end:
 
   ```ogre
   const count: Int -> IO(Int) := n => IO::loop((n, 0))((left, total) => @{

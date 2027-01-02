@@ -271,7 +271,6 @@ impl Checker<'_> {
             self.report(Ownership::CalledDrop, span);
         }
     }
-    /// An operation of a class.
     pub(crate) fn operation(
         &mut self,
         constraint: &Constraint,

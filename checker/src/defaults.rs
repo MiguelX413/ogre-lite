@@ -43,7 +43,6 @@ pub(crate) struct Promises {
 }
 
 impl Checker<'_> {
-    /// The defaults that a class has.
     pub(crate) fn defaults(&self, class: DeclarationId) -> Vec<PartDefault> {
         let Declaration::Class(binding) = &self.sources[class.file].declarations[class.index]
         else {
@@ -56,7 +55,6 @@ impl Checker<'_> {
         let parts = self.class_parts(class).into_iter();
         parts.filter_map(|part| self.default_of(part)).collect()
     }
-    /// The defaults that an instance uses.
     pub(crate) fn used_defaults(
         &self,
         class: DeclarationId,

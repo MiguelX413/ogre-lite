@@ -17,8 +17,8 @@ type Box: $ -> $ := T => T;
 /// What a loop does next: start again with another value, or stop with a result.
 type Step: $ -> $ -> $ := S => R => (again: S) ⨿ (done: R);
 
-/// Calls `step` with `start`, and then with whatever follows `again`, until it returns `done`. However
-/// long that takes, it needs no more memory.
+/// Calls `step` with `start`, and then with whatever follows `again`, until it returns `done`. This
+/// needs no more memory, however long it takes.
 const loop: ∀S. ∀R. S -> (S -> Step(S)(R)) ~> R := start => step => match {
     Step::again(next) => loop(next)(step),
     Step::done(result) => result,
@@ -150,8 +150,8 @@ class Ord: (T: $) where T is Eq -> $ := T =>
             _ => _ => ()
     );
 
-# The compiler supplies the operators of integers, so these don't call themselves. `U0`, `I0` and `I1`
-# don't have 1, which wraps around to 0 or -1 there.
+# The compiler supplies the operators of integers, so these don't call themselves. `U0`, `I0` and
+# `I1` don't have 1, which wraps around to 0 or -1 there.
 instance ∀(n: Nat). Add(U(n)) := (
     (+) := (+),
     zero := 0,

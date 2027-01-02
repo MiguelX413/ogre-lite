@@ -21,7 +21,6 @@ pub enum DiagnosticKind {
         expected: String,
         found: String,
     },
-    /// A value where a type belongs.
     ExpectedType {
         found: String,
     },
@@ -29,7 +28,6 @@ pub enum DiagnosticKind {
     ExpectedAction {
         found: String,
     },
-    /// A call of something that isn't a function.
     NotAFunction {
         found: String,
     },
@@ -62,7 +60,6 @@ pub enum DiagnosticKind {
     },
     /// Another instance could be for some of the same types.
     OverlappingInstance,
-    /// An instance leaves out something that its class has.
     MissingOperation {
         name: String,
     },
@@ -91,7 +88,6 @@ pub enum DiagnosticKind {
     NotAConstructor,
     /// A name doesn't follow the spelling for what it stands for.
     WrongSpelling(Spelling),
-    /// Two parts of a product or sum have the same name.
     RepeatedPart,
     /// A case is called `new`, which every `type` already has.
     ReservedCase,
@@ -112,9 +108,7 @@ pub enum DiagnosticKind {
     NotConvertible {
         ty: String,
     },
-    /// A divisor is zero.
     DivisionByZero,
-    /// Nothing shows that a divisor isn't zero.
     MaybeDivisionByZero,
     /// A value doesn't meet the condition of its type.
     UnmetCondition {
@@ -124,11 +118,8 @@ pub enum DiagnosticKind {
     MaybeUnmetCondition {
         ty: String,
     },
-    /// The condition of a `claim` is false.
     FalseClaim,
-    /// Nothing shows that the condition of a `claim` is true.
     UnprovenClaim,
-    /// The condition of a `trust` is false.
     FalseTrust,
     /// A type takes over a class with laws about another one, but not that one.
     MustInherit {
@@ -177,7 +168,6 @@ pub enum DiagnosticKind {
     },
     /// Computing something at compile time needs its own result.
     DependsOnItself,
-    /// Computing something at compile time takes too long.
     TooManySteps,
     /// A lint, whose severity comes from the lint levels.
     Lint(Lint),

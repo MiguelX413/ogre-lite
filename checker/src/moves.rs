@@ -45,7 +45,8 @@ pub(crate) struct OperatorFunction {
 enum Mode {
     Take,
     Look,
-    /// This takes a value too. An `@{ }` here runs right away, as part of the one around it.
+    /// Like `Take`, for a step of an `@{ }`. If that is another `@{ }`, it runs as part of the outer
+    /// one.
     Step,
 }
 
@@ -75,7 +76,6 @@ struct Loan {
     scope: usize,
 }
 
-/// A local name.
 #[derive(Debug)]
 struct Local {
     /// How many functions are around it.
@@ -122,7 +122,7 @@ struct Moves {
     loans: HashMap<ExprId, Loan>,
     /// The innermost block or function here. Those inside it have higher numbers.
     scope: usize,
-    /// How many of them there were so far.
+    /// How many blocks and functions there were so far.
     scopes: usize,
     /// The names and the values without one that are freed at the end of a block or function.
     freed: Vec<Freed>,
@@ -279,8 +279,8 @@ impl Checker<'_> {
         }
         held
     }
-    /// The same for what a call gets. Its result can have a value with `Drop` inside it, and the type
-    /// of a function or an action wouldn't say so.
+    /// What a call gets can end up in its result, which a `drop` may look at when it is freed. The
+    /// type of a function or an action wouldn't say so, so this assumes it for everything.
     fn given_to_call(mut held: Held) -> Held {
         for is_freed in held.values_mut() {
             *is_freed = true;

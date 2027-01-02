@@ -37,8 +37,8 @@ all share one namespace.
 `_` alone is a pattern that discards a value, so it can't name a declaration. `_count` is an
 ordinary name.
 
-The keywords are `const`, `type`, `class`, `instance`, `where`, `is`, `let`, `ret`, `if`,
-`then`, `else`, `match`, `claim`, `trust` and `unsafe`. `cardinality`, `bytes` and `bits` are reserved.
+The keywords are `const`, `type`, `class`, `instance`, `where`, `is`, `let`, `ret`, `if`, `then`,
+`else`, `match`, `claim`, `trust` and `unsafe`. `cardinality`, `bytes` and `bits` are reserved.
 `fun` and `fn` are ordinary names, and so is `Bool`, which comes from the
 [standard file](name-resolution.md#the-standard-file).
 
@@ -292,8 +292,8 @@ one is an example in Ogre, which editors colour like other code:
 const add: U24 -> U24 -> U24 := x => y => x + y;
 ````
 
-The language can also be written out, as ` ```ogre `. ` ```error ` is for an example that is wrong on
-purpose. A block in any other language, such as ` ```text `, stays plain.
+The language can also be written out, as ` ```ogre `. ` ```error ` is for an example that is wrong
+on purpose. A block in any other language, such as ` ```text `, stays plain.
 
 An example that starts with a declaration is a file, and any other is a single expression. It can
 use the names of the file around it, or hide them with its own, but not those of other examples.
@@ -341,6 +341,6 @@ After a mistake, the parser reports it and keeps what it can:
   survive. So does `type`, if no closing brace follows.
 
 `max_nodes` counts expressions, statements and declarations together. `max_depth` counts nested
-expressions, including each `else if`. When the parser reaches one of them it stops, but keeps
-the finished declarations and every token and comment. The
+expressions, including each `else if`. When the parser reaches one of them it stops, but keeps the
+finished declarations and every token and comment. The
 [defaults](expression-spec.md#resource-limits) are the same for files and expressions.

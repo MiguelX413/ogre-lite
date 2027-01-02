@@ -66,7 +66,7 @@ pub(crate) struct Context {
     pub(crate) taken_apart: Vec<(ValueRef, bool, Span)>,
     /// Arrows to be worked out, which are `->` if nothing needs another one.
     pub(crate) open_calls: Vec<usize>,
-    /// Which lifetimes met while comparing types, and the expression whose type was compared last.
+    /// The lifetimes that were matched up by comparing types, and the last expression compared.
     pub(crate) flows: Vec<Flow>,
     pub(crate) compared_at: Option<Span>,
     /// Whether this is inside `unsafe { }`.

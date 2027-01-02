@@ -1,8 +1,8 @@
 # Ogre Lite
 
 Ogre Lite is an experimental programming language. The idea is kinda Haskell that looks like Rust:
-pure functions, type classes and monads, with braces and semicolons, but also impure things like
-procedures and mutation if one so wishes!
+pure functions, type classes and monads, with braces and semicolons. Impure things like procedures
+and mutation are planned too, if one so wishes!
 
 ```ogre
 const add: U24 -> U24 -> U24 := x => y => x + y;
@@ -14,11 +14,11 @@ const or_zero: Option(U24) -> U24 := match {
 };
 ```
 
-So far there is a parser, name resolution, a formatter and most of a type checker. Programs
-can't be compiled or run yet.
+So far there is a formatter, a language server and most of a type checker. Programs can't be
+compiled or run yet.
 
-[`examples`](examples) shows the language: [`pure.ogre`](examples/pure.ogre) has types, functions and
-classes, [`actions.ogre`](examples/actions.ogre) has input and output, and
+[`examples`](examples) shows the language: [`pure.ogre`](examples/pure.ogre) has types, functions
+and classes, [`actions.ogre`](examples/actions.ogre) has input and output, and
 [`foreign.ogre`](examples/foreign.ogre) calls functions written in C.
 
 ## Usage

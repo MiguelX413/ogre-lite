@@ -14,7 +14,6 @@ use std::rc::Rc;
 use syntax::{Literal, Span};
 
 impl Checker<'_> {
-    /// Whether this is the name `foreign`.
     pub(crate) fn is_foreign(&self, at: Location) -> bool {
         matches!(self.kind(at), ExprKind::Name(_))
             && self.definition(at) == Some(Definition::Builtin(Builtin::Foreign))

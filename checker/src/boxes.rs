@@ -36,7 +36,8 @@ impl Checker<'_> {
         };
         let at = self.at(binding.initializer);
         let mut search = Search::default();
-        // Something seen twice counts as nothing at first, so what depends on it is looked at again.
+        // A type that leads back to itself can cut off the search before everything is found, so this
+        // repeats until nothing new turns up.
         let contains_itself = loop {
             let found = search.found.len();
             search.seen.clear();
