@@ -195,10 +195,16 @@ impl Checker<'_> {
         right: &ValueRef,
     ) -> Result<Value, Stop> {
         let (left, right) = (self.force(left), self.force(right));
-        let (Value::Number(left), Value::Number(right)) = (&*left, &*right) else {
+        let ty = operand.ty.as_ref();
+        let numbers = match (&*left, &*right) {
+            (Value::Number(left), Value::Number(right)) => Some((left, right)),
+            _ => None,
+        };
+        let wraps = matches!(operator, Operator::Binary(_));
+        let numbers = numbers.filter(|_| !(wraps && self.is_width_unknown(ty)));
+        let Some((left, right)) = numbers else {
             return Ok(stuck_operator(operand, operator, left, right));
         };
-        let ty = operand.ty.as_ref();
         let op = match operator {
             Operator::Binary(op) => op,
             Operator::Comparison(op) => return Ok(boolean(compare(op, left, right))),
@@ -232,7 +238,13 @@ impl Checker<'_> {
         operand: &ValueRef,
     ) -> Result<Value, Stop> {
         let operand = self.force(operand);
-        let Value::Number(number) = &*operand else {
+        let wraps = matches!(op, UnaryOp::Minus | UnaryOp::Tilde);
+        let number = match &*operand {
+            Value::Number(number) => Some(number),
+            _ => None,
+        };
+        let number = number.filter(|_| !(wraps && self.is_width_unknown(ty)));
+        let Some(number) = number else {
             return Ok(match (op, ty) {
                 (UnaryOp::Not, _) => Step::Not(operand).into(),
                 (UnaryOp::Minus | UnaryOp::Tilde, Some(ty)) => {

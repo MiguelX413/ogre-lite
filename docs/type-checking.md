@@ -119,7 +119,12 @@ const try_byte := (n: U24) => U8::checked_from(n);    # an `Option(U8)`
 ```
 
 - `from` needs a proof that the number fits. There is nothing to prove if the new type has
-  every number of the old one.
+  every number of the old one. If a width isn't known, comparing the widths can be the proof:
+
+  ```ogre
+  const widen: (n: Nat) -> U(n) -> U(n + 1) := n => x => U(n + 1)::from(x);
+  const shrink: (n: Nat) where n <= 8 -> U(n) -> U8 := _ => x => U8::from(x);
+  ```
 - `wrapping_from` keeps the lowest bits. `Int` and `Nat` don't have it, since they have no width.
 - `checked_from` gives `none` if the number doesn't fit.
 - The result also has to meet the conditions of its type, so `Nat::from(n)` needs a proof that `n`
@@ -352,8 +357,8 @@ type Range := (low: U8) × (high: (high: U8) where high >= low);
   sizes, such as `(n: Nat) × U(n)`. A function can still take such a value, or an `Option` of it, if
   its type says so.
 
-Inside a generic function, proofs know nothing about `a + b` on a width that isn't known. A call
-with a known width can be computed.
+Inside a generic function, proofs know nothing about `a + b` on a width that isn't known, not even
+about `1 + 1`, which is 0 in a `U1`. A call with a known width can be computed.
 
 ## Classes and instances
 

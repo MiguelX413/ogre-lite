@@ -485,6 +485,101 @@ fn numbers_must_fit_in_every_width() {
 }
 
 #[test]
+fn conversions_compare_widths() {
+    let problem = |target: &str| format!("this number might not fit in `{target}`");
+    let check = |source: String, target: &str, fits: bool| {
+        let problem = problem(target);
+        let expected = [(problem.as_str(), "x")];
+        assert_problems(&source, if fits { &[] } else { &expected });
+    };
+    // Whether every number of a type with the first width fits with the second one.
+    let all_fit = |from: &str, to: &str, first: u32, second: u32| match (from, to) {
+        ("U", "I") => first < second,
+        ("I", "U") => false,
+        _ => first <= second,
+    };
+    for (from, to) in [("U", "U"), ("U", "I"), ("I", "U"), ("I", "I")] {
+        for first in 1..6_u32 {
+            for second in 1..6_u32 {
+                let fits = all_fit(from, to, first, second);
+                check(
+                    format!(
+                        "const f: ∀(n: Nat) where n <= {first}. {from}(n) -> {to}({second}) :=
+                            x => {to}({second})::from(x);"
+                    ),
+                    &if (to, second) == ("U", 1) {
+                        "Bool".to_owned()
+                    } else {
+                        format!("{to}{second}")
+                    },
+                    fits,
+                );
+                check(
+                    format!(
+                        "const f: (n: Nat) where n >= {second} -> {from}({first}) -> {to}(n) :=
+                            n => x => {to}(n)::from(x);"
+                    ),
+                    &format!("{to}(n)"),
+                    fits,
+                );
+                check(
+                    format!(
+                        "const f: (n: Nat) -> {from}(n + {first}) -> {to}(n + {second}) :=
+                            n => x => {to}(n + {second})::from(x);"
+                    ),
+                    &format!("{to}(n + {second})"),
+                    fits,
+                );
+            }
+        }
+    }
+    for source in [
+        "const f: (n: Nat) -> I(n) -> U(n) := n => x => if x >= 0 then U(n)::from(x) else 0;",
+        "const f: (n: Nat) -> U(n) -> U(n + 1) := n => U(n + 1)::from;",
+        "const f: ∀(n: Nat). ∀(m: Nat). U(n) -> U(m) := x => if n <= m then U(m)::from(x) else 0;",
+        "const f: (n: Nat) where n > 0 -> U(n) := n => U(n)::from(1);",
+        "const f: (n: Nat) -> U(n) := n => U(n)::wrapping_from(300);
+        const a: U(Nat::from(f(8)) - 41) := 7;",
+    ] {
+        assert_problems(source, &[]);
+    }
+    let target = problem("U(n)");
+    for (source, place) in [
+        ("const f: (n: Nat) -> U(n) := n => U(n)::from(1);", "1"),
+        (
+            "const f: (n: Nat) -> Int -> U(n) := n => x => U(n)::from(x);",
+            "x",
+        ),
+        (
+            "const f: (n: Nat) -> I(n) -> U(n) := n => x => U(n)::from(x);",
+            "x",
+        ),
+    ] {
+        assert_problems(source, &[(&target, place)]);
+    }
+}
+
+#[test]
+fn operators_on_unknown_widths_are_not_computed() {
+    // `1 + 1` is 0 in a `U1`.
+    for (ty, value) in [
+        ("U(n)", "7 / (1 + 1)"),
+        ("I(n)", "3 / -(1)"),
+        ("I(n)", "3 / ~(1)"),
+    ] {
+        assert_problems(
+            &format!("const f: ∀(n: Nat) where n > 2. {ty} -> {ty} := _ => {value};"),
+            &[("this could divide by zero", value)],
+        );
+    }
+    assert_problems(
+        "const f: (n: Nat) where n > 0 -> U(n) := n => 1 + 1; const a: U(Nat::from(f(1)) + 1) := 1;
+        const b: U(Nat::from(f(2)) + 1) := 7;",
+        &[],
+    );
+}
+
+#[test]
 fn conditions_can_only_ask_for_classes() {
     let message = "a condition about classes can only ask for them, as in `T is Eq && T is Num`";
     for condition in [

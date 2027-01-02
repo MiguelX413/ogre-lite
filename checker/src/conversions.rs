@@ -189,7 +189,14 @@ impl Checker<'_> {
         argument: &ValueRef,
     ) -> Result<Value, Stop> {
         let argument = self.force(argument);
-        let Value::Number(number) = &*argument else {
+        let ty = self.unconstrained(to);
+        let number = match &*argument {
+            Value::Number(number) => Some(number),
+            _ => None,
+        };
+        let mut holds = number.and_then(|number| self.holds(&ty, number));
+        // The width isn't known if only `holds` is missing.
+        let (Some(number), true) = (number, holds.is_some()) else {
             return Ok(Step::Convert {
                 conversion,
                 from: Rc::clone(from),
@@ -198,8 +205,6 @@ impl Checker<'_> {
             }
             .into());
         };
-        let ty = self.unconstrained(to);
-        let mut holds = self.holds(&ty, number);
         if conversion == Conversion::Checked && holds == Some(true) {
             holds = self.meets_directly(to, &argument);
         }

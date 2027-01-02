@@ -340,17 +340,8 @@ impl Checker<'_> {
         argument: Option<&ValueRef>,
         environment: &Environment,
     ) {
-        let ty = self.show(target);
-        if let Some(number) = self.number_in_value(argument)
-            && let Some(holds) = self.holds(target, &number)
-        {
-            if !holds {
-                self.report(DiagnosticKind::NumberOutOfRange { ty }, span);
-            }
-            return;
-        }
-        if !self.has_known_range(target) {
-            return self.note_later(span);
+        if let Some(number) = self.number_in_value(argument) {
+            return self.prove_holds(target, span, &number, environment);
         }
         let proof = self.find_proof(environment, |checker, terms| {
             let mut all = Vec::new();
@@ -360,9 +351,14 @@ impl Checker<'_> {
                 source,
                 &mut all,
             );
-            all.push(checker.outside(&number, target, true));
+            if checker.has_known_range(target) {
+                all.push(checker.outside(&number, target, true));
+            }
+            let is_wider = checker.exceeds(terms, source, target, &number, &mut all);
+            all.extend(is_wider);
             Formula::All(all)
         });
+        let ty = self.show(target);
         self.require_proof(proof, DiagnosticKind::MaybeOutOfRange { ty }, span);
     }
     fn prove_stated(&mut self, span: Span, condition: ExprId, environment: &Environment) {

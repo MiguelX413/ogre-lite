@@ -40,6 +40,14 @@ impl Checker<'_> {
             _ => None,
         }
     }
+    /// Whether the results of operators can't be computed, since nobody knows where they wrap.
+    pub(crate) fn is_width_unknown(&self, ty: Option<&ValueRef>) -> bool {
+        let ty = ty.map(|ty| self.force(ty));
+        let Some(Value::Integer { width, .. }) = ty.as_deref() else {
+            return false;
+        };
+        !matches!(*self.force(width), Value::Number(_))
+    }
     /// Requires an integer type to have a number.
     pub(crate) fn prove_holds(
         &mut self,
@@ -68,6 +76,32 @@ impl Checker<'_> {
                 self.require_proof(proof, DiagnosticKind::MaybeOutOfRange { ty }, span);
             }
         }
+    }
+    /// The statement that a number of one type is negative where another type has no negative
+    /// numbers, or that the other type has too few bits for every number that isn't. This is
+    /// true if the number doesn't fit, and `None` if the types have no widths to compare.
+    pub(crate) fn exceeds(
+        &mut self,
+        terms: &mut Terms,
+        source: &ValueRef,
+        target: &ValueRef,
+        number: &Linear,
+        known: &mut Vec<Formula>,
+    ) -> Option<Formula> {
+        let (from_signed, from) = self.unknown_width(terms, source, known)?;
+        let (to_signed, to) = self.unknown_width(terms, target, known)?;
+        let one = Linear::from(BigInt::from(1_u32));
+        let (from, to) = match (from_signed, to_signed) {
+            // One bit of a signed type is for the sign.
+            (true, false) => (from.minus(&one), to),
+            (false, true) => (from, to.minus(&one)),
+            _ => (from, to),
+        };
+        let mut problems = vec![Formula::less(to, &from)];
+        if from_signed && !to_signed {
+            problems.push(Formula::less(number.clone(), &Linear::default()));
+        }
+        Some(Formula::Any(problems))
     }
     /// Whether an integer type is signed, and its width. What is known about that is added to
     /// `known`.
