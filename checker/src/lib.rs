@@ -42,6 +42,7 @@ pub use examples::{check_example, example_problems, problems_in_example};
 mod foreign;
 mod freeing;
 mod generics;
+mod growth;
 mod infer;
 mod layouts;
 mod lifetimes;
@@ -143,6 +144,8 @@ fn grow<T>(step: impl FnOnce() -> T) -> T {
 mod foreign_tests;
 #[cfg(test)]
 mod freeing_tests;
+#[cfg(test)]
+mod growth_tests;
 #[cfg(test)]
 mod lifetime_tests;
 #[cfg(test)]

@@ -126,6 +126,8 @@ pub(crate) struct Checker<'a> {
     pub(crate) operands: HashMap<Location, ValueRef>,
     /// The classes that supply the operators and members of types, by the whole expression.
     pub(crate) suppliers: HashMap<Location, Rc<Constraint>>,
+    /// The types that are passed as ordinary arguments to functions that run.
+    pub(crate) type_arguments: HashMap<Location, ValueRef>,
     /// What was decided about `∀`, by expression.
     pub(crate) choices: HashMap<Location, Rc<Choices>>,
     /// The constrained types of expressions, which are otherwise treated as the type under
@@ -208,6 +210,7 @@ impl<'a> Checker<'a> {
             members: HashMap::new(),
             operands: HashMap::new(),
             suppliers: HashMap::new(),
+            type_arguments: HashMap::new(),
             choices: HashMap::new(),
             promised: HashMap::new(),
             converted: HashMap::new(),
@@ -270,6 +273,7 @@ impl<'a> Checker<'a> {
             .collect();
         self.check_circles();
         self.check_erased();
+        self.check_growth();
         self.diagnostics
             .sort_by_key(|diagnostic| diagnostic.span.byte_start);
         Checked {

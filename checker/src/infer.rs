@@ -458,6 +458,10 @@ impl Checker<'_> {
     }
     /// Requires the compiler to know what it has to about an argument.
     fn require_argument(&mut self, parameter: &ValueRef, argument: ExprId, result: &ValueRef) {
+        if self.is_type_level(parameter) && !self.is_type_level(result) {
+            let choice = self.value_or_later(argument);
+            self.type_arguments.insert(self.at(argument), choice);
+        }
         if !matches!(*self.normal(parameter), Value::Universe(_)) {
             self.require_layout(parameter, argument);
         } else if !self.is_type_level(result) {

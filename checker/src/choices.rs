@@ -19,6 +19,8 @@ use std::rc::Rc;
 pub(crate) struct Choices {
     /// The names that the expression must work for any value of.
     pub(crate) names: Vec<Location>,
+    /// The names in the type of its value, in the same order as what they stand for.
+    pub(crate) decided: Vec<Location>,
     /// What the names in the type of its value stand for here.
     pub(crate) chosen: Vec<ValueRef>,
 }

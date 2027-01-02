@@ -244,7 +244,9 @@ impl Checker<'_> {
                 span,
                 ObligationKind::Chosen(Rc::clone(&choice), self.context.environment.clone()),
             );
-            self.choices_at(id).chosen.push(Rc::clone(&choice));
+            let choices = self.choices_at(id);
+            choices.decided.push(for_all.name);
+            choices.chosen.push(Rc::clone(&choice));
             let (body, constraints) = self.choose(for_all, &choice);
             for constraint in constraints {
                 let at = self.at(id);

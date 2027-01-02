@@ -141,6 +141,8 @@ pub enum DiagnosticKind {
     },
     /// A proof calls itself without making an argument smaller.
     EndlessProof,
+    /// A function uses itself with a larger type each time, so it would need endlessly many copies.
+    EndlessTypes,
     /// A proof uses a type with a function that takes the type itself.
     TakesItself {
         ty: String,
@@ -223,6 +225,9 @@ impl DiagnosticKind {
             Self::UnprovenClaim => "this claim can't be proven",
             Self::EndlessProof => {
                 "this might never end, since nothing shows that an argument gets smaller"
+            }
+            Self::EndlessTypes => {
+                "each call needs a larger type here, so the function would need endlessly many types"
             }
             Self::CircularConstant => "the value of this constant depends on itself",
             Self::DependsOnItself => "computing this needs its own result",

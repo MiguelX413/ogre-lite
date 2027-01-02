@@ -379,6 +379,22 @@ type Range := (low: U8) × (high: (high: U8) where high >= low);
 Inside a generic function, proofs know nothing about `a + b` on a width that isn't known, not even
 about `1 + 1`, which is 0 in a `U1`. A call with a known width can be computed.
 
+### Types that grow
+
+The compiler makes a copy of a function for each type that it is used with. So a function can't call
+itself with a larger type each time, not even through other functions:
+
+```ogre
+const f: ∀T. T -> Int ~> Int := x => n =>
+    if n == 0 then 0 else f((x, 1))(n - 1);    # error: `T`, `T × U8`, `(T × U8) × U8`, …
+```
+
+- It's an error even if the calls would end, since the compiler can't know when.
+- Calling itself with the same type, a part of it, or one that has nothing to do with `T` is fine.
+- This doesn't find growing numbers, as in a call with `U(n + 1)`, or growth that depends on which
+  instance a caller chooses. It also doesn't find a `type` that contains ever larger versions of
+  itself, such as a `Nest(T)` with a `Box(Nest(T × T))` in it.
+
 ## Classes and instances
 
 ```ogre
