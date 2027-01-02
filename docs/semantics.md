@@ -15,7 +15,7 @@ checking](type-checking.md) lists what the compiler checks so far.
 - A name defined at the top of a file is visible in the whole file. A `let` name is visible
   after its definition, and can hide an earlier name.
 - The names in a leading `∀T.` are also visible in the value of the binding.
-- The [standard file](../resolver/src/prelude.ogre) defines `Bool`, `true`, `false`, `Option`,
+- The [standard file](../resolver/src/prelude.ogre) defines `Bool`, `true`, `false`, `Option`, `Box`,
   and classes such as `Num` and `Monad` for every program. A file's own definition hides the
   standard one, but syntax such as `if` and `@{ }` still uses the standard one.
 - Two declarations in a file can't share a name, and neither can two parts of one pattern.
@@ -131,7 +131,7 @@ checking](type-checking.md) lists what the compiler checks so far.
   on for the other operators. `&&`, `||` and `!` only work on `Bool`.
 - Products and sums have `Eq` and `Ord` if all their parts do, and can't have other instances of
   them. Products are compared part by part, and the first part that differs decides. In a sum,
-  earlier cases come first. `Option` takes over both, so `none` comes before `some`.
+  earlier cases come first. `Option` and `Box` take over both, so `none` comes before `some`.
 - `==` must be reflexive, symmetric and transitive, and `<=` must be a total order in which `a == b`
   means the same as `a <= b && b <= a`. Instances of `Eq` and `Ord` prove that with
   [laws](type-checking.md#the-laws-of-eq-and-ord).

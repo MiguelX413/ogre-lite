@@ -50,6 +50,17 @@ It gives up after a fixed number of steps, which is an error.
 - `type` makes a new type, equal only to itself with equal arguments.
 - Products and sums are equal when their parts have the same names and types in the same
   order.
+- A type can only contain itself inside a `Box`, which stores a value in memory of its own. Without
+  one, each value would have another one inside it, and no size would be enough. Functions and
+  actions are stored like that anyway.
+
+  ```ogre
+  type List: $ -> $ := T => (empty: Unit) ⨿ (more: T × Box(List(T)));
+  const sum: List(U8) -> U8 := match {
+      List::empty() => 0,
+      List::more(n, Box::new(rest)) => n + sum(rest),
+  };
+  ```
 - `U24` is `U(24)`. A width can be any computed `Nat`. The only value of `U0` and
   `I0` is 0, and a width that isn't known could be 0, so not every `U(n)` has a 1.
 
@@ -198,15 +209,15 @@ A function that returns something like `Unit where a == b` is a proof. Proofs on
 compiler, and aren't part of the finished program.
 
 ```ogre
-type Nats := (zero: Unit) ⨿ (next: Nats);
+type Nats := (zero: Unit) ⨿ (next: Box(Nats));
 instance Eq(Nats);
 const plus: Nats -> Nats -> Nats := match {
     Nats::zero() => b => b,
-    Nats::next(a) => b => Nats::next(plus(a)(b)),
+    Nats::next(Box::new(a)) => b => Nats::next(Box::new(plus(a)(b))),
 };
 const plus_zero: (a: Nats) -> Unit where plus(a)(Nats::zero()) == a := match {
     Nats::zero() => (),
-    Nats::next(a) => { plus_zero(a); },
+    Nats::next(Box::new(a)) => { plus_zero(a); },
 };
 ```
 

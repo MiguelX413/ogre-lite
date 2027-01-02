@@ -143,6 +143,10 @@ pub enum DiagnosticKind {
     TakesItself {
         ty: String,
     },
+    /// The values of a type would have values of the same type inside them.
+    ContainsItself {
+        ty: String,
+    },
     /// Patterns don't cover every value, such as the one in the example.
     NotCovered {
         example: String,
@@ -232,6 +236,7 @@ impl DiagnosticKind {
             | Self::MustInherit { .. }
             | Self::MightNotEnd { .. }
             | Self::TakesItself { .. }
+            | Self::ContainsItself { .. }
             | Self::NotCovered { .. }
             | Self::NoNegatives { .. }
             | Self::UnsupportedOperand { .. }
@@ -343,6 +348,12 @@ impl Display for DiagnosticKind {
                 write!(
                     f,
                     "a function in `{ty}` takes a `{ty}`, so only code that runs can use it"
+                )
+            }
+            Self::ContainsItself { ty } => {
+                write!(
+                    f,
+                    "`{ty}` contains itself, so the inner one must be in a `Box`"
                 )
             }
             Self::NotCovered { example } => {

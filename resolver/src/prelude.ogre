@@ -10,6 +10,10 @@ const Nat := (n: Int) where n >= 0;
 /// A value that may be missing.
 type Option: $ -> $ := T => (none: Unit) ⨿ (some: T);
 
+/// A value stored in memory of its own. A type can only contain itself inside a `Box`, as in
+/// `type List: $ -> $ := T => (empty: Unit) ⨿ (more: T × Box(List(T)));`.
+type Box: $ -> $ := T => T;
+
 /// Types whose actions `@{ }` can join. `pure` gives a value without doing anything, and
 /// `>>=` passes the result of an action to a function that returns the next one.
 class Monad: ($ -> $) -> $ :=
@@ -153,3 +157,5 @@ instance Ord(Unit) := (
 
 instance ∀T where T is Eq. Eq(Option(T));
 instance ∀T where T is Ord. Ord(Option(T));
+instance ∀T where T is Eq. Eq(Box(T));
+instance ∀T where T is Ord. Ord(Box(T));

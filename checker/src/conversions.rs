@@ -91,10 +91,7 @@ impl Checker<'_> {
     }
     /// `Option(ty)`, using the one in the standard file.
     fn option(&mut self, ty: &ValueRef) -> Result<ValueRef, Stop> {
-        let index = self.standard("Option", |declaration| match declaration {
-            Declaration::Type(binding) => Some(binding),
-            _ => None,
-        });
+        let index = self.standard("Option", type_binding);
         let option = self.declaration_value(PRELUDE, index)?;
         self.apply(&option, ty)
     }
@@ -221,5 +218,13 @@ impl Checker<'_> {
             },
             (_, None) | (Conversion::Exact, Some(false)) => Value::Later,
         })
+    }
+}
+
+/// What a `type` declares, for looking it up in the standard file.
+pub(crate) fn type_binding(declaration: &Declaration) -> Option<&Binding> {
+    match declaration {
+        Declaration::Type(binding) => Some(binding),
+        _ => None,
     }
 }

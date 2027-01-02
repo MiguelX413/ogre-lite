@@ -292,7 +292,7 @@ fn constants_cannot_depend_on_their_own_value() {
         "const step: IO(Unit) := IO::pure(()); const again: IO(Unit) := @{ step; again };",
         "const step: IO(Unit) := IO::pure(()); const again: IO(Unit) := step >>= _ => again;",
         "const a: U24 := if true then 1 else a;",
-        "type List := (end: Unit) ⨿ (item: U24 × List);",
+        "type List := (end: Unit) ⨿ (item: U24 × Box(List));",
     ] {
         assert_problems(source, &[]);
     }
@@ -363,7 +363,7 @@ fn new_types_equal_only_themselves() {
         &[("expected `Box(B) -> A`, found `Box(A) -> A`", "f")],
     );
     assert_eq!(
-        last_type("type List := (end: Unit) ⨿ (item: U24 × List);"),
+        last_type("type List := (end: Unit) ⨿ (item: U24 × Box(List));"),
         "$"
     );
     assert_problems(
@@ -1471,17 +1471,73 @@ fn products_and_sums_are_computed() {
 
 #[test]
 fn types_can_contain_themselves() {
-    let list = "type List := (end: Unit) ⨿ (item: U24 × List);
-        const sum: List -> U24 := match { List::end() => 0, List::item(n, rest) => n + sum(rest) };";
+    let list = "type List := (end: Unit) ⨿ (item: U24 × Box(List));
+        const sum: List -> U24 := match { List::end() => 0, List::item(n, Box::new(rest)) => n + sum(rest) };";
     assert_eq!(
         last_type(&format!(
-            "{list} const total := sum(List::item(1, List::end()));"
+            "{list} const total := sum(List::item(1, Box::new(List::end())));"
         )),
         "U24"
     );
     assert_problems(
-        "type Never := Never; const f := (n: Never) => n.x;",
+        "type Never := Box(Never); const f := (n: Never) => n.x;",
         &[("`Never` has no `x`", "x")],
+    );
+}
+
+#[test]
+fn types_contain_themselves_only_in_a_box() {
+    let mix = "const Mix: $ -> $ -> $ := A => B => A × Box(B); const Half := Mix(U8);";
+    for source in [
+        "type A := (x: Unit) ⨿ (y: U8 × Box(A));",
+        "type A := Option(Box(A));",
+        "type A := Box(Option(A));",
+        "const Boxed := Box; type A := Option(Boxed(A));",
+        "type A := B; type B := U8 × Box(A);",
+        "type Fix: ($ -> $) -> $ := F => F(Box(Fix(F)));",
+        // Functions and actions have a fixed size too.
+        "type Loop := (run: Loop -> U8);",
+        "type Stream: $ -> $ := T => IO(T × Stream(T));",
+        // These aren't inside themselves.
+        "type Wrap: $ -> $ := T => T; const a: Wrap(Wrap(U8)) := Wrap::new(Wrap::new(1));",
+        "type Same: $ -> $ := _ => U8; type A := Same(A);",
+        &format!("{mix} type A := Option(Mix(U8)(A));"),
+        &format!("{mix} type A := Option(Half(A));"),
+        // The patterns can take a value out of its box.
+        "type List := (end: Unit) ⨿ (item: U8 × Box(List));
+         const sum: List -> U8 := match { List::end() => 0, List::item(n, Box::new(rest)) => n + sum(rest) };
+         const a: U(Nat::from(sum(List::item(3, Box::new(List::end()))))) := 7;",
+        "const f: Box(U8) -> Bool := a => a == Box::new(1) && a < Box::new(2);",
+    ] {
+        assert_problems(source, &[]);
+    }
+    let problem = "`A` contains itself, so the inner one must be in a `Box`";
+    for source in [
+        "type A := (x: Unit) ⨿ (y: U8 × A);",
+        "type A := (n: Nat) × (if n == 0 then Unit else A);",
+        "type A := Option(A);",
+        "type A := (a: A) where true;",
+        "const Maybe := Option; type A := Maybe(A);",
+        "const Pair := U8 × A; type A := Option(Pair);",
+        &format!("{mix} type A := Option(Mix(A)(U8));"),
+        // Nobody knows what `F` does with it.
+        "type A: ($ -> $) -> $ := F => F(A(F));",
+        "type P: $ -> $ := T => (x: Unit) ⨿ (y: Q(T));
+         type Q: $ -> $ := T => (x: T) ⨿ (y: Box(P(T))); type A := P(A);",
+        // This one isn't the library's.
+        "type Box: $ -> $ := T => T; type A := Option(Box(A));",
+    ] {
+        assert_problems(source, &[(problem, "A")]);
+    }
+    assert_problems(
+        "type A := B; type B := U8 × A;",
+        &[
+            (problem, "A"),
+            (
+                "`B` contains itself, so the inner one must be in a `Box`",
+                "B",
+            ),
+        ],
     );
 }
 
@@ -2186,9 +2242,9 @@ fn products_and_sums_are_compared_by_their_parts() {
         // A later part is compared only if the earlier ones are equal.
         "const f: ((n: Nat) × U(n)) -> Bool := p => p == p && p < p;",
         "const f: ((n: Nat) × ((m: U(n)) where m > 0)) -> Bool := p => p == p;",
-        "type List := (nil: Unit) ⨿ (cons: U8 × List); instance Eq(List); instance Ord(List);
+        "type List := (nil: Unit) ⨿ (cons: U8 × Box(List)); instance Eq(List); instance Ord(List);
         const f: List -> Bool := l => l == l && l < l;",
-        "type Tree: $ -> $ := T => (leaf: Unit) ⨿ (node: Tree(T) × T × Tree(T));
+        "type Tree: $ -> $ := T => (leaf: Unit) ⨿ (node: Box(Tree(T)) × T × Box(Tree(T)));
         instance ∀T where T is Eq. Eq(Tree(T)); const f: Tree(U8 × U8) -> Bool := t => t == t;",
         "const a: U(if (U8 × (U8 -> U8)) is Eq then 3 else 9) := 511;",
     ] {
@@ -2259,8 +2315,8 @@ fn comparisons_of_products_and_sums_are_computed() {
         "none < one && one < two && !(one < none) && none <= none",
     );
     let list =
-        "type List := (nil: Unit) ⨿ (cons: U8 × List); instance Eq(List); instance Ord(List);
-        const a := List::cons((1, List::nil())); const b := List::cons((1, a));";
+        "type List := (nil: Unit) ⨿ (cons: U8 × Box(List)); instance Eq(List); instance Ord(List);
+        const a := List::cons((1, Box::new(List::nil()))); const b := List::cons((1, Box::new(a)));";
     assert_computed(list, "a == a && a != b && a < b");
     // The second parts have different types, so only the first ones can decide.
     let sized = "type Sized := (n: Nat) × (v: U(n)); instance Eq(Sized); instance Ord(Sized);

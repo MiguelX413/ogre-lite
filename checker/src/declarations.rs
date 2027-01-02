@@ -428,7 +428,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn declaration(&self, file: usize, index: usize) -> &'a Declaration {
+    pub(crate) fn declaration(&self, file: usize, index: usize) -> &'a Declaration {
         &self.sources[file].declarations[index]
     }
     /// Runs a check in a new context, and returns whether it used anything that isn't
@@ -530,7 +530,10 @@ impl<'a> Checker<'a> {
             self.isolated(file, Some(id), name, |checker| {
                 let ty = match declaration {
                     Declaration::Const(binding) => checker.constant_type(binding),
-                    Declaration::Type(binding) => checker.kind_of_type(binding),
+                    Declaration::Type(binding) => {
+                        checker.check_size(id, name);
+                        checker.kind_of_type(binding)
+                    }
                     Declaration::Class(binding) => checker.class_kind(id, binding),
                     Declaration::Instance(_) | Declaration::Inherited(_) => {
                         checker.instance_head(id, name);

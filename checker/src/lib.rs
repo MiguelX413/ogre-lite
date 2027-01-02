@@ -18,6 +18,7 @@
 mod actions;
 mod arithmetic;
 mod blocks;
+mod boxes;
 mod cases;
 mod choices;
 mod classes;

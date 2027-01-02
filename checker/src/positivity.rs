@@ -112,7 +112,7 @@ impl Checker<'_> {
         })
     }
     /// The declaration of a type or constant that a name refers to, and its value.
-    fn type_initializer(&self, name: Location) -> Option<(DeclarationId, Location)> {
+    pub(crate) fn type_initializer(&self, name: Location) -> Option<(DeclarationId, Location)> {
         let id = self.named_declaration(name)?;
         match &self.sources[id.file].declarations[id.index] {
             Declaration::Type(binding) | Declaration::Const(binding) => {
@@ -127,7 +127,25 @@ impl Checker<'_> {
     }
     /// Whether a function that makes types has functions that take its next argument. Anything
     /// that isn't known could.
-    fn takes_argument(&self, mut callee: Location, seen: &mut Seen) -> bool {
+    fn takes_argument(&self, callee: Location, seen: &mut Seen) -> bool {
+        let (callee, position) = self.applied(callee);
+        if matches!(
+            self.definition_of_name(callee),
+            Some(Definition::Builtin(Builtin::Io))
+        ) {
+            return false;
+        }
+        let Some((id, _)) = self.type_initializer(callee) else {
+            return true;
+        };
+        if !seen.arguments.insert((id, position)) {
+            return false;
+        }
+        self.parameter(callee, position)
+            .is_none_or(|(name, body)| self.takes(body, Target::Argument(name), seen))
+    }
+    /// The function at the start of `F(A)(B)`, and how many arguments it has there.
+    pub(crate) fn applied(&self, mut callee: Location) -> (Location, usize) {
         let mut position = 0;
         loop {
             match self.kind(callee) {
@@ -136,21 +154,17 @@ impl Checker<'_> {
                     callee = callee.sibling(*inner);
                     position += 1;
                 }
-                _ => break,
+                _ => return (callee, position),
             }
         }
-        if matches!(
-            self.definition_of_name(callee),
-            Some(Definition::Builtin(Builtin::Io))
-        ) {
-            return false;
-        }
-        let Some((id, mut at)) = self.type_initializer(callee) else {
-            return true;
-        };
-        if !seen.arguments.insert((id, position)) {
-            return false;
-        }
+    }
+    /// The name of an argument of a function that makes types, and the body that can use it.
+    pub(crate) fn parameter(
+        &self,
+        function: Location,
+        mut position: usize,
+    ) -> Option<(Location, Location)> {
+        let (_, mut at) = self.type_initializer(function)?;
         loop {
             match self.kind(at) {
                 ExprKind::Group { expression, .. } => at = at.sibling(*expression),
@@ -167,9 +181,9 @@ impl Checker<'_> {
                     {
                         name = name.sibling(*expression);
                     }
-                    return self.takes(at.sibling(*body), Target::Argument(name), seen);
+                    return Some((name, at.sibling(*body)));
                 }
-                _ => return true,
+                _ => return None,
             }
         }
     }

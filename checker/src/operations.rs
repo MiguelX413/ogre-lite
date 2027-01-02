@@ -97,10 +97,16 @@ impl Checker<'_> {
                 Source::Open => break,
             }
         }
+        // A type that takes over the operator works like its contents, so comparing two `Box`es is
+        // the same as comparing what is in them.
+        let operand = Operand {
+            ty: constraint.arguments.last().cloned(),
+            constraint: Some(Rc::new(constraint)),
+        };
         Ok(Rc::new(
             Step::Binary {
                 operator,
-                operand: operand.clone(),
+                operand,
                 left: Rc::clone(left),
                 right: Rc::clone(right),
             }
