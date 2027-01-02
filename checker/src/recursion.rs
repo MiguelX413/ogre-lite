@@ -258,7 +258,7 @@ impl Checker<'_> {
             },
             ExprKind::Group { expression, .. }
             | ExprKind::Unary {
-                op: UnaryOp::Borrow,
+                op: UnaryOp::Borrow | UnaryOp::Copy,
                 operand: expression,
                 ..
             } => self.relations_of(at.sibling(*expression), relations),

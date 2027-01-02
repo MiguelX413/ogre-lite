@@ -83,7 +83,7 @@ impl Checker<'_> {
                     return Ok(found);
                 }
                 // Looking at the parts has no end for a type that contains itself.
-                if self.is_same_value(left, right) && self.has_clear_order(&constraint) {
+                if self.is_same_value(left, right) && self.is_supplied(&constraint) {
                     return Ok(Rc::new(boolean(true)));
                 }
                 break;
@@ -140,7 +140,7 @@ impl Checker<'_> {
         // If there are several, that is reported once the operator is checked.
         if found.len() == 1 { found.pop() } else { None }
     }
-    fn standard_class_id(&self, name: &str) -> DeclarationId {
+    pub(crate) fn standard_class_id(&self, name: &str) -> DeclarationId {
         let index = self.standard(name, |declaration| match declaration {
             Declaration::Class(binding) => Some(binding),
             _ => None,
@@ -157,6 +157,15 @@ impl Checker<'_> {
         name: &str,
     ) -> Result<ValueRef, Stop> {
         while self.step() {
+            // Cloning only gives something else if someone wrote that.
+            if constraint.class == self.standard_class_id("Clone") {
+                if self.is_supplied(&constraint) {
+                    return Ok(Rc::new(Value::Constructor(None)));
+                }
+                if self.is_automatic(&constraint) {
+                    return Ok(Rc::new(Value::Later));
+                }
+            }
             match self.source(&constraint, name)? {
                 Source::Value(value) => return Ok(value),
                 Source::Inherited(contents) => constraint = contents,

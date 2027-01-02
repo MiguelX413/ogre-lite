@@ -69,11 +69,14 @@ impl Checker<'_> {
         if op == UnaryOp::Borrow {
             return self.borrow(id, operand);
         }
+        if op == UnaryOp::Copy {
+            return self.copied(operand);
+        }
         let ty = self.infer(operand);
         let operator = match op {
             UnaryOp::Minus => NumberOperator::Negate,
             UnaryOp::Tilde => NumberOperator::Invert,
-            UnaryOp::Plus | UnaryOp::Not | UnaryOp::Borrow => NumberOperator::Keep,
+            _ => NumberOperator::Keep,
         };
         self.operand(id, &ty, ObligationKind::Computed(operator));
         ty
@@ -92,7 +95,14 @@ impl Checker<'_> {
             });
             return boolean_type();
         }
-        let ty = self.infer(left);
+        let found = self.infer(left);
+        let ty = if let Value::Borrow(_) = *self.normal(&found) {
+            let ty = self.unborrowed(&found);
+            self.expect(&ty, &found, self.span(left));
+            ty
+        } else {
+            found
+        };
         self.check(right, &ty);
         self.operand(id, &ty, self.supplied(id, Operator::Binary(op)));
         self.claim_safe(id, op, &ty, Some(right));
@@ -120,7 +130,7 @@ impl Checker<'_> {
                 let kind = self.supplied(id, op);
                 let ty = self.open_type(span);
                 self.operand(id, &ty, kind);
-                (ty, boolean_type())
+                (Rc::new(Value::Borrow(ty)), boolean_type())
             }
         };
         function(Rc::clone(&ty), function(ty, result))
@@ -137,7 +147,7 @@ impl Checker<'_> {
         Ok(Rc::new(match self.kind(at) {
             ExprKind::Unary { op, operand, .. } => {
                 let operand = self.evaluate(inner(*operand), environment)?;
-                if *op == UnaryOp::Plus {
+                if let UnaryOp::Plus | UnaryOp::Copy = op {
                     return Ok(operand);
                 }
                 let ty = self.operand_at(at, environment)?.ty;
@@ -266,7 +276,7 @@ impl Checker<'_> {
             });
         };
         match op {
-            UnaryOp::Plus | UnaryOp::Borrow => Ok(Value::Number(number.clone())),
+            UnaryOp::Plus | UnaryOp::Borrow | UnaryOp::Copy => Ok(Value::Number(number.clone())),
             UnaryOp::Not => Ok(boolean(number.sign() == Sign::NoSign)),
             UnaryOp::Minus => self.wrap(ty, -number),
             // Every bit of `-n - 1` is the opposite of the one in `n`.

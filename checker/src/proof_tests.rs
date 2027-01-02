@@ -558,16 +558,16 @@ fn laws_can_be_used_wherever_the_class_is_known() {
 #[test]
 fn classes_can_name_their_operations_in_laws() {
     let classes = "
-        class Equal: $ -> $ := T => ((==): T -> T -> Bool) × (reflexive: (x: T) -> Unit where x == x);
+        class Equal: $ -> $ := T => ((==): &T -> &T -> Bool) × (reflexive: (x: &T) -> Unit where x == x);
         class Less: (T: $) where T is Equal -> $ := T =>
             (less: T -> T -> Bool) × (equal: (a: T) -> (b: T) where a == b -> Unit where less(a)(b));
         type Mod := Int;
-        const same: Mod -> Mod -> Bool := match { Mod::new(a) => match { Mod::new(b) => a % 2 == b % 2 } };
+        const same: &Mod -> &Mod -> Bool := match { Mod::new(a) => match { Mod::new(b) => Int::clone(a) % 2 == Int::clone(b) % 2 } };
         instance Equal(Mod) := ((==) := same, reflexive := _ => ());";
     for (source, problem) in [
         (
-            "const f: (a: Mod) -> Unit where a == a := x => Mod::reflexive(x);
-            const g: ∀T where T is Equal. (a: T) -> Unit where a == a := x => { T::reflexive(x); };
+            "const f: (a: Mod) -> Unit where a == a := x => Mod::reflexive(&x);
+            const g: ∀T where T is Equal. (a: T) -> Unit where a == a := x => { T::reflexive(&x); };
             const h: ∀T where T is Less. (a: T) -> (b: T) where a == b -> Unit where T::less(a)(b) :=
                 a => b => T::equal(a)(b);",
             None,
@@ -1369,16 +1369,16 @@ const LAWS: &str = r"
         },
     );
     const sorted: ∀T where T is Ord. (a: T) -> (b: T) where a <= b -> (c: T) where b <= c -> T := a => b => c => {
-        Ord(T)::transitive(a)(b)(c);
+        Ord(T)::transitive(&a)(&b)(&c);
         let d: (d: T) where a <= d := c;
         d
     };
     const pairs: (p: U8 × Option(U3)) -> Unit := p => {
-        (U8 × Option(U3))::reflexive(p);
+        (U8 × Option(U3))::reflexive(&p);
         claim p == p;
     };
     const any: ∀T where T is Eq. Option(T) -> Unit := o => {
-        Option(T)::reflexive(o);
+        Option(T)::reflexive(&o);
         claim o == o;
     };
 ";
@@ -1387,14 +1387,14 @@ const LAWS: &str = r"
 fn the_laws_of_comparisons_can_be_proven() {
     assert_eq!(problems(LAWS), []);
     for source in [
-        "type Mod := Int; instance Eq(Mod) := ((==) := Mod::new(a) => Mod::new(b) => a % 7 == b % 7);",
+        "type Mod := Int; instance Eq(Mod) := ((==) := Mod::new(a) => Mod::new(b) => Int::clone(a) % 7 == Int::clone(b) % 7);",
         "type Down := U8; instance Eq(Down);
         instance Ord(Down) := ((<=) := Down::new(a) => Down::new(b) => b <= a);",
         // Anything that only the compiler compares follows the laws.
         "const f: (a: U8 × Option(I4)) -> (b: U8 × Option(I4)) where a == b -> Unit where b == a :=
-            a => b => (U8 × Option(I4))::symmetric(a)(b);",
-        "const f: ∀T where T is Ord. (a: T) -> (b: T) where a < b -> Unit where a <= b := a => b => { T::total(a)(b); };",
-        "const f: ∀(n: Nat). (a: U(n)) -> Unit where a == a := a => U(n)::reflexive(a);",
+            a => b => (U8 × Option(I4))::symmetric(&a)(&b);",
+        "const f: ∀T where T is Ord. (a: T) -> (b: T) where a < b -> Unit where a <= b := a => b => { T::total(&a)(&b); };",
+        "const f: ∀(n: Nat). (a: U(n)) -> Unit where a == a := a => U(n)::reflexive(&a);",
     ] {
         assert_eq!(problems(source), [], "{source}");
     }
@@ -1409,7 +1409,7 @@ fn comparisons_must_follow_their_laws() {
             &["reflexive", "symmetric"][..],
         ),
         (
-            "type M := U8; instance Eq(M) := ((==) := M::new(a) => M::new(b) => a <= b + 1 && b <= a + 1);",
+            "type M := U8; instance Eq(M) := ((==) := M::new(a) => M::new(b) => a <= *b + 1 && b <= *a + 1);",
             &["reflexive", "transitive"],
         ),
         (
@@ -1520,7 +1520,7 @@ fn only_code_that_runs_can_use_functions_that_might_not_end() {
         ),
         (
             "type M := U8; instance Eq(M);
-            instance Ord(M) := ((<=) := M::new(a) => M::new(b) => if odd(a) then a <= b else a <= b);".to_owned(),
+            instance Ord(M) := ((<=) := M::new(a) => M::new(b) => if odd(*a) then a <= b else a <= b);".to_owned(),
             "(<=)",
         ),
     ] {

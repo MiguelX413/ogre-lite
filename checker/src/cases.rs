@@ -102,16 +102,16 @@ impl Checker<'_> {
         }
         None
     }
-    /// Whether only the compiler decides how values of a type are compared, so that each is
-    /// equal to itself.
-    pub(crate) fn has_clear_order(&mut self, constraint: &Constraint) -> bool {
+    /// Whether only the compiler decides how values of a type are compared or cloned, so that each
+    /// is equal to itself.
+    pub(crate) fn is_supplied(&mut self, constraint: &Constraint) -> bool {
         let mut seen: Vec<ValueRef> = Vec::new();
         let mut pending = vec![constraint.clone()];
         while let Some(mut constraint) = pending.pop() {
             let Some(ty) = constraint.arguments.pop() else {
                 return false;
             };
-            let ty = self.unconstrained(&ty);
+            let ty = self.unborrowed(&ty);
             if ty.has_numbers() || matches!(&*ty, Value::Product(parts) if parts.is_empty()) {
                 continue;
             }

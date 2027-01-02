@@ -408,6 +408,11 @@ impl<'a> Checker<'a> {
         let Some(initializer) = initializer else {
             return self.check_inherited(constraint, span);
         };
+        // Otherwise, someone could say it about a type that contains something else.
+        if id.file != PRELUDE && constraint.class == self.standard_class_id("Copy") {
+            self.report(DiagnosticKind::WrittenCopy, span);
+            return;
+        }
         let operations = self.operations(&constraint);
         let operations = self.or_report(operations, span);
         let operations = self.look(&operations, span);
@@ -427,8 +432,8 @@ impl<'a> Checker<'a> {
             return;
         };
         let ty = self.look(&ty, span);
-        // The compiler joins the actions of `IO`.
-        if self.context.file == PRELUDE && matches!(*ty, Value::Builtin(_)) {
+        // The compiler joins the actions of `IO`, and copies an `Int`.
+        if self.context.file == PRELUDE && matches!(*ty, Value::Builtin(_) | Value::Int) {
             return;
         }
         let Value::New {

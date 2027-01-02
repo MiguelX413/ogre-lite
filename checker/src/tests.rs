@@ -947,8 +947,8 @@ fn operators_need_operands_of_one_type() {
         "U24 -> U24 -> U24"
     );
     assert_eq!(
-        last_type("const same: U24 -> U24 -> Bool := (==);"),
-        "U24 -> U24 -> Bool"
+        last_type("const same: &U24 -> &U24 -> Bool := (==);"),
+        "&U24 -> &U24 -> Bool"
     );
     assert_problems(
         "const f := (x: U8) => (y: U24) => x + y;",
@@ -2100,7 +2100,7 @@ fn classes_supply_operators() {
     for declaration in [
         "const a: Meters := m + m + Meters::zero;",
         "const a: Bool := m == m && m != m && m < m && m <= m && m > m && m >= m;",
-        "const a: Meters -> Meters -> Meters := (+); const b: Meters -> Meters -> Bool := (>);",
+        "const a: Meters -> Meters -> Meters := (+); const b: &Meters -> &Meters -> Bool := (>);",
         "const double: ∀T where T is Num. T -> T := x => x * (T::one + T::one) - T::zero;
         const a := (double(U8::from(3)), double(I24::from(3)));",
         "const max: ∀T where T is Ord. T -> T -> T := a => b => if a >= b && a != b then a else b;
@@ -2112,7 +2112,7 @@ fn classes_supply_operators() {
         "class Bits: $ -> $ := T => ((&): T -> T -> T) × ((<<): T -> T -> T);
         instance Bits(Pair) := ((&) := a => _ => a, (<<) := _ => b => b); const a: Pair := p & p << p;",
         // It doesn't matter how an operator is written.
-        "class Same: $ -> $ := T => ((≤): T -> T -> Bool);
+        "class Same: $ -> $ := T => ((≤): &T -> &T -> Bool);
         instance Same(Pair) := ((<=) := _ => _ => true); const a := p >= p;",
         "instance Mul(Meters); instance Sub(Meters); instance Num(Meters); const a := m * m - m;",
         "type Box: $ -> $ := T => (value: T); instance ∀T where T is Eq. Eq(Box(T)) := (
@@ -2204,8 +2204,8 @@ fn operators_need_an_instance() {
             ("expected `T -> T -> T`, found `T -> T`", "(+)"),
         ),
         (
-            "class Bad: $ -> $ := T => (x: T) × ((==): T -> T -> T);",
-            ("expected `T -> T -> Bool`, found `T -> T -> T`", "(==)"),
+            "class Bad: $ -> $ := T => (x: T) × ((==): &T -> &T -> T);",
+            ("expected `&T -> &T -> Bool`, found `&T -> &T -> T`", "(==)"),
         ),
         (
             "class Bad: $ -> $ := T => ((!=): T -> T -> Bool);",
@@ -2415,6 +2415,18 @@ fn the_standard_file_has_no_problems() {
             (
                 "`(none: Unit) ⨿ (some: T)` has no instance of `Ord`",
                 "∀T where T is Ord. Ord(Option(T))",
+            ),
+            (
+                "`Int` isn't a `type`, so it has no contents to take this from",
+                "Clone(Int)",
+            ),
+            (
+                "`(none: Unit) ⨿ (some: T)` has no instance of `Clone`",
+                "∀T where T is Clone. Clone(Option(T))",
+            ),
+            (
+                "`(none: Unit) ⨿ (some: T)` has no instance of `Copy`",
+                "∀T where T is Copy. Copy(Option(T))",
             ),
         ],
     );
@@ -2952,5 +2964,88 @@ fn borrowed_values_are_not_the_values_themselves() {
         ),
     ] {
         assert_problems(source, problems);
+    }
+}
+
+/// Types for the tests about copies.
+const COPIES: &str = "
+    type List: $ -> $ := T => (empty: Unit) ⨿ (more: T × Box(List(T)));
+    instance ∀T where T is Clone. Clone(List(T));
+    type Point := (x: U8) × (y: U8); instance Clone(Point); instance Copy(Point);
+    type Id := U8;";
+
+#[test]
+fn borrowed_values_can_be_copied() {
+    for source in [
+        "const f: &(U8 × U8) -> U8 := (a, b) => *a + *b;",
+        "const f: &(U8 × U8) -> U8 := p => (*p.0) ** 2 * *p.1;",
+        "const f: &Point -> Point := p => *p;",
+        "const f: &Option(U8 × Point) -> Option(U8 × Point) := o => *o;",
+        "const f: & &U8 -> &U8 := x => *x; const g: & &List(U8) -> &List(U8) := x => *x;",
+        "const f: ∀T where T is Copy. T -> T × T := x => (x, *&x);",
+        "const f: &List(U8) -> List(U8) := l => List::clone(l);",
+        "const f: &Int -> Int := n => Int::clone(n) + 1;",
+        "const f: ∀T where T is Clone. &T -> T := x => T::clone(x);",
+        "const f: ∀T where T is Copy. &T -> T := x => T::clone(x);",
+        "const f: (&U8 × &Int) -> Bool := p => p == p && p < p;",
+        // Cloning gives the same value, unless someone wrote something else.
+        "const f: (x: U8) -> Unit := x => { claim U8::clone(&x) == x && Int::clone(&3) == 3 && *&x == x; };",
+        "instance Eq(Point); const f: (x: Point) -> Unit := x => { claim Point::clone(&x) == x; };",
+        "instance Eq(Id); instance Clone(Id) := (clone := _ => Id::new(1));
+         const a: Unit := { claim Id::clone(&Id::new(3)) == Id::new(1); };",
+    ] {
+        assert_problems(&format!("{COPIES} {source}"), &[]);
+    }
+}
+
+#[test]
+fn only_some_types_can_be_copied_freely() {
+    let written = "only a `type` can have `Copy`, without a value, as in `instance Copy(Type);`";
+    for (source, problems) in [
+        (
+            "const f: &(U8 × U8) -> U8 := (a, _) => a + 1;",
+            &[("expected `U8`, found `&U8`", "a")][..],
+        ),
+        (
+            "const f: &List(U8) -> List(U8) := l => *l;",
+            &[("`List(U8)` has no instance of `Copy`", "l")],
+        ),
+        (
+            "const f: &Int -> Int := n => *n;",
+            &[("`Int` has no instance of `Copy`", "n")],
+        ),
+        (
+            "const f: ∀T where T is Clone. &T -> T := x => *x;",
+            &[("`T` has no instance of `Copy`", "x")],
+        ),
+        (
+            "const f: U8 -> U8 := x => *x;",
+            &[("expected `&_`, found `U8`", "x")],
+        ),
+        (
+            "instance Copy(Id);",
+            &[("`Id` has no instance of `Clone`", "Copy(Id)")],
+        ),
+        (
+            "instance Copy(List(U8));",
+            &[(
+                "`(empty: Unit) ⨿ (more: U8 × Box(List(U8)))` has no instance of `Copy`",
+                "Copy(List(U8))",
+            )],
+        ),
+        (
+            "instance Copy(List(U8)) := ();",
+            &[(written, "Copy(List(U8))")],
+        ),
+        (
+            "const f: (x: Id) -> Unit := x => { claim Id::clone(&x) == x; };",
+            &[("`Id` has no `clone`", "clone")],
+        ),
+        (
+            "const f: ∀T where T is Eq && T is Clone. (x: T) -> Unit := x => { claim T::clone(&x) == x; };",
+            &[("this claim can't be proven", "T::clone(&x) == x")],
+        ),
+    ] {
+        assert_problems(&format!("{COPIES} {source}"), problems);
     }
 }

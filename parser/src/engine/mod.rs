@@ -542,7 +542,12 @@ impl<'src> Parser<'src> {
                 self.alloc(ExprKind::Discard, token.span)
             }
             TokenType::Punct(
-                p @ (Punct::Plus | Punct::Minus | Punct::Not | Punct::Tilde | Punct::And),
+                p @ (Punct::Plus
+                | Punct::Minus
+                | Punct::Not
+                | Punct::Tilde
+                | Punct::And
+                | Punct::Star),
             ) => {
                 self.take();
                 if p == Punct::Minus && self.at_touching_number(token.span) {
@@ -553,6 +558,7 @@ impl<'src> Parser<'src> {
                     Punct::Minus => UnaryOp::Minus,
                     Punct::Not => UnaryOp::Not,
                     Punct::And => UnaryOp::Borrow,
+                    Punct::Star => UnaryOp::Copy,
                     _ => UnaryOp::Tilde,
                 };
                 let operand = self.expression(PREFIX, depth + 1)?;

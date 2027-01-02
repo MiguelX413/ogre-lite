@@ -65,6 +65,8 @@ pub enum UnaryOp {
     Tilde,
     /// `&x`, or the type `&T`.
     Borrow,
+    /// `*x`, a copy of a borrowed value.
+    Copy,
 }
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]

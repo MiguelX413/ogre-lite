@@ -452,8 +452,9 @@ that the type has:
 
 - `+` uses the class with `(+)`, `==` and `!=` the one with `(==)`, and `<`, `<=`, `>` and `>=`
   the one with `(<=)`. If the type has several, it's an error.
-- In a class for `T`, `(==)` and `(<=)` have the type `T -> T -> Bool`, and other operators
-  `T -> T -> T`. A class can't have `(!=)`, `(<)`, `(>)`, `(>=)`, `(&&)` or `(||)`.
+- In a class for `T`, `(==)` and `(<=)` have the type `&T -> &T -> Bool`, and other operators
+  `T -> T -> T`. `a == b` borrows both sides by itself. A class can't have `(!=)`, `(<)`, `(>)`,
+  `(>=)`, `(&&)` or `(||)`.
 - The sides of `/` and `%` can have conditions in the class. `a / b` then needs a proof of them, like
   a call. In the standard file, `Div` has such a condition, and its instances include all integers:
 
@@ -466,8 +467,8 @@ that the type has:
 - Numbers always use the operators of the compiler. A type with conditions, such as `Nat`, has the
   instances of the type under them.
 - `-x`, `+x` and `~x` only work on numbers.
-- The compiler supplies `Eq` and `Ord` for products and sums whose parts all have them, so
-  `instance Eq(U8 × U8)` is an error. `type Point := U8 × U8;` still needs `instance Eq(Point);`.
+- The compiler supplies `Eq`, `Ord`, `Clone` and `Copy` for products and sums whose parts all have
+  them, so `instance Eq(U8 × U8)` is an error. `type Point := U8 × U8;` still needs `instance Eq(Point);`.
 - `(n: Nat) × U(n)` has both too, because every `U(n)` does. Its second parts are only compared
   if the first ones are equal, and then both are of the same type.
 
@@ -501,11 +502,11 @@ They all have defaults, so an instance only has to prove what the compiler can't
 ```ogre
 type Modulo := Int;
 instance Eq(Modulo) := (
-    (==) := Modulo::new(a) => Modulo::new(b) => a % 7 == b % 7
+    (==) := Modulo::new(a) => Modulo::new(b) => Int::clone(a) % 7 == Int::clone(b) % 7
 );
 
-type Box: $ -> $ := T => (value: T);
-instance ∀T where T is Eq. Eq(Box(T)) := (
+type Holder: $ -> $ := T => (value: T);
+instance ∀T where T is Eq. Eq(Holder(T)) := (
     (==) := a => b => a.value == b.value,
     reflexive := x => T::reflexive(x.value),
     symmetric := x => y => T::symmetric(x.value)(y.value),
@@ -516,7 +517,8 @@ instance ∀T where T is Eq. Eq(Box(T)) := (
 - Equal values can still be different in other ways, such as `Modulo::new(1)` and `Modulo::new(8)`.
   So `f(a) == f(b)` doesn't follow from `a == b`.
 - The laws hold for products and sums too, and for an instance without a value, such as
-  `instance ∀T where T is Eq. Eq(Box(T));`.
+  `instance ∀T where T is Eq. Eq(Holder(T));`.
+- The laws only look at their arguments, so they take borrowed ones: `T::reflexive(&x);`.
 - Both classes have a `transitive`, so a type with an order needs `Eq(T)::transitive` or
   `Ord(T)::transitive`.
 
@@ -545,6 +547,8 @@ The compiler never runs actions, so their results can't be used in types.
 - Borrowing: that a `&x` isn't used for longer than `x` exists, and that a value isn't used again
   after it was given away.
 - Numbers with a fraction, strings and characters.
+- What `clone` gives for a product or sum, if an instance of `Clone` in one of its parts was written
+  by hand and a type or a proof needs it.
 - Computed numbers with more than 100,000 bits, where a type or a proof needs them.
 - Some widths that come from a class: the `U(T::size)` that a function returns, if the type of an
   argument decides `T` too late, and the one of a part that an instance defines. In a class, `U(size)`

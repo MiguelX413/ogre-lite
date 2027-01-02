@@ -106,7 +106,7 @@ impl Printer<'_, '_> {
                     next.token_type,
                     TokenType::Literal(Literal::Int { .. } | Literal::Float { .. })
                 );
-                if matches!(sign, "+" | "-" | "&") && next.lexeme == sign
+                if matches!(sign, "+" | "-" | "&" | "*") && next.lexeme == sign
                     || sign == "-" && is_number
                 {
                     self.space();

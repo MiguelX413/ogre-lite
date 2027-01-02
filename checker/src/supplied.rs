@@ -1,5 +1,6 @@
 //! Finds the classes that supply the operators of types other than integers.
 
+use crate::borrows::borrowed_if;
 use crate::classes::Constraint;
 use crate::declarations::{Checker, PRELUDE};
 use crate::diagnostics::DiagnosticKind;
@@ -17,7 +18,7 @@ use syntax::Span;
 enum Role {
     /// `T -> T -> T`
     Computes,
-    /// `T -> T -> Bool`
+    /// `&T -> &T -> Bool`
     Compares,
     /// Another operator decides what it does, or it only works on `Bool`.
     Fixed,
@@ -140,13 +141,13 @@ impl Checker<'_> {
         })?;
         Some(self.class_name(class).to_owned())
     }
-    /// Whether this is about the `Eq` or `Ord` of a product or sum, which follows from its parts.
+    /// Whether this is about a class that a product or sum has if all its parts do.
     /// `Unit` has instances in the standard file.
     pub(crate) fn is_automatic(&self, constraint: &Constraint) -> bool {
         let class = constraint.class;
         let ty = constraint.arguments.last().map(|ty| self.force(ty));
         class.file == PRELUDE
-            && matches!(self.class_name(class), "Eq" | "Ord")
+            && matches!(self.class_name(class), "Eq" | "Ord" | "Clone" | "Copy")
             && matches!(
                 ty.as_deref(),
                 Some(Value::Product(parts) | Value::Sum(parts)) if !parts.is_empty()
@@ -205,7 +206,8 @@ impl Checker<'_> {
                 }
                 Role::Joins => continue,
             };
-            let expected = function(Rc::clone(subject), function(Rc::clone(subject), result));
+            let side = borrowed_if(role == Role::Compares, Rc::clone(subject));
+            let expected = function(Rc::clone(&side), function(side, result));
             let plain = (role == Role::Divides).then(|| self.without_conditions(&part.ty, 2));
             let plain = plain
                 .flatten()

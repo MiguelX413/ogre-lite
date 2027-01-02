@@ -47,17 +47,25 @@ class Num: (T: $) where T is Add && T is Sub && T is Mul -> $ := _ => Unit;
 class Div: (T: $) where T is Num && T is Eq -> $ :=
     T => ((/): T -> (b: T) where b != T::zero -> T) × ((%): T -> (b: T) where b != T::zero -> T);
 
+/// Types whose values can be copied with `T::clone(&x)`, which can need more memory. Products and
+/// sums have it if all their parts do.
+class Clone: $ -> $ := T => (clone: &T -> T);
+
+/// Types whose values can be copied freely, such as numbers with a fixed size. `*x` copies a
+/// borrowed one. Products and sums have it if all their parts do.
+class Copy: (T: $) where T is Clone -> $ := _ => Unit;
+
 /// Types with `==`. `a != b` always means `!(a == b)`. Products and sums have it if all their
 /// parts do. They are equal if they have the same case and all their parts are equal.
 ///
 /// Every value is equal to itself, and `==` works in both directions and across several values.
 /// Equal values can still be different in other ways.
 class Eq: $ -> $ := T =>
-    ((==): T -> T -> Bool)
-    × (reflexive: (x: T) -> Unit where x == x := _ => ())
-    × (symmetric: (x: T) -> (y: T) where x == y -> Unit where y == x := _ => _ => ())
+    ((==): &T -> &T -> Bool)
+    × (reflexive: (x: &T) -> Unit where x == x := _ => ())
+    × (symmetric: (x: &T) -> (y: &T) where x == y -> Unit where y == x := _ => _ => ())
     × (
-        transitive: (x: T) -> (y: T) where x == y -> (z: T) where y == z -> Unit where x == z :=
+        transitive: (x: &T) -> (y: &T) where x == y -> (z: &T) where y == z -> Unit where x == z :=
             _ => _ => _ => ()
     );
 
@@ -67,14 +75,15 @@ class Eq: $ -> $ := T =>
 /// Any two values have an order, which works across several values. They are equal if each is at
 /// most the other.
 class Ord: (T: $) where T is Eq -> $ := T =>
-    ((<=): T -> T -> Bool)
-    × (total: (x: T) -> (y: T) -> Unit where x <= y || y <= x := _ => _ => ())
+    ((<=): &T -> &T -> Bool)
+    × (total: (x: &T) -> (y: &T) -> Unit where x <= y || y <= x := _ => _ => ())
     × (
-        transitive: (x: T) -> (y: T) where x <= y -> (z: T) where y <= z -> Unit where x <= z :=
+        transitive: (x: &T) -> (y: &T) where x <= y -> (z: &T) where y <= z -> Unit where x <= z :=
             _ => _ => _ => ()
     )
     × (
-        antisymmetric: (x: T) -> (y: T) -> Unit where (x == y) == (x <= y && y <= x) := _ => _ => ()
+        antisymmetric: (x: &T) -> (y: &T) -> Unit where (x == y) == (x <= y && y <= x) :=
+            _ => _ => ()
     );
 
 # The compiler supplies the operators of integers, so these don't call themselves. `U0`, `I0` and `I1`
@@ -159,3 +168,39 @@ instance ∀T where T is Eq. Eq(Option(T));
 instance ∀T where T is Ord. Ord(Option(T));
 instance ∀T where T is Eq. Eq(Box(T));
 instance ∀T where T is Ord. Ord(Box(T));
+
+instance ∀(n: Nat). Copy(U(n)) := ();
+instance ∀(n: Nat). Clone(U(n)) := (
+    clone := n => *n
+);
+instance ∀(n: Nat). Copy(I(n)) := ();
+instance ∀(n: Nat). Clone(I(n)) := (
+    clone := n => *n
+);
+instance Copy(Unit) := ();
+instance Clone(Unit) := (
+    clone := _ => ()
+);
+# An `Int` can need memory of its own, so the compiler copies it.
+instance Clone(Int);
+instance ∀T where T is Clone. Clone(Option(T));
+instance ∀T where T is Copy. Copy(Option(T));
+instance ∀T where T is Clone. Clone(Box(T));
+
+# Looking at something twice is always fine.
+instance ∀T. Copy(&T) := ();
+instance ∀T. Clone(&T) := (
+    clone := x => *x
+);
+instance ∀T where T is Eq. Eq(&T) := (
+    (==) := a => b => a == b,
+    reflexive := x => T::reflexive(*x),
+    symmetric := x => y => T::symmetric(*x)(*y),
+    transitive := x => y => z => Eq(T)::transitive(*x)(*y)(*z),
+);
+instance ∀T where T is Ord. Ord(&T) := (
+    (<=) := a => b => a <= b,
+    total := x => y => T::total(*x)(*y),
+    transitive := x => y => z => Ord(T)::transitive(*x)(*y)(*z),
+    antisymmetric := x => y => T::antisymmetric(*x)(*y),
+);

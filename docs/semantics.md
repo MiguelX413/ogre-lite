@@ -111,6 +111,13 @@ checking](type-checking.md) lists what the compiler checks so far.
   ```
 - Comparisons only look at their sides, so either one can be borrowed. `a == b` works the same for a
   `T` and a `&T`.
+- `*x` copies the value that `x` borrows. It needs the class `Copy`, which numbers with a fixed size
+  have: if `n` is a `&U8`, then `*n + 1` is a `U8`.
+- Other types can have `Clone`. `T::clone(&x)` makes a copy that can need more memory, such as that of a
+  list or an `Int`.
+- Products and sums have `Copy` and `Clone` if all their parts do. A `type` gets them with
+  `instance Copy(Point);` and `instance Clone(Point);`. `Copy` needs `Clone`, and can't be written in
+  another way.
 
 ## Constraints
 
@@ -143,7 +150,7 @@ checking](type-checking.md) lists what the compiler checks so far.
   `∀T where T is Num. T -> T -> T`.
 - `T::zero` reaches a member. If several classes of `T` have one, name the class:
   `Add(T)::zero`.
-- The standard file has the classes `Add`, `Sub`, `Mul`, `Num`, `Div`, `Eq` and `Ord`, with
+- The standard file has the classes `Add`, `Sub`, `Mul`, `Num`, `Div`, `Eq`, `Ord` and `Clone`, with
   instances for integers. `+` on any other type uses the instance of a class that has `(+)`, and so
   on for the other operators. `&&`, `||` and `!` only work on `Bool`.
 - Products and sums have `Eq` and `Ord` if all their parts do, and can't have other instances of

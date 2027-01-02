@@ -36,6 +36,7 @@ fn spaces_follow_one_style() {
 fn tokens_that_would_merge_stay_apart() {
     unchanged("const a := - -1 + + +2;\n");
     unchanged("const a := & &b == &b & &c;\n");
+    unchanged("const a := * *b * *c;\n");
     unchanged("const a := - 2 ** 2 + -2 ** 2 - -2 - - 2 + -a ** +2;\n");
     check(
         "const a := b-2 + b -2 + -/**/2;",

@@ -77,6 +77,8 @@ pub enum DiagnosticKind {
     NothingToInherit {
         ty: String,
     },
+    /// An instance of `Copy` with a value.
+    WrittenCopy,
     /// A class has an operator that no class can define.
     FixedOperator {
         name: String,
@@ -212,6 +214,9 @@ impl DiagnosticKind {
                 "a case can't be called `new`, since every `type` has that already"
             }
             Self::RepeatedPart => "another part already has this name",
+            Self::WrittenCopy => {
+                "only a `type` can have `Copy`, without a value, as in `instance Copy(Type);`"
+            }
             Self::DivisionByZero => "this divides by zero",
             Self::MaybeDivisionByZero => "this could divide by zero",
             Self::FalseClaim => "this claim is false",

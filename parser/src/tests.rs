@@ -164,6 +164,10 @@ fn precedence_and_associativity() {
         ("2 ** -a * b", "Star(Power(2, Minus(a)), b)"),
         ("a - b - c", "Minus(Minus(a, b), c)"),
         ("&a.b & &c", "And(Borrow(member(a, b)), Borrow(c))"),
+        (
+            "*a.b * *c ** d",
+            "Star(Copy(member(a, b)), Copy(Power(c, d)))",
+        ),
         ("a + b * c ** d", "Plus(a, Star(b, Power(c, d)))"),
         ("a + b << c", "Shl(Plus(a, b), c)"),
         ("a >> b % c / d", "Shr(a, Slash(Percent(b, c), d))"),

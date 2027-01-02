@@ -47,7 +47,7 @@ impl Checker<'_> {
     fn pattern_inner(&mut self, id: ExprId, ty: &ValueRef, value: Option<&ValueRef>) {
         let at = self.at(id);
         let span = self.span(id);
-        // What is taken out of a borrowed value is borrowed too.
+        // Conditions are about the whole value, and what is taken out of a borrowed value is borrowed.
         let (ty, is_borrowed) = if matches!(
             self.kind(at),
             ExprKind::Name(_) | ExprKind::Discard | ExprKind::Typed { .. }
@@ -55,9 +55,7 @@ impl Checker<'_> {
         {
             (Rc::clone(ty), false)
         } else {
-            let inner = self.behind(ty);
-            let is_borrowed = !Rc::ptr_eq(&inner, &self.normal(ty));
-            (inner, is_borrowed)
+            self.without_borrows(ty)
         };
         let ty = &ty;
         if self.number_in(at).is_some() {
@@ -66,15 +64,6 @@ impl Checker<'_> {
             self.claim(ty, span, Claim::Holds(id));
             return;
         }
-        let whole = self.normal(ty);
-        let ty = &if let Value::Where(_) = &*whole
-            && !matches!(self.kind(at), ExprKind::Name(_) | ExprKind::Typed { .. })
-            && self.inner_pattern(id).is_none()
-        {
-            self.unconstrained(&whole)
-        } else {
-            Rc::clone(ty)
-        };
         match self.kind(at) {
             ExprKind::Name(_) => {
                 self.note_run_time(at);

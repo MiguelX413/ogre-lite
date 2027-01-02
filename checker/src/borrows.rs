@@ -2,6 +2,7 @@
 //!
 //! Only types know the difference. A borrowed value is computed like the value itself.
 
+use crate::classes::Constraint;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
 use crate::infer::universe;
@@ -41,6 +42,25 @@ impl Checker<'_> {
             _ => Rc::new(Value::Borrow(ty)),
         }
     }
+    /// The type of `*x`, which needs a borrowed value of a type with `Copy`.
+    pub(crate) fn copied(&mut self, operand: ExprId) -> ValueRef {
+        let span = self.span(operand);
+        let found = self.infer(operand);
+        let found = self.look(&found, span);
+        let ty = if let Value::Borrow(inner) = &*found {
+            Rc::clone(inner)
+        } else {
+            let inner = self.open_type(span);
+            self.expect(&Rc::new(Value::Borrow(Rc::clone(&inner))), &found, span);
+            inner
+        };
+        let constraint = Constraint {
+            class: self.standard_class_id("Copy"),
+            arguments: vec![self.unconstrained(&ty)],
+        };
+        self.require_instance(constraint, span);
+        ty
+    }
     /// Whether something with an open type, such as the `T` after `∀T.`, has the name of a type.
     fn is_spelled_as_type(&self, id: ExprId) -> bool {
         let (name, _) = self.applied(self.at(id));
@@ -64,11 +84,17 @@ impl Checker<'_> {
     }
     /// The type of what a borrowed value looks at, without any conditions.
     pub(crate) fn unborrowed(&mut self, ty: &ValueRef) -> ValueRef {
+        self.without_borrows(ty).0
+    }
+    /// The same, with whether there is something borrowed.
+    pub(crate) fn without_borrows(&mut self, ty: &ValueRef) -> (ValueRef, bool) {
         let mut ty = self.unconstrained(ty);
+        let mut is_borrowed = false;
         while let Value::Borrow(inner) = &*ty {
             ty = self.unconstrained(inner);
+            is_borrowed = true;
         }
-        ty
+        (ty, is_borrowed)
     }
     /// Checks the other side of a comparison. Either side can be borrowed.
     pub(crate) fn check_compared(&mut self, id: ExprId, expected: &ValueRef) {
