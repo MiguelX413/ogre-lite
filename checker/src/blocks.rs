@@ -29,7 +29,11 @@ impl<'a> Checker<'a> {
         if let Some(tail) = tail {
             self.check(tail, expected);
         } else {
-            self.expect(expected, &unit(), self.span(id));
+            let base = self.unconstrained(expected);
+            self.expect(&base, &unit(), self.span(id));
+            if matches!(**expected, Value::Where(_)) {
+                self.require_conditions(id, expected);
+            }
         }
         self.context.environment = outer;
     }

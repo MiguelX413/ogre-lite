@@ -235,6 +235,8 @@ type Range := (low: U8) × (high: (high: U8) where high >= low);
 - The definition is checked once, for a `T` that is only equal to itself. So `x => 1` isn't a
   `∀T. T -> T`.
 - An argument can be generic if its type is stated: `(f: ∀T. T -> T) => (f(5), f(()))`.
+- The type after `∀T where T is Ord.` can use the operations of `Ord` too, as in
+  `(a: T) -> (b: T) -> (m: T) where b <= m`.
 - What `n` is decided to be must meet the conditions of its type, so a `∀(n: Wide). U(n) -> U(n)`
   with `const Wide := (n: Nat) where n > 4;` can't be used with a `U3`.
 - Something must be able to decide `T`. `∀T. U8` is an error, and so is

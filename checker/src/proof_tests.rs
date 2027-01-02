@@ -169,6 +169,81 @@ const use_it: (f: U8 -> U8) -> (proof: (x: U8) -> Unit where f(x) < x) -> U8 -> 
 }
 
 #[test]
+fn blocks_without_a_value_can_be_proofs() {
+    let source = "const f: (n: U8) where n > 4 -> Unit where n != 0 := n => { claim n > 1; };
+        const g: (n: U8) -> Unit where n != 0 := n => { claim n == n; };";
+    let found = problems(source);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].0.contains("might not meet"), "{found:?}");
+    assert!(found[0].1 > source.find("const g").unwrap());
+}
+
+#[test]
+fn conditions_in_generic_types_use_the_classes_of_their_names() {
+    let known = "
+        const same: ∀T where T is Eq. (x: T) -> Unit where x == x := x => same(x);
+        const zero: ∀T where T is Add && T is Eq. (x: T) -> Unit where x + T::zero == x := x => zero(x);
+        const first: ∀T where T is Ord. (x: T) -> Unit where x <= x := x => first(x);";
+    for (ty, body, problems_found) in [
+        (
+            "∀T where T is Eq. (x: T) -> Unit where x == x",
+            "_ => ()",
+            1,
+        ),
+        (
+            "∀T where T is Eq. (x: T) -> Unit where x == x",
+            "x => { same(x); }",
+            0,
+        ),
+        (
+            "∀T where T is Eq. (x: T) -> Unit where (x, x) == (x, x)",
+            "x => same(x)",
+            0,
+        ),
+        // `Ord` needs `Eq`.
+        ("∀T where T is Ord. (x: T) -> Unit where x == x", "same", 0),
+        (
+            "∀T where T is Ord. (x: T) -> (y: T) where x <= y -> Unit where !(x > y)",
+            "_ => _ => ()",
+            0,
+        ),
+        (
+            "∀T where T is Ord. (x: T) -> (y: T) where x <= y -> Unit where y <= x",
+            "_ => _ => ()",
+            1,
+        ),
+        (
+            "∀T where T is Ord. (a: T) -> (b: T) -> (m: T) where b <= m",
+            "a => b => { first(b); if b <= a then a else b }",
+            0,
+        ),
+        (
+            "∀T where T is Ord. (a: T) -> (b: T) -> (m: T) where b <= m",
+            "a => b => if b <= a then a else b",
+            1,
+        ),
+        (
+            "∀(n: Nat). (x: U(n)) -> (y: U(n)) where x < y -> Unit where x != y",
+            "_ => _ => ()",
+            0,
+        ),
+        ("(x: U8 × U8) -> Unit where x + x == x", "x => ()", 1),
+        ("(x: U8) -> Unit where x + 0 == x", "zero", 0),
+    ] {
+        let source = format!("{known} const f: {ty} := {body};");
+        let found = problems(&source);
+        assert_eq!(found.len(), problems_found, "{source}: {found:?}");
+    }
+    // The class is only known after its condition.
+    assert_eq!(
+        problems("const f: ∀T. (x: T) -> Unit where x == x := _ => ();").len(),
+        1
+    );
+    let source = "const f: (∀T where T is Eq. (x: T) -> Unit where x == x) -> ∀T. (x: T) -> Unit where x == x := _ => _ => ();";
+    assert_eq!(problems(source).len(), 1);
+}
+
+#[test]
 fn impossible_cases_can_be_left_out() {
     for source in [
         "const f: (n: U1) where n != 0 -> U8 := match { 1 => 5 };",

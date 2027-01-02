@@ -46,6 +46,7 @@ impl Checker<'_> {
     /// Checks a `∀` type and returns the level of its universe.
     pub(crate) fn for_all(&mut self, binder: ExprId, body: ExprId) -> ValueRef {
         let outer = self.context.environment.clone();
+        let assumptions = Rc::clone(&self.context.assumptions);
         let Some((quantified, kind)) = self.introduce_quantified(binder) else {
             return Rc::new(Value::Unknown);
         };
@@ -53,10 +54,11 @@ impl Checker<'_> {
         self.settle_kind(&kind);
         self.require_mention(quantified.name, body);
         self.context.environment = outer;
+        self.context.assumptions = assumptions;
         universe(level)
     }
-    /// Checks what comes between `∀` and the dot. This leaves the name in scope, and possibly
-    /// its kind open, since `∀M. M(U8)` only shows later that `M` is a function.
+    /// Checks what comes between `∀` and the dot. This leaves the name in scope, with what the
+    /// conditions say about it, and possibly its kind open, since `∀M. M(U8)` only shows later that `M` is a function.
     pub(crate) fn introduce_quantified(
         &mut self,
         binder: ExprId,

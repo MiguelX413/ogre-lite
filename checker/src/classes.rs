@@ -126,13 +126,14 @@ impl Checker<'_> {
             conditions: Vec::new(),
         }
     }
-    /// Checks the conditions after `where`. Only classes are supported yet.
+    /// Checks the conditions after `where`, and assumes them. Only classes are supported yet.
     pub(crate) fn check_conditions(&mut self, conditions: &[Location]) {
         for condition in conditions {
             self.check(condition.id, &boolean_type());
             let environment = self.context.environment.clone();
-            let constraints = self.constraints(*condition, &environment);
-            if !matches!(constraints, Ok(Some(_))) && !self.has_failed() {
+            if let Ok(Some(constraints)) = self.constraints(*condition, &environment) {
+                self.assume(constraints);
+            } else if !self.has_failed() {
                 self.note_later(self.span(condition.id));
             }
         }
