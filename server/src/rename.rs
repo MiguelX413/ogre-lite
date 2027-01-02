@@ -2,9 +2,9 @@
 
 use crate::analysis::{Analysis, Name, Origin};
 use ast::ExprKind;
-use parser::{parse_example, parse_expression, parse_file};
+use parser::{ParseOptions, parse_example, parse_expression, parse_file};
 use resolver::{Resolution, resolve, resolve_example};
-use syntax::{Severity, Span};
+use syntax::{LintLevels, Severity, Span};
 
 /// Why a name can't change, or `None` if it can.
 pub(crate) fn obstacle(name: &Name) -> Option<&'static str> {
@@ -74,10 +74,10 @@ fn has_same_meaning(old: &str, new: &str) -> bool {
             .all(|(before, after)| {
                 let old_source = before.source(old.source());
                 let new_source = after.source(new.source());
-                let before = parse_example(&old_source);
-                let after = parse_example(&new_source);
-                let old_resolution = resolve_example(&before, &old);
-                let new_resolution = resolve_example(&after, &new);
+                let before = parse_example(&old_source, ParseOptions::default());
+                let after = parse_example(&new_source, ParseOptions::default());
+                let old_resolution = resolve_example(&before, &old, LintLevels::default());
+                let new_resolution = resolve_example(&after, &new, LintLevels::default());
                 before.ast().len() == after.ast().len()
                     && errors(before.diagnostics(), &old_resolution)
                         == errors(after.diagnostics(), &new_resolution)

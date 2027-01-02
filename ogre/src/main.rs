@@ -3,6 +3,7 @@
 mod check;
 mod files;
 mod fmt;
+mod lints;
 
 use clap::{Parser, Subcommand};
 use std::io::{self, Write};
@@ -19,11 +20,11 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Report problems with syntax, names and types, and fail if any is an error
-    Check(files::Paths),
+    Check(check::Check),
     /// Format source files in place, or standard input to standard output
     Fmt(fmt::Fmt),
     /// Run the language server, which editors start and talk to over standard input and output
-    Lsp,
+    Lsp(lints::Lints),
 }
 
 impl Command {
@@ -33,9 +34,9 @@ impl Command {
         let mut output = io::stdout();
         let mut errors = io::stderr();
         let succeeded = match self {
-            Self::Check(paths) => check::run(paths, &mut errors)?,
+            Self::Check(check) => check.run(&mut errors)?,
             Self::Fmt(fmt) => fmt.run(&mut output, &mut errors)?,
-            Self::Lsp => server::run().map_err(io::Error::other)?,
+            Self::Lsp(lints) => server::run(lints.levels()).map_err(io::Error::other)?,
         };
         output.flush()?;
         Ok(succeeded)

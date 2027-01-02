@@ -98,7 +98,7 @@ impl Checked {
 }
 
 /// Checks a file, including one with errors, which cause no further errors here. Every
-/// lint is a warning.
+/// lint has its default level.
 #[must_use]
 pub fn check(file: &ParsedFile<'_>, resolution: &Resolution) -> Checked {
     check_with_lints(file, resolution, LintLevels::default())

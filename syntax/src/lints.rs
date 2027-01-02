@@ -37,6 +37,19 @@ impl Lint {
         Self::UnreachableClosure,
         Self::TrustedCondition,
     ];
+    /// What settings call it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::StatementAfterReturn => "statement-after-return",
+            Self::UnusedName => "unused-name",
+            Self::NotChecked => "not-checked",
+            Self::DiscardedValue => "discarded-value",
+            Self::DroppedResult => "dropped-result",
+            Self::UnreachableClosure => "unreachable-closure",
+            Self::TrustedCondition => "trusted-condition",
+        }
+    }
 }
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
@@ -47,6 +60,15 @@ pub enum LintLevel {
 }
 
 impl LintLevel {
+    /// What settings call it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Warning => "warning",
+            Self::Error => "error",
+        }
+    }
     /// The severity of a diagnostic at this level, or `None` if it isn't reported.
     #[must_use]
     pub fn severity(self) -> Option<Severity> {

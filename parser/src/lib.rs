@@ -49,7 +49,7 @@ fn has_errors(diagnostics: &[Diagnostic]) -> bool {
 }
 
 /// Positive parsing budgets and lint levels. Defaults: depth 256, nodes 100,000,
-/// diagnostics 100, and every lint a warning.
+/// diagnostics 100, and the default level of every lint.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct ParseOptions {
     /// Maximum expression nesting. Recursive parsing grows the stack on

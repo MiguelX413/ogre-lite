@@ -30,7 +30,7 @@ use positions::range;
 use std::collections::HashMap;
 use std::error::Error;
 use std::time::Duration;
-use syntax::Severity;
+use syntax::{LintLevels, Severity};
 
 type AnyError = Box<dyn Error + Send + Sync>;
 
@@ -43,13 +43,14 @@ struct Server {
     documents: HashMap<String, Document>,
     /// Whether the editor can show other places that a problem is about.
     shows_related: bool,
+    lints: LintLevels,
 }
 
 /// Serves an editor over standard input and output until it asks to stop. Returns whether it
 /// did that in the right order.
 /// # Errors
 /// Returns an error if the editor stops following the protocol.
-pub fn run() -> Result<bool, AnyError> {
+pub fn run(lints: LintLevels) -> Result<bool, AnyError> {
     let (connection, threads) = Connection::stdio();
     let capabilities = serde_json::to_value(capabilities())?;
     let parameters = connection.initialize(capabilities)?;
@@ -62,6 +63,7 @@ pub fn run() -> Result<bool, AnyError> {
         connection,
         documents: HashMap::new(),
         shows_related,
+        lints,
     };
     let succeeded = server.serve()?;
     threads.join()?;
@@ -212,7 +214,7 @@ impl Server {
     }
 
     fn update(&mut self, uri: Uri, version: i32, source: String) {
-        let document = Document::new(uri, version, source);
+        let document = Document::new(uri, version, source, self.lints);
         self.documents
             .insert(document.uri.as_str().to_owned(), document);
     }

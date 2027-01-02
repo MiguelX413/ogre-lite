@@ -153,6 +153,73 @@ b.ogre:1:20: error: expected `a number`, found `Unit`
     }
 
     #[test]
+    fn warnings_have_levels() {
+        let folder = folder("levels");
+        let source = "const f: U8 -> U8 := x => { trust 1 / 3 == 0; 1 };
+const g: IO(Unit) := @{ ret (); ret (); };
+/// ```
+/// (y: U8) => 1
+/// ```
+const h: Unit := ();
+";
+        let unused = "<stdin>:1:22: warning: this name is never used\n";
+        let statement = "<stdin>:2:33: warning: nothing after `ret` runs\n";
+        let example = "<stdin>:4:6: warning: in documentation example: this name is never used\n";
+        let trusted = "<stdin>:1:35: warning: nothing proves this\n";
+        let as_error = |text: &str| text.replace("warning", "error");
+        for (arguments, code, expected) in [
+            (&[][..], 0_i32, format!("{unused}{statement}{example}")),
+            (&["--lint", "unused-name=off"], 0_i32, statement.to_owned()),
+            (
+                &[
+                    "--lint=unused-name=error",
+                    "--lint=trusted-condition=warning",
+                ],
+                1_i32,
+                format!(
+                    "{}{trusted}{statement}{}",
+                    as_error(unused),
+                    as_error(example)
+                ),
+            ),
+            // The last one counts.
+            (
+                &[
+                    "--lint=unused-name=error",
+                    "--lint=unused-name=off",
+                    "--lint=statement-after-return=error",
+                ],
+                1_i32,
+                as_error(statement),
+            ),
+        ] {
+            let arguments = [&["check"], arguments, &["-"]].concat();
+            assert_output(&ogre(&folder, &arguments, source), code, "", &expected);
+        }
+        for (setting, message) in [
+            (
+                "unused=off",
+                "there is no `unused`, only statement-after-return, ",
+            ),
+            ("unused-name", "expected something like `unused-name=error`"),
+            (
+                "unused-name=allow",
+                "the level must be off, warning or error",
+            ),
+        ] {
+            let output = ogre(&folder, &["check", "--lint", setting], "");
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(2_i32), "{error}");
+            assert!(error.contains(message), "{error}");
+        }
+        for command in ["check", "lsp"] {
+            let help = ogre(&folder, &[command, "--help"], "");
+            let help = String::from_utf8_lossy(&help.stdout);
+            assert!(help.contains("trusted-condition (off): "), "{help}");
+        }
+    }
+
+    #[test]
     fn unknown_arguments_are_usage_errors() {
         let folder = folder("usage");
         for arguments in [

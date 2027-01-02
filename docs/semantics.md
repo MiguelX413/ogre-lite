@@ -207,8 +207,8 @@ const add_both: Option(U24) -> Option(U24) -> Option(U24) := a => b => @{
 ## Warnings
 
 A warning doesn't stop a program from compiling. Each kind of warning can be turned off or made
-an error. That is up to the programmer, so it isn't part of the source, and there is no file
-format for it yet.
+an error. That is up to the programmer, so it isn't part of the source. For now it's an
+[option](type-checking.md#warnings) of `ogre check` and `ogre lsp`, and there is no file for it yet.
 
 ## Easy to mix up
 

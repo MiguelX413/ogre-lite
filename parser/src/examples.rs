@@ -1,6 +1,9 @@
 //! Parses documentation examples as declarations or a single expression.
 
-use crate::{Diagnostic, ParsedExpression, ParsedFile, parse_expression, parse_file};
+use crate::{
+    Diagnostic, ParseOptions, ParsedExpression, ParsedFile, parse_expression_with_options,
+    parse_file_with_options,
+};
 use ast::{Ast, Declaration, ExprId};
 use syntax::{Keyword, Token, TokenType};
 
@@ -51,7 +54,7 @@ impl<'src> ParsedExample<'src> {
 
 /// Parses a fenced example. Comments before its first token don't affect the choice of grammar.
 #[must_use]
-pub fn parse_example(source: &str) -> ParsedExample<'_> {
+pub fn parse_example(source: &str, options: ParseOptions) -> ParsedExample<'_> {
     let first = tokenizer::split_tokens(source)
         .find(|token| !matches!(token.token_type, TokenType::Comment(_)));
     if first.is_some_and(|token| {
@@ -60,8 +63,8 @@ pub fn parse_example(source: &str) -> ParsedExample<'_> {
             TokenType::Keyword(Keyword::Const | Keyword::Type | Keyword::Class | Keyword::Instance)
         )
     }) {
-        ParsedExample::File(parse_file(source))
+        ParsedExample::File(parse_file_with_options(source, options))
     } else {
-        ParsedExample::Expression(parse_expression(source))
+        ParsedExample::Expression(parse_expression_with_options(source, options))
     }
 }

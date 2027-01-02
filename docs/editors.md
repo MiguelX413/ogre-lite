@@ -27,7 +27,8 @@ npm ci
 
 Then run "Developer: Install Extension from Location..." from the command palette and choose
 `editors/vscode`. If it can't find `ogre`, put the full path in the setting `ogre.server.path`. After
-an update, run "Ogre: Restart Language Server".
+an update, run "Ogre: Restart Language Server". The setting `ogre.server.arguments` can have
+[levels for warnings](type-checking.md#warnings).
 
 ## IntelliJ IDEA, CLion and other JetBrains IDEs
 
@@ -79,7 +80,8 @@ vim -Nu NONE -n -es -S editors/vim/tests/documentation.vim
 
 Editors start `ogre lsp` and talk to it over standard input and output. It gives them:
 
-- The problems that `ogre check` finds, including documentation examples, while you type.
+- The problems that `ogre check` finds, including documentation examples, while you type. `ogre lsp`
+  takes the same [`--lint` options](type-checking.md#warnings).
 - Formatting, in the style of `ogre fmt`. A file with syntax errors isn't formatted.
 - The type of the name under the mouse, including inside documentation examples, and its
   [documentation](lite-syntax-design.md#documentation-comments).

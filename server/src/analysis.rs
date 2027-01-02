@@ -2,13 +2,13 @@
 
 use crate::outline::{Symbol, outline};
 use ast::{Ast, CompoundOp, Declaration, ExprId, ExprKind, NameKind, StmtKind};
-use checker::{Checked, Member, Problem, check, problems};
+use checker::{Checked, Member, Problem, check, check_with_lints, problems};
 use lsp_types::SemanticTokenType;
-use parser::{ParsedExample, ParsedFile, parse_example, parse_file};
-use resolver::{Builtin, Definition, LocalKind, Resolution, prelude, resolve};
+use parser::{ParseOptions, ParsedExample, ParsedFile, parse_example, parse_file_with_options};
+use resolver::{Builtin, Definition, LocalKind, Resolution, prelude, resolve, resolve_with_lints};
 use std::collections::HashSet;
 use std::sync::LazyLock;
-use syntax::Span;
+use syntax::{LintLevels, Span};
 
 pub(crate) struct Analysis {
     pub(crate) problems: Vec<Problem>,
@@ -52,19 +52,24 @@ pub(crate) enum Origin {
 }
 
 impl Analysis {
-    pub(crate) fn new(source: &str) -> Self {
-        let file = parse_file(source);
-        let resolution = resolve(&file);
-        let checked = check(&file, &resolution);
+    pub(crate) fn new(source: &str, lints: LintLevels) -> Self {
+        let options = ParseOptions {
+            lints,
+            ..ParseOptions::default()
+        };
+        let file = parse_file_with_options(source, options);
+        let resolution = resolve_with_lints(&file, lints);
+        let checked = check_with_lints(&file, &resolution, lints);
         let mut names =
             Names::new(file.ast(), file.declarations(), &resolution, &checked).collect();
         let mut problems = problems(&file, &resolution, &checked);
         let mut example_documentation = Vec::new();
         for (index, example) in file.ast().examples().iter().enumerate() {
             let source = example.source(source);
-            let parsed = parse_example(&source);
-            let resolved = resolver::resolve_example(&parsed, &file);
-            let example_checked = checker::check_example(&parsed, &resolved, &file, &resolution);
+            let parsed = parse_example(&source, options);
+            let resolved = resolver::resolve_example(&parsed, &file, lints);
+            let example_checked =
+                checker::check_example(&parsed, &resolved, &file, &resolution, lints);
             problems.extend(checker::problems_in_example(
                 &parsed,
                 &resolved,
@@ -490,11 +495,12 @@ fn state(ast: &Ast<'_>, binding: &ast::Binding, stated: &mut HashSet<ExprId>) {
 mod tests {
     use super::Analysis;
     use lsp_types::SemanticTokenType;
+    use syntax::LintLevels;
 
     #[test]
     fn example_names_have_semantic_roles() {
         let source = "/// ```\n/// { let id: U8 -> U8 := x => x;\n/// id(1) }\n/// ```\nconst outer: U8 := 1;";
-        let analysis = Analysis::new(source);
+        let analysis = Analysis::new(source, LintLevels::default());
         assert_eq!(analysis.problems, []);
         let names: Vec<_> = analysis
             .names
@@ -532,7 +538,7 @@ mod tests {
             for inserted in ["`", "*/", "///", "\r\n", "é", "{", "}"] {
                 let mut edited = source.to_owned();
                 edited.insert_str(offset, inserted);
-                let analysis = Analysis::new(&edited);
+                let analysis = Analysis::new(&edited, LintLevels::default());
                 for span in analysis
                     .names
                     .iter()

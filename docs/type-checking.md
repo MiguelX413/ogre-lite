@@ -21,6 +21,25 @@ a.ogre:4:23: warning: the types here aren't checked yet
 It fails if there is an error, but not if there are only warnings. Paths work as in
 `ogre fmt`, so `ogre check -` reads standard input.
 
+### Warnings
+
+`--lint name=level` turns a kind of warning `off`, or makes it a `warning` or an `error`. It can be
+given several times:
+
+```sh
+ogre check --lint unused-name=off --lint not-checked=error
+```
+
+| Name | Warns about |
+| --- | --- |
+| `statement-after-return` | Statements after `ret`, which never run |
+| `unused-name` | A `let` name or an argument that nothing uses, unless it starts with `_` |
+| `not-checked` | Something that [isn't checked yet](#not-checked-yet) |
+| `discarded-value` | A value that a statement computes and nothing uses |
+| `dropped-result` | A step in `@{ }` whose result nothing uses |
+| `unreachable-closure` | A closure in a `match` whose values earlier ones cover |
+| `trusted-condition` | The condition of a `trust`. This is off unless it's turned on |
+
 ## Types are values
 
 A type is a value that exists only at compile time, and it has a type itself: `U24` has type
@@ -76,7 +95,7 @@ reported again further on.
   a distance of its width or more gives 0, or -1 for `>>` on a negative number.
 - Both branches of an `if` have the same type. Outside `@{ }` it needs an `else`.
 - A block has the type of the expression at its end, or `Unit` without one. A statement
-  such as `f(x);` in a plain block does nothing, which is the warning `DiscardedValue`, unless
+  such as `f(x);` in a plain block does nothing, which is the warning `discarded-value`, unless
   the type of `f(x)` [promises something](#proofs).
 
 The compiler computes these with the same wrapping as at run time. It doesn't compute numbers
@@ -122,7 +141,7 @@ const third := (n: U24) => {
   one is true, and that of `||` that it's false. The patterns of a `match` say nothing.
 - `claim condition;` must be proven too. The rest of its block can use it.
 - `trust condition;` is for what the compiler can't prove. It's believed, unless it can be proven
-  false. Every warning is on by default except the one for this, `TrustedCondition`:
+  false. The [warning](#warnings) `trusted-condition` finds every one:
 
   ```ogre
   const ratio := (a: Int) => (b: (b: Int) where b > 0) => {
@@ -226,7 +245,7 @@ const f: Option(U8) -> U8 := match {    # error: nothing covers `Option::none()`
   `(n: U1) where n != 0`. A closure for such a value is never called. If the compiler can't prove
   that a value is impossible, it must be covered.
 - Closures run in order, so one whose values are all covered by earlier ones is never called.
-  This is the warning `UnreachableClosure`.
+  This is the warning `unreachable-closure`.
 - The search for missing values has a limit, and reaching it is an error. Very long lists of
   patterns may also skip the warning.
 
@@ -399,7 +418,7 @@ const small: U(if twice(size) == 144 then 3 else 9) := 7;    # a `U3`
   If nothing does, as in `const a := @{ ret (); };`, the type must be stated.
 - In `let x <- a;`, `x` has the type of the result of `a`. The pattern must cover every result.
 - `ret x;` gives the block's result. Code after it can have any type, since it never runs.
-- A step without `<-` whose result isn't `Unit` gets the warning `DroppedResult`:
+- A step without `<-` whose result isn't `Unit` gets the warning `dropped-result`:
 
   ```ogre
   const pause: IO(Unit) := @{
@@ -420,5 +439,5 @@ The compiler never runs actions, so their results can't be used in types.
   argument.
 - Numbers with a fraction, strings and characters.
 
-A declaration that uses one of these gets the warning `NotChecked` at the first such place. The
+A declaration that uses one of these gets the warning `not-checked` at the first such place. The
 rest of it is still checked, unless its stated type is what isn't supported.

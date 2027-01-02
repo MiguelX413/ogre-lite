@@ -132,7 +132,7 @@ pub fn prelude() -> &'static ParsedFile<'static> {
 }
 
 /// Resolves the names in a file, including one with syntax errors. Names that the file
-/// doesn't define can come from the [`prelude`]. Every lint is a warning.
+/// doesn't define can come from the [`prelude`]. Every lint has its default level.
 ///
 /// Names after `.` and `::` and the names of parts need types, so they aren't resolved.
 #[must_use]
@@ -154,6 +154,7 @@ mod tests;
 pub fn resolve_example(
     example: &parser::ParsedExample<'_>,
     enclosing: &ParsedFile<'_>,
+    lints: LintLevels,
 ) -> Resolution {
-    walk::Resolver::example(example, enclosing, LintLevels::default()).finish()
+    walk::Resolver::example(example, enclosing, lints).finish()
 }

@@ -12,6 +12,7 @@ use lsp_types::{
     SemanticTokenType, SemanticTokens, SemanticTokensLegend, TextEdit, Uri,
 };
 use std::cell::OnceCell;
+use syntax::LintLevels;
 
 /// An open file, as the editor has it.
 pub(crate) struct Document {
@@ -20,6 +21,7 @@ pub(crate) struct Document {
     pub(crate) source: String,
     /// Whether the editor has the problems of this version.
     pub(crate) is_checked: bool,
+    lints: LintLevels,
     analysis: OnceCell<Analysis>,
 }
 
@@ -49,17 +51,19 @@ pub(crate) fn legend() -> SemanticTokensLegend {
 }
 
 impl Document {
-    pub(crate) fn new(uri: Uri, version: i32, source: String) -> Self {
+    pub(crate) fn new(uri: Uri, version: i32, source: String, lints: LintLevels) -> Self {
         Self {
             uri,
             version,
             source,
             is_checked: false,
+            lints,
             analysis: OnceCell::new(),
         }
     }
     pub(crate) fn analysis(&self) -> &Analysis {
-        self.analysis.get_or_init(|| Analysis::new(&self.source))
+        self.analysis
+            .get_or_init(|| Analysis::new(&self.source, self.lints))
     }
     fn name_at(&self, position: Position) -> Option<&Name> {
         self.analysis().name_at(offset(&self.source, position))

@@ -61,6 +61,14 @@
           "default": "ogre",
           "scope": "machine",
           "description": "The `ogre` command, as a name on your PATH or a full path."
+        },
+        "ogre.server.arguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "More arguments for `ogre lsp`, such as `--lint=unused-name=off`."
         }
       }
     }

@@ -18,9 +18,10 @@ mod tests {
 
     impl Editor {
         /// Starts a server without setting it up.
-        fn new() -> Self {
+        fn new(arguments: &[&str]) -> Self {
             let mut server = Command::new(env!("CARGO_BIN_EXE_ogre"))
                 .arg("lsp")
+                .args(arguments)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
@@ -34,7 +35,10 @@ mod tests {
             }
         }
         fn start(capabilities: &Value) -> Self {
-            let mut editor = Self::new();
+            Self::start_with(&[], capabilities)
+        }
+        fn start_with(arguments: &[&str], capabilities: &Value) -> Self {
+            let mut editor = Self::new(arguments);
             editor.request("initialize", json!({ "capabilities": capabilities }));
             editor.notify("initialized", json!({}));
             editor
@@ -134,6 +138,22 @@ mod tests {
         assert_eq!(number("start", "line"), number("end", "line"));
         let line = source.lines().nth(number("start", "line")).unwrap();
         &line[number("start", "character")..number("end", "character")]
+    }
+
+    #[test]
+    fn warnings_have_the_levels_from_the_command() {
+        let arguments = [
+            "--lint",
+            "unused-name=off",
+            "--lint=trusted-condition=error",
+        ];
+        let mut editor = Editor::start_with(&arguments, &json!({}));
+        editor.did_open("const f: U8 -> U8 := x => { trust 1 / 3 == 0; 1 };");
+        let problems = editor.problems();
+        let diagnostics = problems["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0]["severity"], 1_i32);
+        assert_eq!(diagnostics[0]["range"], range(0, 34, 44));
     }
 
     #[test]
@@ -573,7 +593,7 @@ const one: U8 := 1; const yes := true;
 const m := Maybe::some(one); const n := missing;";
         let mut editor = Editor::start(&json!({}));
         let provider = "semanticTokensProvider";
-        let started = Editor::new().respond("initialize", json!({ "capabilities": {} }));
+        let started = Editor::new(&[]).respond("initialize", json!({ "capabilities": {} }));
         let legend = started.response_result.unwrap()["capabilities"][provider]["legend"].clone();
         editor.did_open(source);
         let document = json!({ "textDocument": { "uri": FILE } });

@@ -6,11 +6,13 @@ const { LanguageClient } = require("vscode-languageclient/node");
 let client;
 
 async function start() {
-    const command = vscode.workspace.getConfiguration("ogre").get("server.path");
+    const settings = vscode.workspace.getConfiguration("ogre");
+    const command = settings.get("server.path");
+    const args = ["lsp", ...settings.get("server.arguments")];
     client = new LanguageClient(
         "ogre",
         "Ogre",
-        { command, args: ["lsp"] },
+        { command, args },
         { documentSelector: [{ language: "ogre" }] },
     );
     try {

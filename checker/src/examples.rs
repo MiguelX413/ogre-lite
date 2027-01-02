@@ -3,7 +3,7 @@
 use crate::declarations::{Checker, Source};
 use crate::{Checked, Problem};
 use ast::DocumentationExample;
-use parser::{ParsedExample, ParsedFile, parse_example};
+use parser::{ParseOptions, ParsedExample, ParsedFile, parse_example};
 use resolver::{Resolution, prelude, resolve, resolve_example};
 use syntax::{LintLevels, Severity};
 
@@ -14,6 +14,7 @@ pub fn check_example(
     resolution: &Resolution,
     enclosing: &ParsedFile<'_>,
     enclosing_resolution: &Resolution,
+    lints: LintLevels,
 ) -> Checked {
     static STANDARD: std::sync::LazyLock<Resolution> =
         std::sync::LazyLock::new(|| resolve(prelude()));
@@ -23,7 +24,7 @@ pub fn check_example(
         Source::new(enclosing, enclosing_resolution),
     ];
     stacker::grow(crate::STACK, || {
-        let checker = Checker::new(sources, LintLevels::default());
+        let checker = Checker::new(sources, lints);
         match example.root() {
             Some(root) => checker.finish_expression(root),
             None => checker.finish(),
@@ -34,13 +35,21 @@ pub fn check_example(
 /// Checks all examples, retaining their original source positions. An `error` example
 /// succeeds only if it has an error; its expected diagnostics aren't reported.
 #[must_use]
-pub fn example_problems(file: &ParsedFile<'_>, resolution: &Resolution) -> Vec<Problem> {
+pub fn example_problems(
+    file: &ParsedFile<'_>,
+    resolution: &Resolution,
+    lints: LintLevels,
+) -> Vec<Problem> {
+    let options = ParseOptions {
+        lints,
+        ..ParseOptions::default()
+    };
     let mut problems = Vec::new();
     for example in file.ast().examples() {
         let source = example.source(file.source());
-        let parsed = parse_example(&source);
-        let resolved = resolve_example(&parsed, file);
-        let checked = check_example(&parsed, &resolved, file, resolution);
+        let parsed = parse_example(&source, options);
+        let resolved = resolve_example(&parsed, file, lints);
+        let checked = check_example(&parsed, &resolved, file, resolution, lints);
         problems.extend(problems_in_example(
             &parsed, &resolved, &checked, file, &example,
         ));
