@@ -28,6 +28,7 @@ impl Checker<'_> {
     pub(crate) fn open_function(&mut self, parameter: ValueRef, result: ValueRef) -> ValueRef {
         self.context.open_calls.push(self.metas.len());
         Rc::new(Value::Function {
+            is_unsafe: false,
             calls: self.unlisted_type(),
             parameter,
             result,
@@ -78,7 +79,7 @@ impl Checker<'_> {
         crate::grow(|| self.unify_inner(left, right))
     }
     /// Like `unify`, but a function that can be called many times also fits where one that
-    /// can be called once is expected.
+    /// can be called once is expected, and any function fits where an unsafe one is.
     pub(crate) fn fits(&mut self, expected: &ValueRef, found: &ValueRef) -> bool {
         crate::grow(|| self.fits_inner(expected, found))
     }
@@ -97,7 +98,9 @@ impl Checker<'_> {
         else {
             return self.unify(&expected, &found);
         };
-        (matches!(*self.force(calls), Value::Calls(Calls::Once)) || self.unify(calls, found_calls))
+        (expected.is_unsafe() || !found.is_unsafe())
+            && (matches!(*self.force(calls), Value::Calls(Calls::Once))
+                || self.unify(calls, found_calls))
             && self.fits(found_parameter, parameter)
             && self
                 .results_of(&expected, &found)
@@ -210,7 +213,8 @@ impl Checker<'_> {
         else {
             return true;
         };
-        self.unify(calls, other_calls)
+        left.is_unsafe() == right.is_unsafe()
+            && self.unify(calls, other_calls)
             && self.unify(parameter, other)
             && self
                 .results_of(left, &right)

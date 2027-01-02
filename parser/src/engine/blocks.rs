@@ -192,11 +192,11 @@ impl<'src> Parser<'src> {
         self.current().token_type == TokenType::Punct(Punct::At)
             && opens_block(&self.tokens[self.cursor + 1..])
     }
-    pub(super) fn action_block(&mut self, depth: usize) -> Option<ExprId> {
+    pub(super) fn action_block(&mut self, unsafety: Option<Span>, depth: usize) -> Option<ExprId> {
         let is_block = self.at_action_block();
         let marker = self.take();
         if is_block {
-            return self.block(Some(marker.span), depth);
+            return self.block(unsafety, Some(marker.span), depth);
         }
         self.diagnose(DiagnosticKind::ExpectedBlock, marker.span);
         // Keep what follows, such as the call in `@print(text)`.
@@ -206,7 +206,12 @@ impl<'src> Parser<'src> {
         let span = self.recover_operand(marker);
         self.alloc(ExprKind::Error, span)
     }
-    pub(super) fn block(&mut self, marker: Option<Span>, depth: usize) -> Option<ExprId> {
+    pub(super) fn block(
+        &mut self,
+        unsafety: Option<Span>,
+        marker: Option<Span>,
+        depth: usize,
+    ) -> Option<ExprId> {
         let scope = if marker.is_some() {
             Scope::Action
         } else {
@@ -263,13 +268,14 @@ impl<'src> Parser<'src> {
         self.frames.pop();
         self.alloc(
             ExprKind::Block {
+                unsafety,
                 marker,
                 statements,
                 tail,
                 open,
                 close,
             },
-            cover(marker.unwrap_or(open), end),
+            cover(unsafety.or(marker).unwrap_or(open), end),
         )
     }
     fn block_item(

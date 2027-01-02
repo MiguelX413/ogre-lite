@@ -8,6 +8,7 @@ use crate::lifetimes::Region;
 use crate::numbers::{ObligationKind, parse};
 use crate::operators::boolean_type;
 use crate::proofs::Claim;
+use crate::unsafety::Unsafety;
 use crate::value::{Lazy, Location, Value, ValueRef};
 use ast::{BinaryOp, Calls, CompoundOp, Declaration, ExprId, ExprKind, Name, Operator, UnaryOp};
 use resolver::{Builtin, Definition};
@@ -20,6 +21,7 @@ pub(crate) fn function(parameter: ValueRef, result: ValueRef) -> ValueRef {
 }
 pub(crate) fn function_called(calls: Calls, parameter: ValueRef, result: ValueRef) -> ValueRef {
     Rc::new(Value::Function {
+        is_unsafe: false,
         calls: Rc::new(Value::Calls(calls)),
         parameter,
         result,
@@ -75,16 +77,25 @@ impl Checker<'_> {
                 }
             }
             ExprKind::Block {
+                unsafety,
                 marker,
                 statements,
                 tail,
                 ..
-            } => match marker {
-                Some(marker) => {
-                    self.check_action_block(id, *marker, statements, *tail, expected);
+            } => {
+                let is_unsafe = self.context.is_unsafe;
+                self.context.is_unsafe |= unsafety.is_some();
+                match marker {
+                    Some(marker) => {
+                        self.check_action_block(id, *marker, statements, *tail, expected);
+                    }
+                    None => self.check_block(id, statements, *tail, expected),
                 }
-                None => self.check_block(id, statements, *tail, expected),
-            },
+                self.context.is_unsafe = is_unsafe;
+            }
+            ExprKind::Call { callee, argument } if self.is_foreign(self.at(*callee)) => {
+                self.check_foreign(id, *argument, expected);
+            }
             ExprKind::Call { callee, argument } if self.is_match(*callee) => {
                 self.match_value(*callee, *argument, expected);
                 self.require_layout(expected, id);
@@ -310,6 +321,10 @@ impl Checker<'_> {
                 self.infer_declaration(crate::declarations::ENCLOSING, index, span)
             }
             Some(Definition::Builtin(builtin)) => match builtin {
+                Builtin::Foreign => {
+                    self.report(Unsafety::ForeignName, span);
+                    Rc::new(Value::Unknown)
+                }
                 Builtin::Unsigned | Builtin::Signed => {
                     let width = self.standard_constant("Nat");
                     function(self.or_report(width, span), universe(1))
@@ -339,6 +354,10 @@ impl Checker<'_> {
         self.look_whole(&ty, span)
     }
     fn infer_call(&mut self, id: ExprId, callee: ExprId, argument: ExprId) -> ValueRef {
+        if self.is_foreign(self.at(callee)) {
+            self.report(Unsafety::ForeignType, self.span(id));
+            return Rc::new(Value::Unknown);
+        }
         let result = if self.is_match(callee) {
             let result = self.open_type(self.span(id));
             self.match_value(callee, argument, &result);
@@ -377,6 +396,9 @@ impl Checker<'_> {
         let ty = self.look(&ty, self.span(callee));
         let ty = self.called(ty);
         let ty = self.for_call(&ty);
+        if ty.is_unsafe() && !self.context.is_unsafe {
+            self.report(Unsafety::UnsafeCall, self.span(callee));
+        }
         match &*ty {
             Value::Function {
                 parameter, result, ..

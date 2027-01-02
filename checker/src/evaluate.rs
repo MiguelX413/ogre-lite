@@ -11,7 +11,7 @@ use crate::operators::boolean;
 use crate::patterns::Fit;
 use crate::stuck::Step;
 use crate::value::{Environment, Lazy, Location, NewType, Part, Value, ValueRef, Variable};
-use ast::{Calls, CompoundOp, Declaration, ExprId, ExprKind, MemberName};
+use ast::{CompoundOp, Declaration, ExprId, ExprKind, MemberName};
 use num_bigint::Sign;
 use resolver::{Builtin, Definition};
 use std::rc::Rc;
@@ -96,21 +96,16 @@ impl Checker<'_> {
                     return self.evaluate(inner(*expression), environment);
                 }
             }
+            ExprKind::Call { callee, .. } if self.is_foreign(inner(*callee)) => {
+                self.foreign_value(at)
+            }
             ExprKind::Call { callee, argument } => {
                 let callee = self.evaluate(inner(*callee), environment)?;
                 let argument = self.evaluate(inner(*argument), environment)?;
                 let result = self.apply(&callee, &argument)?;
                 return Ok(self.with_promise(at, result, environment));
             }
-            ExprKind::Arrow {
-                calls,
-                parameter,
-                result,
-                ..
-            } => {
-                let (parameter, result) = (inner(*parameter), inner(*result));
-                return self.evaluate_arrow(*calls, parameter, result, environment);
-            }
+            ExprKind::Arrow { .. } => return self.evaluate_arrow(at, environment),
             ExprKind::Where {
                 base, condition, ..
             } => return self.evaluate_where(inner(*base), inner(*condition), environment),
@@ -175,16 +170,27 @@ impl Checker<'_> {
     }
     fn evaluate_arrow(
         &mut self,
-        calls: Calls,
-        parameter: Location,
-        result: Location,
+        at: Location,
         environment: &Environment,
     ) -> Result<ValueRef, Stop> {
+        let ExprKind::Arrow {
+            unsafety,
+            calls,
+            parameter,
+            result,
+            ..
+        } = self.kind(at)
+        else {
+            return Ok(Rc::new(Value::Later));
+        };
+        let is_unsafe = unsafety.is_some();
+        let (parameter, result) = (at.sibling(*parameter), at.sibling(*result));
         let binder = self.evaluate_binder(parameter, environment)?;
         let ty = self.evaluate(result, &binder.environment)?;
         Ok(Rc::new(if !self.depends_on(result, &ty, &binder.names) {
             Value::Function {
-                calls: Rc::new(Value::Calls(calls)),
+                is_unsafe,
+                calls: Rc::new(Value::Calls(*calls)),
                 parameter: binder.ty,
                 result: ty,
             }
@@ -192,7 +198,8 @@ impl Checker<'_> {
             Value::Later
         } else {
             Value::Dependent(Dependent {
-                calls: Rc::new(Value::Calls(calls)),
+                is_unsafe,
+                calls: Rc::new(Value::Calls(*calls)),
                 parameter: binder.ty,
                 binder: parameter,
                 names: binder.names,
@@ -391,6 +398,8 @@ impl Checker<'_> {
                 self.declaration_value(crate::declarations::ENCLOSING, index)
             }
             Some(Definition::Builtin(builtin)) => Ok(Rc::new(match builtin {
+                // Only a call of it is anything.
+                Builtin::Foreign => Value::Unknown,
                 Builtin::Unit => Value::Product(Vec::new()),
                 Builtin::Int => Value::Int,
                 Builtin::Integer => Value::Integer {

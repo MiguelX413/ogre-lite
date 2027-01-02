@@ -168,8 +168,9 @@ pub enum ExprKind<'src> {
         open: Span,
         close: Option<Span>,
     },
-    /// `{ ... }`, or `@{ ... }` when it has an `@` marker.
+    /// `{ ... }`, or `@{ ... }` when it has an `@` marker. Either can have `unsafe` before it.
     Block {
+        unsafety: Option<Span>,
         marker: Option<Span>,
         statements: Vec<StmtId>,
         tail: Option<ExprId>,
@@ -214,8 +215,10 @@ pub enum ExprKind<'src> {
         parts: Vec<ExprId>,
         op_spans: Vec<Span>,
     },
-    /// The function type `parameter -> result` or `parameter ~> result`.
+    /// The function type `parameter -> result` or `parameter ~> result`, with `unsafe` before it
+    /// if calling the function is.
     Arrow {
+        unsafety: Option<Span>,
         calls: Calls,
         parameter: ExprId,
         arrow: Span,

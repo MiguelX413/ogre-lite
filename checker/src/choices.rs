@@ -130,10 +130,12 @@ impl Checker<'_> {
             },
             Value::Ref(lifetime) => Value::Ref(self.replace(lifetime, environment)?),
             Value::Function {
+                is_unsafe,
                 calls,
                 parameter,
                 result,
             } => Value::Function {
+                is_unsafe: *is_unsafe,
                 calls: Rc::clone(calls),
                 parameter: self.replace(parameter, environment)?,
                 result: self.replace(result, environment)?,
@@ -177,6 +179,7 @@ impl Checker<'_> {
     ) -> Result<ValueRef, Stop> {
         Ok(Rc::new(match &**ty {
             Value::Dependent(dependent) => Value::Dependent(Dependent {
+                is_unsafe: dependent.is_unsafe,
                 calls: Rc::clone(&dependent.calls),
                 parameter: self.replace(&dependent.parameter, environment)?,
                 binder: dependent.binder,

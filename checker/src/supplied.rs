@@ -145,12 +145,17 @@ impl Checker<'_> {
     pub(crate) fn is_automatic(&self, constraint: &Constraint) -> bool {
         let class = constraint.class;
         let ty = constraint.arguments.last().map(|ty| self.force(ty));
-        class.file == PRELUDE
-            && matches!(self.class_name(class), "Eq" | "Ord" | "Clone" | "Copy")
-            && matches!(
-                ty.as_deref(),
-                Some(Value::Product(parts) | Value::Sum(parts)) if !parts.is_empty()
-            )
+        if class.file != PRELUDE {
+            return false;
+        }
+        match (self.class_name(class), ty.as_deref()) {
+            ("Eq" | "Ord" | "Clone" | "Copy", Some(Value::Product(parts) | Value::Sum(parts))) => {
+                !parts.is_empty()
+            }
+            // Several parts would be a C struct.
+            ("Foreign", Some(Value::Product(parts))) => parts.len() == 1,
+            _ => false,
+        }
     }
 
     /// A type for each argument of a class, called what the class calls it.

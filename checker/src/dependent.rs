@@ -15,6 +15,7 @@ use syntax::Span;
 
 #[derive(Debug)]
 pub(crate) struct Dependent {
+    pub(crate) is_unsafe: bool,
     pub(crate) calls: ValueRef,
     pub(crate) parameter: ValueRef,
     /// The type before the arrow as it was written, which names the argument or its parts.

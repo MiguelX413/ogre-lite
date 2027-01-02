@@ -427,6 +427,8 @@ fn builtin_type(builtin: Builtin) -> &'static str {
         Builtin::Unsigned | Builtin::Signed => "Nat -> $",
         Builtin::Io => "$ -> $",
         Builtin::Ref => "Lifetime -> $ -> $",
+        // Its argument is the name of a function, and decides nothing about the type.
+        Builtin::Foreign => "∀T. _ -> T",
         Builtin::Integer | Builtin::Unit | Builtin::Int | Builtin::Lifetime => "$",
     }
 }

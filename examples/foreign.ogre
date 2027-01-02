@@ -1,0 +1,40 @@
+# Functions written in C, and how to wrap them.
+
+
+# --- `foreign` gives a function that nobody has checked, so it is `unsafe`. ---
+
+const c_abs: unsafe CInt -> CInt := foreign("abs");
+const c_putchar: unsafe CInt -> IO(CInt) := foreign("putchar");
+
+# `unsafe { }` says that the code around the call makes sure it is fine.
+const put: CInt -> IO(Unit) := c => @{
+    let _ <- unsafe { c_putchar(c) };
+};
+
+# C can't give the absolute value of the lowest number, so the type rules that out.
+const absolute: (n: CInt) where n > -2147483648 -> CInt := n => unsafe { c_abs(n) };
+
+
+# --- Memory from C gets an owner. ---
+
+const c_calloc: unsafe (count: CSize) × (size: CSize) -> IO(Buffer) := foreign("calloc");
+const c_free: unsafe Pointer(U8) -> IO(Unit) := foreign("free");
+
+/// Some bytes that are freed together with the value.
+type Buffer := (start: Pointer(U8));
+instance Foreign(Buffer);
+instance Drop(Buffer) := (
+    drop := buffer => unsafe { c_free(*buffer.start) }
+);
+
+const buffer_size: CSize := 64;
+
+/// A buffer full of zeros, unless there is no memory left.
+const new_buffer: IO(Option(Buffer)) := @{
+    let buffer <- unsafe { c_calloc(count := buffer_size, size := 1) };
+    ret if buffer.start == Pointer::new(address := 0) then Option::none() else Option::some(buffer);
+};
+
+/// Reads one byte. The type keeps the position inside the buffer.
+const byte_at: &Buffer -> (n: CSize) where n < buffer_size -> IO(U8) :=
+    buffer => n => unsafe { U8::read(U8::offset(*buffer.start)(Int::from(n))) };

@@ -49,6 +49,20 @@ fn tokens_that_would_merge_stay_apart() {
 }
 
 #[test]
+fn unsafe_stays_with_its_arrow_or_block() {
+    check(
+        "const a:unsafe  A->B->unsafe C->D:=b=>unsafe{c(b)};const e:=unsafe@{d;};",
+        "const a: unsafe A -> B -> unsafe C -> D := b => unsafe { c(b) };\n\
+         const e := unsafe @{\n    d;\n};\n",
+    );
+    unchanged(
+        "const long_enough_to_need_several_lines: unsafe SomeVeryLongTypeName\n    \
+         -> AnotherVeryLongTypeName\n    -> unsafe YetAnotherVeryLongTypeName\n    \
+         -> TheLastVeryLongTypeName := a;\n",
+    );
+}
+
+#[test]
 fn spellings_are_kept() {
     unchanged("const A := ∀T. T × T ⨿ T;\nconst B := forall T. T >< T <+> T;\n");
     unchanged("const a ≔ b ∧ c ∨ ¬d && e || !f;\n");

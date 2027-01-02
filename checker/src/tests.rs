@@ -2403,37 +2403,42 @@ fn generic_functions_are_computed() {
 #[test]
 fn the_standard_file_has_no_problems() {
     // Only there does the compiler supply instances. In a copy, these are other classes.
-    assert_problems(
-        resolver::prelude().source(),
-        &[
-            ("`M` has no instance of `Monad`", ">>="),
-            (
-                "`IO` isn't a `type`, so it has no contents to take this from",
-                "Monad(IO)",
-            ),
-            ("`M` has no instance of `Monad`", ">>="),
-            (
-                "`(none: Unit) ⨿ (some: T)` has no instance of `Eq`",
-                "∀T where T is Eq. Eq(Option(T))",
-            ),
-            (
-                "`(none: Unit) ⨿ (some: T)` has no instance of `Ord`",
-                "∀T where T is Ord. Ord(Option(T))",
-            ),
-            (
-                "`Int` isn't a `type`, so it has no contents to take this from",
-                "Clone(Int)",
-            ),
-            (
-                "`(none: Unit) ⨿ (some: T)` has no instance of `Clone`",
-                "∀T where T is Clone. Clone(Option(T))",
-            ),
-            (
-                "`(none: Unit) ⨿ (some: T)` has no instance of `Copy`",
-                "∀T where T is Copy. Copy(Option(T))",
-            ),
-        ],
-    );
+    let missing = |ty: &str, class: &str, text: &str| {
+        let message = format!("`{ty}` has no instance of `{class}`");
+        (message, text.to_owned())
+    };
+    let option = "(none: Unit) ⨿ (some: T)";
+    let generic = |class: &str, ty: &str| {
+        let text = format!("∀T where T is {class}. {class}({ty}(T))");
+        missing(option, class, &text)
+    };
+    let pointer = |class: &str| {
+        let text = format!("∀T. {class}(Pointer(T))");
+        missing("(address: U64)", class, &text)
+    };
+    let supplied = |ty: &str, class: &str| {
+        let message = format!("`{ty}` isn't a `type`, so it has no contents to take this from");
+        (message, format!("{class}({ty})"))
+    };
+    let mut expected = vec![
+        missing("M", "Monad", ">>="),
+        supplied("IO", "Monad"),
+        missing("M", "Monad", ">>="),
+        generic("Eq", "Option"),
+        generic("Ord", "Option"),
+        supplied("Int", "Clone"),
+        generic("Clone", "Option"),
+        generic("Copy", "Option"),
+    ];
+    expected.extend(["Copy", "Clone", "Eq"].map(pointer));
+    let passed = ["U8", "U16", "U32", "U64", "I8", "I16", "I32", "I64", "Unit"];
+    expected.extend(passed.map(|ty| supplied(ty, "Foreign")));
+    expected.push(pointer("Foreign"));
+    let expected: Vec<_> = expected
+        .iter()
+        .map(|(message, text)| (&**message, &**text))
+        .collect();
+    assert_problems(resolver::prelude().source(), &expected);
 }
 
 #[test]

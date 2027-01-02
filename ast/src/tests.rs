@@ -156,6 +156,7 @@ fn statements_and_blocks_need_existing_children() {
     assert_eq!(
         builder.alloc(
             ExprKind::Block {
+                unsafety: None,
                 marker: None,
                 statements: vec![StmtId(0)],
                 tail: None,
@@ -179,6 +180,7 @@ fn statements_and_blocks_need_existing_children() {
     let root = builder
         .alloc(
             ExprKind::Block {
+                unsafety: None,
                 marker: None,
                 statements: vec![statement],
                 tail: Some(leaf),
@@ -323,6 +325,7 @@ fn function_types_and_declared_types_check_their_parts() {
     let parameter = builder.alloc(ExprKind::Error, span(0, 1)).unwrap();
     let result = builder.alloc(ExprKind::Error, span(5, 6)).unwrap();
     let function = |arrow, result| ExprKind::Arrow {
+        unsafety: None,
         calls: Calls::Many,
         parameter,
         arrow,
@@ -344,6 +347,17 @@ fn function_types_and_declared_types_check_their_parts() {
     ] {
         assert_eq!(builder.alloc(kind, whole), Err(error));
     }
+    let unsafety = ExprKind::Arrow {
+        unsafety: Some(span(0, 6)),
+        calls: Calls::Many,
+        parameter,
+        arrow,
+        result,
+    };
+    assert_eq!(
+        builder.alloc(unsafety, span(0, 5)),
+        Err(BuildError::InvalidSpan)
+    );
     let ty = builder.alloc(function(arrow, result), span(0, 6)).unwrap();
     let declaration = |colon, ty| {
         Declaration::Const(Binding {
@@ -402,6 +416,7 @@ fn action_blocks_check_markers_and_bindings() {
         .alloc_statement(bind(pattern, arrow), whole)
         .unwrap();
     let block = |marker| ExprKind::Block {
+        unsafety: None,
         marker: Some(marker),
         statements: vec![statement],
         tail: None,

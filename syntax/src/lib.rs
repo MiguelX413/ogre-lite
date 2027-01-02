@@ -143,6 +143,7 @@ pub enum Keyword {
     Is,
     Claim,
     Trust,
+    Unsafe,
     Cardinality,
     Bytes,
     Bits,
@@ -151,7 +152,7 @@ pub enum Keyword {
 }
 
 impl Keyword {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::If,
         Self::Then,
         Self::Else,
@@ -164,6 +165,7 @@ impl Keyword {
         Self::Is,
         Self::Claim,
         Self::Trust,
+        Self::Unsafe,
         Self::Cardinality,
         Self::Bytes,
         Self::Bits,

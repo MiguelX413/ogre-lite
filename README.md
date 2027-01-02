@@ -18,7 +18,8 @@ So far there is a parser, name resolution, a formatter and most of a type checke
 can't be compiled or run yet.
 
 [`examples`](examples) shows the language: [`pure.ogre`](examples/pure.ogre) has types, functions and
-classes, and [`actions.ogre`](examples/actions.ogre) has input and output.
+classes, [`actions.ogre`](examples/actions.ogre) has input and output, and
+[`foreign.ogre`](examples/foreign.ogre) calls functions written in C.
 
 ## Usage
 

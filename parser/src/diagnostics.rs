@@ -30,6 +30,8 @@ pub enum DiagnosticKind {
     MissingDot,
     MissingThen,
     ExpectedBlock,
+    /// An `unsafe` without a block or the type of a function.
+    MisplacedUnsafe,
     ReturnOutsideAction,
     BindOutsideAction,
     MissingComma,

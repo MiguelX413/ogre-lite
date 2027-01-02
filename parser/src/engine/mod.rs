@@ -144,7 +144,7 @@ fn starts_expression(kind: TokenType) -> bool {
             | TokenType::Universe
             | TokenType::UniverseIdent { .. }
             | TokenType::Literal(_)
-            | TokenType::Keyword(Keyword::If | Keyword::Match)
+            | TokenType::Keyword(Keyword::If | Keyword::Match | Keyword::Unsafe)
             | TokenType::Delimiter(Delimiter::ParLeft | Delimiter::CurlyLeft)
             | TokenType::Punct(
                 Punct::Plus
@@ -162,6 +162,26 @@ fn opens_block(tokens: &[Token<'_>]) -> bool {
         .iter()
         .find(|token| !matches!(token.token_type, TokenType::Comment(_)))
         .is_some_and(|token| token.token_type == TokenType::Delimiter(Delimiter::CurlyLeft))
+}
+/// Whether the first token is an `@` or `unsafe` that belongs to a block.
+fn marks_block(tokens: &[Token<'_>]) -> bool {
+    let Some((first, rest)) = tokens.split_first() else {
+        return false;
+    };
+    match first.token_type {
+        TokenType::Punct(Punct::At) => opens_block(rest),
+        TokenType::Keyword(Keyword::Unsafe) => {
+            let comments = rest
+                .iter()
+                .take_while(|token| matches!(token.token_type, TokenType::Comment(_)));
+            let rest = &rest[comments.count()..];
+            opens_block(rest)
+                || rest.first().is_some_and(|token| {
+                    token.token_type == TokenType::Punct(Punct::At) && marks_block(rest)
+                })
+        }
+        _ => false,
+    }
 }
 fn issue_span(token: Token<'_>, offset: usize, missing: bool) -> Span {
     let mut start = token.span.start;
@@ -837,8 +857,9 @@ impl<'src> Parser<'src> {
     fn expression_inner(&mut self, min_bp: u8, depth: usize) -> Option<ExprId> {
         self.enter(depth)?;
         let mut left = match self.current().token_type {
-            TokenType::Delimiter(Delimiter::CurlyLeft) => self.block(None, depth)?,
-            TokenType::Punct(Punct::At) => self.action_block(depth)?,
+            TokenType::Delimiter(Delimiter::CurlyLeft) => self.block(None, None, depth)?,
+            TokenType::Punct(Punct::At) => self.action_block(None, depth)?,
+            TokenType::Keyword(Keyword::Unsafe) => self.unsafe_expression(depth)?,
             TokenType::Punct(Punct::ForAll) => self.for_all(depth)?,
             TokenType::Keyword(Keyword::If) => self.conditional(depth)?,
             TokenType::Keyword(Keyword::Match) => self.match_function(depth)?,
@@ -880,18 +901,7 @@ impl<'src> Parser<'src> {
             }
             match infix(token.token_type) {
                 Some(Infix::Arrow(calls)) if ARROW >= min_bp => {
-                    self.take();
-                    self.check_named_value(left);
-                    let result = self.expression(ARROW, depth + 1)?;
-                    left = self.alloc(
-                        ExprKind::Arrow {
-                            calls,
-                            parameter: left,
-                            arrow: token.span,
-                            result,
-                        },
-                        cover(self.span(left), self.span(result)),
-                    )?;
+                    left = self.arrow(None, left, calls, depth)?;
                 }
                 Some(Infix::Compound(op, bp)) if bp >= min_bp => {
                     left = self.compound(left, op, bp, depth)?;
@@ -931,6 +941,49 @@ impl<'src> Parser<'src> {
             }
         }
         Some(left)
+    }
+    /// Parses the rest of `parameter -> result`.
+    fn arrow(
+        &mut self,
+        unsafety: Option<Span>,
+        parameter: ExprId,
+        calls: Calls,
+        depth: usize,
+    ) -> Option<ExprId> {
+        let arrow = self.take().span;
+        self.check_named_value(parameter);
+        let result = self.expression(ARROW, depth + 1)?;
+        let start = unsafety.unwrap_or(self.span(parameter));
+        self.alloc(
+            ExprKind::Arrow {
+                unsafety,
+                calls,
+                parameter,
+                arrow,
+                result,
+            },
+            cover(start, self.span(result)),
+        )
+    }
+    /// Parses `unsafe { ... }`, or a function type such as `unsafe A -> B`.
+    fn unsafe_expression(&mut self, depth: usize) -> Option<ExprId> {
+        let keyword = self.take().span;
+        match self.current().token_type {
+            TokenType::Delimiter(Delimiter::CurlyLeft) => {
+                return self.block(Some(keyword), None, depth);
+            }
+            TokenType::Punct(Punct::At) => return self.action_block(Some(keyword), depth),
+            _ => {}
+        }
+        let parameter = self.expression(ARROW + 1, depth + 1)?;
+        if let Some(Infix::Arrow(calls)) = infix(self.current().token_type) {
+            return self.arrow(Some(keyword), parameter, calls, depth);
+        }
+        // What follows has its own problem if it isn't an expression.
+        if !matches!(self.kind(parameter), ExprKind::Error) {
+            self.diagnose(DiagnosticKind::MisplacedUnsafe, keyword);
+        }
+        Some(parameter)
     }
     fn retain_comments(&mut self) {
         for token in &self.tokens {

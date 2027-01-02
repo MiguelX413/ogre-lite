@@ -52,6 +52,7 @@ impl Display for DiagnosticKind {
             Self::MissingDot => "expected `.` after the names",
             Self::MissingThen => "expected `then`",
             Self::ExpectedBlock => "expected a block after `@`",
+            Self::MisplacedUnsafe => "expected a block or the type of a function after `unsafe`",
             Self::ReturnOutsideAction => "`ret` can only be used directly in `@{ }`",
             Self::BindOutsideAction => "`<-` can only be used directly in `@{ }`",
             Self::MissingComma => "expected `,`",

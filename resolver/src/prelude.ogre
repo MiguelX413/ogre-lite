@@ -82,6 +82,43 @@ class Copy: (T: $) where T is Clone -> $ := _ => Unit;
 /// returns runs right before that. The parts of the value are freed after it.
 class Drop: $ -> $ := T => (drop: &T -> IO(Unit));
 
+# The types of numbers in C, which can be different on other platforms.
+const CChar := I8;
+const CUChar := U8;
+const CShort := I16;
+const CUShort := U16;
+const CInt := I32;
+const CUInt := U32;
+const CLong := I64;
+const CULong := U64;
+const CLongLong := I64;
+const CULongLong := U64;
+/// The type of sizes in C, `size_t`.
+const CSize := U64;
+
+/// Where a value is in memory, as C sees it. A `Pointer` can be copied freely, and nothing is freed
+/// with it. Address 0 stands for no value at all.
+type Pointer: $ -> $ := _ => (address: CSize);
+
+/// Types whose values C functions can take and return. A `type` can take it over from its contents.
+///
+/// `read` and `write` use the memory that a pointer points to, which has to have room for such a
+/// value. Each value there takes `byte_size` bytes, and `offset` gives the address of the one that
+/// many places further.
+class Foreign: $ -> $ := T =>
+    (read: unsafe Pointer(T) -> IO(T))
+    × (write: Pointer(T) -> unsafe T -> IO(Unit))
+    × (byte_size: CSize)
+    × (
+        offset: Pointer(T) -> Int -> Pointer(T) := start => places =>
+            Pointer::new(
+                address :=
+                    CSize::wrapping_from(
+                        Int::from(start.address) + places * Int::from(T::byte_size)
+                    )
+            )
+    );
+
 /// Types with `==`. `a != b` always means `!(a == b)`. Products and sums have it if all their
 /// parts do. They are equal if they have the same case and all their parts are equal.
 ///
@@ -231,3 +268,19 @@ instance ∀T where T is Ord. Ord(&T) := (
     transitive := x => y => z => Ord(T)::transitive(*x)(*y)(*z),
     antisymmetric := x => y => T::antisymmetric(*x)(*y),
 );
+
+instance ∀T. Copy(Pointer(T));
+instance ∀T. Clone(Pointer(T));
+instance ∀T. Eq(Pointer(T));
+
+# The compiler supplies how these get to C and back.
+instance Foreign(U8);
+instance Foreign(U16);
+instance Foreign(U32);
+instance Foreign(U64);
+instance Foreign(I8);
+instance Foreign(I16);
+instance Foreign(I32);
+instance Foreign(I64);
+instance Foreign(Unit);
+instance ∀T. Foreign(Pointer(T));

@@ -39,6 +39,7 @@ mod evaluate;
 mod examples;
 mod facts;
 pub use examples::{check_example, example_problems, problems_in_example};
+mod foreign;
 mod freeing;
 mod generics;
 mod infer;
@@ -61,6 +62,7 @@ mod stated;
 mod stuck;
 mod supplied;
 mod unify;
+mod unsafety;
 mod value;
 mod widths;
 
@@ -74,6 +76,7 @@ use resolver::{Resolution, prelude, resolve};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use syntax::{LintLevels, Severity};
+pub use unsafety::Unsafety;
 
 /// Stack for checking one file. Types can nest deeply even in a short file.
 const STACK: usize = 256 * 1024 * 1024;
@@ -136,6 +139,8 @@ fn grow<T>(step: impl FnOnce() -> T) -> T {
     stacker::maybe_grow(64 * 1024, 1024 * 1024, step)
 }
 
+#[cfg(test)]
+mod foreign_tests;
 #[cfg(test)]
 mod freeing_tests;
 #[cfg(test)]

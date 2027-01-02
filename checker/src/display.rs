@@ -20,6 +20,7 @@ fn builtin_name(builtin: Builtin) -> &'static str {
         Builtin::Signed => "I",
         Builtin::Lifetime => "Lifetime",
         Builtin::Ref => "Ref",
+        Builtin::Foreign => "foreign",
         _ => "IO",
     }
 }
@@ -82,18 +83,11 @@ impl Checker<'_> {
             }
             Value::Borrow { lifetime, inner } => self.write_borrowed(lifetime, inner, text),
             Value::Ref(lifetime) => self.write_applied("Ref", std::slice::from_ref(lifetime), text),
-            Value::Function {
-                calls,
-                parameter,
-                result,
-            } => {
+            function @ (Value::Function { .. } | Value::Dependent(_)) => {
                 parenthesized(place > Place::Whole, text, |text| {
-                    self.write(parameter, Place::Parameter, text);
-                    text.push_str(self.arrow(calls));
-                    self.write(result, Place::Whole, text);
+                    self.write_function(function, text);
                 });
             }
-            Value::Dependent(dependent) => self.write_dependent(dependent, place, text),
             Value::ForAll(for_all) => parenthesized(place > Place::Whole, text, |text| {
                 self.write_for_all(for_all, text);
             }),
@@ -206,21 +200,38 @@ impl Checker<'_> {
             " -> "
         }
     }
-    fn write_dependent(&self, dependent: &Dependent, place: Place, text: &mut String) {
-        parenthesized(place > Place::Whole, text, |text| {
-            match (self.named_type(dependent.binder), &*dependent.parameter) {
-                (Some((name, _)), _) => {
-                    let _ = write!(text, "({}: ", self.part_name(name));
-                    self.write(&dependent.parameter, Place::Whole, text);
-                    text.push(')');
-                }
-                // The name is before its `where`.
-                (None, Value::Where(constrained)) => self.write_constrained(constrained, text),
-                _ => self.write(&dependent.parameter, Place::Parameter, text),
+    fn write_function(&self, function: &Value, text: &mut String) {
+        if function.is_unsafe() {
+            text.push_str("unsafe ");
+        }
+        match function {
+            Value::Function {
+                calls,
+                parameter,
+                result,
+                ..
+            } => {
+                self.write(parameter, Place::Parameter, text);
+                text.push_str(self.arrow(calls));
+                self.write(result, Place::Whole, text);
             }
-            text.push_str(self.arrow(&dependent.calls));
-            self.write(&dependent.shown, Place::Whole, text);
-        });
+            Value::Dependent(dependent) => self.write_dependent(dependent, text),
+            _ => {}
+        }
+    }
+    fn write_dependent(&self, dependent: &Dependent, text: &mut String) {
+        match (self.named_type(dependent.binder), &*dependent.parameter) {
+            (Some((name, _)), _) => {
+                let _ = write!(text, "({}: ", self.part_name(name));
+                self.write(&dependent.parameter, Place::Whole, text);
+                text.push(')');
+            }
+            // The name is before its `where`.
+            (None, Value::Where(constrained)) => self.write_constrained(constrained, text),
+            _ => self.write(&dependent.parameter, Place::Parameter, text),
+        }
+        text.push_str(self.arrow(&dependent.calls));
+        self.write(&dependent.shown, Place::Whole, text);
     }
     /// The name of a constant that is a constrained type, such as `Nat`.
     fn constant_name(&self, constrained: &Constrained) -> Option<&str> {

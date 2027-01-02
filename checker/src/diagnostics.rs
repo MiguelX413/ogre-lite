@@ -1,4 +1,5 @@
 use crate::ownership::Ownership;
+use crate::unsafety::Unsafety;
 use std::fmt::{Display, Formatter};
 use syntax::{Lint, Severity, Span};
 
@@ -179,6 +180,7 @@ pub enum DiagnosticKind {
     /// A lint, whose severity comes from the lint levels.
     Lint(Lint),
     Ownership(Ownership),
+    Unsafety(Unsafety),
 }
 
 impl DiagnosticKind {
@@ -253,6 +255,7 @@ impl DiagnosticKind {
             | Self::RunTimeValue { .. }
             | Self::OpenLayout { .. }
             | Self::Ownership(_)
+            | Self::Unsafety(_)
             | Self::Lint(_) => return None,
         };
         Some(message)
@@ -308,6 +311,11 @@ impl DiagnosticKind {
     }
 }
 
+impl From<Unsafety> for DiagnosticKind {
+    fn from(problem: Unsafety) -> Self {
+        Self::Unsafety(problem)
+    }
+}
 impl From<Ownership> for DiagnosticKind {
     fn from(problem: Ownership) -> Self {
         Self::Ownership(problem)
@@ -318,6 +326,7 @@ impl Display for DiagnosticKind {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Ownership(problem) => problem.fmt(f),
+            Self::Unsafety(problem) => problem.fmt(f),
             Self::Mismatch { expected, found } => {
                 write!(f, "expected `{expected}`, found `{found}`")
             }

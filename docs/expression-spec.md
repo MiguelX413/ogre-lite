@@ -62,7 +62,8 @@ cycles. The builder checks byte spans, text and children, but trusts the line an
 
 Every expression has a `Span`, and so do its operators, dots and names. Group, Tuple, Unit, Block
 and Index nodes have the spans of their brackets, where `None` means that the closing one is
-missing. A Block written `@{ … }` has the span of its `@`.
+missing. A Block written `@{ … }` has the span of its `@`. Blocks and Arrows also have the span of the
+`unsafe` before them.
 
 The kinds of nodes are `Error`, `Name`, `Operator`, `Literal`, `Unit`, `Group`, `Tuple`,
 `Closure`, `Match`, `Discard`, `Typed`, `Named`, `Compound`, `Arrow`, `ForAll`, `Is`, `Where`,
@@ -136,7 +137,7 @@ A `-` that touches the number after it is part of a negative Literal, wherever a
 start. So `-2 ** 2` is `(-2) ** 2`, while `- 2 ** 2` and `-(2) ** 2` are `-(2 ** 2)`. After an
 operand, a `-` always subtracts: `a-2` and `a -2` are `a - 2`.
 
-[Closures](lite-syntax-design.md#closures-calls-and-currying), `∀T. body` and
+[Closures](lite-syntax-design.md#closures-calls-and-currying), `∀T. body`, `unsafe A -> B` and
 [`if … then`](lite-syntax-design.md#conditionals) can start wherever an operand can, and take
 everything that follows. So `a >>= x => b >>= y => c` nests.
 

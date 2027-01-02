@@ -51,6 +51,8 @@ pub(crate) enum Value {
     /// How often a function can be called. This is part of its type.
     Calls(Calls),
     Function {
+        /// Whether it can only be called in `unsafe { }`.
+        is_unsafe: bool,
         calls: ValueRef,
         parameter: ValueRef,
         result: ValueRef,
@@ -213,6 +215,19 @@ impl Value {
             }) => Some((calls, parameter)),
             _ => None,
         }
+    }
+    /// Whether this is the type of a function that can only be called in `unsafe { }`.
+    pub(crate) fn is_unsafe(&self) -> bool {
+        matches!(
+            self,
+            Self::Function {
+                is_unsafe: true,
+                ..
+            } | Self::Dependent(Dependent {
+                is_unsafe: true,
+                ..
+            })
+        )
     }
     /// Whether this can't be used as a type yet.
     pub(crate) fn is_later(&self) -> bool {

@@ -165,12 +165,14 @@ impl<'src> AstBuilder<'src> {
                 self.check_optional(span, *close)?;
             }
             ExprKind::Block {
+                unsafety,
                 marker,
                 statements,
                 tail,
                 open,
                 close,
             } => {
+                self.check_optional(span, *unsafety)?;
                 self.check_optional(span, *marker)?;
                 self.check_span(span, *open)?;
                 self.check_optional(span, *close)?;
@@ -266,11 +268,13 @@ impl<'src> AstBuilder<'src> {
                 }
             }
             ExprKind::Arrow {
+                unsafety,
                 parameter,
                 arrow,
                 result,
                 ..
             } => {
+                self.check_optional(span, *unsafety)?;
                 self.check_expression(span, *parameter)?;
                 self.check_span(span, *arrow)?;
                 self.check_expression(span, *result)?;

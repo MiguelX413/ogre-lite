@@ -100,11 +100,13 @@ impl Checker<'_> {
         let mut environment = self.context.environment.clone();
         let mut result = self.normal(ty);
         for index in 0..count {
+            let is_unsafe = result.is_unsafe();
             let (calls, parameter, inner) = match &*result {
                 Value::Function {
                     calls,
                     parameter,
                     result,
+                    ..
                 } => (Rc::clone(calls), Rc::clone(parameter), Rc::clone(result)),
                 Value::Dependent(dependent) => {
                     if let [name] = dependent.names[..]
@@ -125,15 +127,16 @@ impl Checker<'_> {
                 }
                 _ => return None,
             };
-            parameters.push((calls, parameter));
+            parameters.push((is_unsafe, calls, parameter));
             result = self.normal(&inner);
         }
-        let last = Rc::clone(&parameters.last()?.1);
+        let last = Rc::clone(&parameters.last()?.2);
         let mut has_conditions = false;
         let mut plain = result;
-        for (calls, parameter) in parameters.iter().rev() {
+        for (is_unsafe, calls, parameter) in parameters.iter().rev() {
             has_conditions |= matches!(*self.normal(parameter), Value::Where(_));
             plain = Rc::new(Value::Function {
+                is_unsafe: *is_unsafe,
                 calls: Rc::clone(calls),
                 parameter: self.unconstrained(parameter),
                 result: plain,

@@ -1,6 +1,6 @@
 use super::{
-    Delimiter, DiagnosticKind, ElseBranch, ExprId, ExprKind, IfForm, Keyword, Parser, Punct, Span,
-    Token, TokenType, boundary, closing, cover, opening, opens_block, point, starts_file_item,
+    Delimiter, DiagnosticKind, ElseBranch, ExprId, ExprKind, IfForm, Keyword, Parser, Span, Token,
+    TokenType, boundary, closing, cover, marks_block, opening, point, starts_file_item,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -99,7 +99,7 @@ impl Conditionals {
                 continue;
             }
             // In `if a @{ b }`, the marker belongs to the block.
-            if kind == TokenType::Punct(Punct::At) && opens_block(&tokens[index + 1..]) {
+            if marks_block(&tokens[index..]) {
                 continue;
             }
             if let Some(expected) = opening(kind) {

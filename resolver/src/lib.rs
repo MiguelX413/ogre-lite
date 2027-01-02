@@ -37,6 +37,8 @@ pub enum Builtin {
     Lifetime,
     /// `Ref(a)(T)`, which is a `&T` that lasts for `a`.
     Ref,
+    /// `foreign`, which gives a function written in C.
+    Foreign,
 }
 
 impl Builtin {
@@ -49,6 +51,7 @@ impl Builtin {
             "IO" => Self::Io,
             "Lifetime" => Self::Lifetime,
             "Ref" => Self::Ref,
+            "foreign" => Self::Foreign,
             _ if is_integer(text) => Self::Integer,
             _ => return None,
         })

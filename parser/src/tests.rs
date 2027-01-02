@@ -36,6 +36,9 @@ const fn arrow_name(calls: Calls) -> &'static str {
         Calls::Once => "once",
     }
 }
+fn marked(unsafety: Option<syntax::Span>, name: &str) -> String {
+    format!("{}{name}", unsafety.map_or("", |_| "unsafe "))
+}
 fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
     let child = |id| shape_in(ast, id);
     let list = |name: &str, ids: &[ExprId]| {
@@ -46,9 +49,8 @@ fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
         ExprKind::Error => "error".into(),
         ExprKind::Unit { .. } => "unit".into(),
         ExprKind::Block {
-            marker: Some(_), ..
-        } => "action".into(),
-        ExprKind::Block { .. } => "block".into(),
+            unsafety, marker, ..
+        } => marked(*unsafety, marker.map_or("block", |_| "action")),
         ExprKind::Closure {
             parameter, body, ..
         } => {
@@ -67,11 +69,15 @@ fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
             list("typed", &parts)
         }
         ExprKind::Arrow {
+            unsafety,
             calls,
             parameter,
             result,
             ..
-        } => list(arrow_name(*calls), &[*parameter, *result]),
+        } => list(
+            &marked(*unsafety, arrow_name(*calls)),
+            &[*parameter, *result],
+        ),
         ExprKind::Named { name, value, .. } => {
             format!("named({}, {})", child(*name), child(*value))
         }
@@ -2332,6 +2338,50 @@ fn malformed_action_blocks_keep_their_remaining_parts() {
     let (shapes, diagnostics) = block_shapes("@{ if a @{} if b then c }");
     assert_eq!(shapes, ["if(a, action)", "if(b, c)"]);
     assert_eq!(diagnostics, [MissingThen]);
+}
+
+#[test]
+fn unsafe_marks_a_block_or_the_next_arrow() {
+    use DiagnosticKind::{ExpectedBlock, ExpectedExpression, MisplacedUnsafe, MissingThen};
+    for (source, expected) in [
+        ("unsafe A -> B -> C", "unsafe arrow(A, arrow(B, C))"),
+        ("A -> unsafe B ~> C", "arrow(A, unsafe once(B, C))"),
+        (
+            "unsafe A × B -> unsafe C -> D",
+            "unsafe arrow(Product(A, B), unsafe arrow(C, D))",
+        ),
+        (
+            "(unsafe A -> B) -> C",
+            "arrow(group(unsafe arrow(A, B)), C)",
+        ),
+        ("∀T. unsafe T -> T", "forall(T, unsafe arrow(T, T))"),
+        ("unsafe { a }", "unsafe block"),
+        ("unsafe /* why */ @{ a; }", "unsafe action"),
+        ("unsafe { a }(b) + c", "Plus(call(unsafe block, b), c)"),
+        (
+            "if unsafe { a } then unsafe { b } else c",
+            "if(unsafe block, unsafe block, c)",
+        ),
+    ] {
+        clean(source, expected);
+    }
+    for (source, expected, diagnostic) in [
+        ("unsafe f(a)", "call(f, a)", MisplacedUnsafe),
+        ("unsafe a + b", "Plus(a, b)", MisplacedUnsafe),
+        ("unsafe", "error", ExpectedExpression),
+        ("unsafe @ a", "a", ExpectedBlock),
+        (
+            "if a unsafe {} else b",
+            "if(a, unsafe block, b)",
+            MissingThen,
+        ),
+    ] {
+        recovers(source, expected, &[diagnostic]);
+    }
+    let source = " unsafe A -> B ";
+    let parsed = parse_expression(source);
+    let span = parsed.ast().get(parsed.root()).unwrap().span;
+    assert_eq!(&source[span.byte_start..span.byte_end], "unsafe A -> B");
 }
 
 /// Describes the first `let` statement as its form, assignment text, and value.

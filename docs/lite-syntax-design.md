@@ -38,7 +38,7 @@ all share one namespace.
 ordinary name.
 
 The keywords are `const`, `type`, `class`, `instance`, `where`, `is`, `let`, `ret`, `if`,
-`then`, `else`, `match`, `claim` and `trust`. `cardinality`, `bytes` and `bits` are reserved.
+`then`, `else`, `match`, `claim`, `trust` and `unsafe`. `cardinality`, `bytes` and `bits` are reserved.
 `fun` and `fn` are ordinary names, and so is `Bool`, which comes from the
 [standard file](name-resolution.md#the-standard-file).
 
@@ -120,6 +120,7 @@ Types are parsed by the same rules as values. That's why type arguments are call
 | --- | --- |
 | `A -> B` | Functions from `A` to `B` |
 | `A ~> B` | Functions from `A` to `B` that can be called once |
+| `unsafe A -> B` | Functions that can only be called in `unsafe { }` |
 | `A × B` | Tuples such as `(a, b)` |
 | `A ⨿ B` | A value of either type |
 | `∀T. body` | Values that have the type `body` for every `T` |
@@ -132,6 +133,8 @@ Types are parsed by the same rules as values. That's why type arguments are call
 `×`, `⨿` and `∀` can be typed as `><`, `<+>` and `forall`.
 
 - `A -> B -> C` is `A -> (B -> C)`. `->` and `~>` bind more loosely than the other operators.
+- `unsafe` belongs to the next arrow. `unsafe A -> B -> C` is `unsafe A -> (B -> C)`, and in
+  `A -> unsafe B -> C` only the second call is unsafe.
 - `×` binds tighter than `⨿`, and both bind tighter than `where`. They don't nest on their own:
   `A × B × C` has three parts, and `(A × B) × C` has two.
 - Parts can have names, each in its own parentheses: `(x: U24) × (y: U24)`, or

@@ -416,9 +416,14 @@ impl<'a> Checker<'a> {
             return self.check_inherited(constraint, span);
         };
         // Otherwise, someone could say it about a type that contains something else.
-        if id.file != PRELUDE && constraint.class == self.standard_class_id("Copy") {
-            self.report(Ownership::WrittenCopy, span);
-            return;
+        let class = constraint.class;
+        if id.file != PRELUDE
+            && ["Copy", "Foreign"]
+                .map(|name| self.standard_class_id(name))
+                .contains(&class)
+        {
+            let class = self.class_name(class).to_owned();
+            return self.report(Ownership::WrittenInstance { class }, span);
         }
         let operations = self.operations(&constraint);
         let operations = self.or_report(operations, span);
@@ -439,8 +444,8 @@ impl<'a> Checker<'a> {
             return;
         };
         let ty = self.look(&ty, span);
-        // The compiler joins the actions of `IO`, and copies an `Int`.
-        if self.context.file == PRELUDE && matches!(*ty, Value::Builtin(_) | Value::Int) {
+        // The compiler joins the actions of `IO`, copies an `Int` and passes integers to C.
+        if self.context.file == PRELUDE && !matches!(*ty, Value::New { .. }) {
             return;
         }
         let Value::New {

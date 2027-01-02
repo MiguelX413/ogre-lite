@@ -104,6 +104,7 @@ fn keywords_are_exact_and_lowercase() {
         Keyword::Is,
         Keyword::Claim,
         Keyword::Trust,
+        Keyword::Unsafe,
         Keyword::Cardinality,
         Keyword::Bytes,
         Keyword::Bits,

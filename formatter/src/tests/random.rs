@@ -158,6 +158,9 @@ impl Generator {
         self.word("}");
     }
     fn block(&mut self, depth: u64) {
+        if self.below(4) == 0 {
+            self.word("unsafe");
+        }
         let action = self.below(2) == 0;
         if action {
             self.word("@");
@@ -241,6 +244,9 @@ impl Generator {
                 self.expression(depth - 1);
             }
             _ => {
+                if self.below(3) == 0 {
+                    self.word("unsafe");
+                }
                 self.word("(");
                 self.word("a");
                 self.word(":");

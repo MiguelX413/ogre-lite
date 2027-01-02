@@ -185,7 +185,7 @@
         },
         {
           "name": "keyword.other.ogre",
-          "match": "\\b(where|is|claim|trust|cardinality|bytes|bits|forall)\\b"
+          "match": "\\b(where|is|claim|trust|unsafe|cardinality|bytes|bits|forall)\\b"
         },
         {
           "name": "keyword.other.ogre",

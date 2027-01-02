@@ -37,7 +37,7 @@ The keywords are:
 
 ```text
 if then else match let const type class ret where is
-claim trust cardinality bytes bits instance
+claim trust unsafe cardinality bytes bits instance
 ```
 
 `forall` is another spelling of the `∀` punctuation token, so it can't be a name.

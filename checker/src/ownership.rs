@@ -48,8 +48,10 @@ pub enum Ownership {
         /// Whether more than one could fit. Otherwise there is none.
         has_several: bool,
     },
-    /// An instance of `Copy` with a value.
-    WrittenCopy,
+    /// An instance with a value, of a class that only the contents of a `type` can give it.
+    WrittenInstance {
+        class: String,
+    },
 }
 
 impl Display for Ownership {
@@ -82,8 +84,9 @@ impl Display for Ownership {
             Self::LifetimeNeeded { has_several: false } => f.write_str(
                 "nothing says how long this lasts, so it must name a lifetime, as in `Ref(a)(T)`",
             ),
-            Self::WrittenCopy => f.write_str(
-                "only a `type` can have `Copy`, without a value, as in `instance Copy(Type);`",
+            Self::WrittenInstance { class } => write!(
+                f,
+                "only a `type` can have `{class}`, without a value, as in `instance {class}(Type);`"
             ),
             Self::UsedAgain { name } => {
                 write!(f, "`{name}` was already given away")

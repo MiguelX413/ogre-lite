@@ -563,6 +563,17 @@ The compiler never runs actions, so their results can't be used in types.
 - Within one function, a closure without a stated type has the same lifetimes in every call. If one of
   its results is still used, all the values that it was called with must still be there.
 
+## Unsafe and foreign functions
+
+- A call of an `unsafe A -> B` outside `unsafe { }` is an error, whatever it is called through: a name, a
+  part of a value, or an operation of a class.
+- `unsafe` is part of the type, so passing `c_putchar` to `>>=` is an error even in `unsafe { }`. A closure
+  there can call it: `a >>= (c => c_putchar(c))`.
+- The type of `foreign("name")` must be stated where it is used, as that of a constant or a `let`. Whether C
+  has such a function, and with that type, isn't checked.
+- The compiler never runs foreign functions. Proofs only know that one gives the same result for the
+  same arguments, and types can't use the result.
+
 ## Not checked yet
 
 - Numbers with a fraction, strings and characters.

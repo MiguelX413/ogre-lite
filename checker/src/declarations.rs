@@ -69,6 +69,8 @@ pub(crate) struct Context {
     /// Which lifetimes met while comparing types, and the expression whose type was compared last.
     pub(crate) flows: Vec<Flow>,
     pub(crate) compared_at: Option<Span>,
+    /// Whether this is inside `unsafe { }`.
+    pub(crate) is_unsafe: bool,
     /// Whether this works out the type of a constant that doesn't state it.
     pub(crate) is_unstated: bool,
     /// Names whose spelling depends on their type.

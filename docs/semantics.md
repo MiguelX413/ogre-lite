@@ -15,8 +15,8 @@ checking](type-checking.md) lists what the compiler checks so far.
 - A name defined at the top of a file is visible in the whole file. A `let` name is visible
   after its definition, and can hide an earlier name.
 - The names in a leading `∀T.` are also visible in the value of the binding.
-- The [standard file](../resolver/src/prelude.ogre) defines `Bool`, `true`, `false`, `Option`, `Box`, `Step`,
-  `loop`, `forever`, and classes such as `Num` and `Monad` for every program. A file's own definition
+- The [standard file](../resolver/src/prelude.ogre) defines `Bool`, `true`, `false`, `Option`, `Box`, `Pointer`,
+  `Step`, `loop`, `forever`, and classes such as `Num` and `Monad` for every program. A file's own definition
   hides the standard one, but syntax such as `if` and `@{ }` still uses the standard one.
 - Two declarations in a file can't share a name, and neither can two parts of one pattern.
   `U24` and similar names can't be defined again.
@@ -224,6 +224,52 @@ const double: Int -> Int := n => Int::clone(&n) + n;
   actions that come from a call, since their types don't say what is in them.
 - An instance of `Drop` is for all values of a `type`, so it can't have conditions. The type can't have
   `Copy` too.
+
+## Foreign functions
+
+- `foreign("name")` is a function written in C. Its type has to be stated, and the compiler believes it.
+- `unsafe A -> B` is the type of a function that nobody has checked. Such a function can only be called in
+  `unsafe { }`, by code that makes sure the call is fine. What the block gives is an ordinary value:
+
+  ```ogre
+  const c_putchar: unsafe CInt -> IO(CInt) := foreign("putchar");
+  const put: CInt -> IO(CInt) := c => unsafe { c_putchar(c) };
+  ```
+- `unsafe` is about the next call: with `f: unsafe A -> B -> C`, only `f(a)` needs `unsafe { }`. An
+  `A -> B` also works where an `unsafe A -> B` is expected, but not the other way around.
+- `unsafe { }` is otherwise the same as `{ }`, and `unsafe @{ }` the same as `@{ }`. They allow nothing
+  but these calls. The body of an unsafe function still needs its own.
+- A type without `IO` promises that the function does nothing else, and always gives the same result for
+  the same arguments. An `IO` action calls C each time it runs.
+- C takes and returns types with the class `Foreign`: integers with 8, 16, 32 or 64 bits, `Unit`, and
+  `Pointer(T)`. `CInt`, `CSize` and the like are names for the integers that C uses. Several arguments are
+  one product, and `Unit` is no argument or no result.
+- `instance Foreign(Type);` is for a `type` whose contents have `Foreign`. C gets or gives the contents. A
+  value with `Drop` that is passed to C belongs to C after that, and one that C returns is freed like any
+  other.
+- An argument can also be a `&T`. C gets a pointer that is valid until the function returns, and can only
+  read from it.
+- Arguments can have conditions, which the caller has to prove. Results can't, since C proves nothing.
+
+### Pointers
+
+- A `Pointer(T)` is an address in memory, and nothing more. It can be copied freely, nobody knows whether
+  there is a `T`, and nothing is freed with it. `Pointer::new(address := 0)` is C's `NULL`.
+- `T::read(pointer)` and `T::write(pointer)(value)` use the memory there, for any `T` with `Foreign`. Both are
+  unsafe. `T::offset(pointer)(n)` is the address of the value `n` places further, each of which
+  takes `T::byte_size` bytes.
+- Memory from C gets an owner by wrapping its pointer in a `type` with `Drop`:
+
+  ```ogre
+  const c_malloc: unsafe CSize -> IO(Buffer) := foreign("malloc");
+  const c_free: unsafe Pointer(U8) -> IO(Unit) := foreign("free");
+
+  type Buffer := (start: Pointer(U8));
+  instance Foreign(Buffer);
+  instance Drop(Buffer) := (
+      drop := buffer => unsafe { c_free(*buffer.start) }
+  );
+  ```
 
 ## Constraints
 

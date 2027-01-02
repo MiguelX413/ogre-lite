@@ -39,14 +39,13 @@ impl Printer<'_, '_> {
             }
             ExprKind::Unit { .. } => self.empty_delimiters(),
             ExprKind::Block {
+                unsafety,
                 marker,
                 statements,
                 tail,
                 ..
             } => {
-                if marker.is_some() {
-                    self.token();
-                }
+                self.markers(unsafety.is_some(), marker.is_some());
                 self.block(statements, *tail);
             }
             ExprKind::Match { closures, .. } => self.match_function(closures),
@@ -333,22 +332,41 @@ impl Printer<'_, '_> {
         if let [only] = others
             && self.is_hugged_operand(*only)
         {
-            self.expression(first);
+            self.chained(first);
             self.space();
             self.token();
             self.space();
-            self.expression(*only);
+            self.chained(*only);
             return;
         }
         self.layout.open(Region::Chain);
-        self.expression(first);
+        self.chained(first);
         for operand in others {
             self.line();
             self.token();
             self.space();
-            self.expression(*operand);
+            self.chained(*operand);
         }
         self.layout.close();
+    }
+    /// Prints the `unsafe` and the `@` before a block.
+    fn markers(&mut self, is_unsafe: bool, is_action: bool) {
+        if is_unsafe {
+            self.token();
+            self.space();
+        }
+        if is_action {
+            self.token();
+        }
+    }
+    /// Prints an operand with the `unsafe` before it, which belongs to the arrow after it.
+    fn chained(&mut self, operand: ExprId) {
+        let start = self.ast.get(operand).expect("expression in this file").span;
+        if self.next_code().span.byte_start < start.byte_start {
+            self.token();
+            self.space();
+        }
+        self.expression(operand);
     }
     fn tier(&self, id: ExprId) -> Option<Tier> {
         Some(match self.kind(id) {

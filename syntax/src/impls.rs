@@ -84,6 +84,7 @@ impl Display for Keyword {
             Self::Is => write!(f, "is"),
             Self::Claim => write!(f, "claim"),
             Self::Trust => write!(f, "trust"),
+            Self::Unsafe => write!(f, "unsafe"),
             Self::Cardinality => write!(f, "cardinality"),
             Self::Bytes => write!(f, "bytes"),
             Self::Bits => write!(f, "bits"),
