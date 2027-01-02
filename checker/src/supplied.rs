@@ -5,11 +5,11 @@ use crate::classes::Constraint;
 use crate::declarations::{Checker, PRELUDE};
 use crate::diagnostics::DiagnosticKind;
 use crate::entailment::Answer;
-use crate::infer::{function, universe};
+use crate::infer::{function, function_called, universe};
 use crate::numbers::ObligationKind;
 use crate::operators::boolean_type;
 use crate::value::{Location, Part, Value, ValueRef};
-use ast::{BinaryOp, ComparisonOp, ExprId, ExprKind, Operator};
+use ast::{BinaryOp, Calls, ComparisonOp, ExprId, ExprKind, Operator};
 use std::rc::Rc;
 use syntax::Span;
 
@@ -207,14 +207,23 @@ impl Checker<'_> {
                 Role::Joins => continue,
             };
             let side = borrowed_if(role == Role::Compares, Rc::clone(subject));
-            let expected = function(Rc::clone(&side), function(side, result));
+            // A call can give away the first side when it gets the second one.
+            let inner = [Calls::Once, Calls::Many]
+                .map(|calls| function_called(calls, Rc::clone(&side), Rc::clone(&result)));
+            let mut expected = inner
+                .map(|inner| function(Rc::clone(&side), inner))
+                .to_vec();
+            if role == Role::Compares {
+                expected.remove(0);
+            }
             let plain = (role == Role::Divides).then(|| self.without_conditions(&part.ty, 2));
             let plain = plain
                 .flatten()
                 .map_or(Rc::clone(&part.ty), |(plain, ..)| plain);
-            if !self.is_same(&[Rc::clone(&expected)], &[plain]) {
+            let mut all = expected.iter().cloned();
+            if !all.any(|expected| self.is_same(&[expected], &[Rc::clone(&plain)])) {
                 let kind = DiagnosticKind::Mismatch {
-                    expected: self.show(&expected),
+                    expected: self.show(&expected[0]),
                     found: self.show(&part.ty),
                 };
                 self.report(kind, span);

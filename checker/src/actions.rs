@@ -3,10 +3,10 @@
 use crate::classes::{Constraint, DeclarationId};
 use crate::declarations::{Checker, PRELUDE};
 use crate::diagnostics::DiagnosticKind;
-use crate::infer::{function, unit};
+use crate::infer::{function, function_called, unit};
 use crate::numbers::ObligationKind;
 use crate::value::{Lazy, Value, ValueRef};
-use ast::{Declaration, ExprId, ExprKind, StmtId, StmtKind};
+use ast::{Calls, Declaration, ExprId, ExprKind, StmtId, StmtKind};
 use std::rc::Rc;
 use syntax::Span;
 
@@ -164,7 +164,8 @@ impl Checker<'_> {
         self.check_action(left, &maker, &first);
         self.require_fixed_layout(&first, self.at(left), self.span(left));
         let joined = action_type(&maker, &second);
-        self.check(right, &function(first, Rc::clone(&joined)));
+        let next = function_called(Calls::Once, first, Rc::clone(&joined));
+        self.check(right, &next);
         joined
     }
     /// The type of `(>>=)`.
@@ -174,8 +175,9 @@ impl Checker<'_> {
         let (first, second) = (self.open_type(span), self.open_type(span));
         self.require_fixed_layout(&first, self.at(id), span);
         let joined = action_type(&maker, &second);
-        let next = function(Rc::clone(&first), Rc::clone(&joined));
-        function(action_type(&maker, &first), function(next, joined))
+        let next = function_called(Calls::Once, Rc::clone(&first), Rc::clone(&joined));
+        let result = function_called(Calls::Once, next, joined);
+        function(action_type(&maker, &first), result)
     }
     /// Warns about a step whose result nothing uses, unless it is `()`.
     pub(crate) fn check_dropped(&mut self, ty: &ValueRef, span: Span) {

@@ -39,6 +39,9 @@ pub(crate) struct Erased {
 
 impl Checker<'_> {
     pub(crate) fn note_erased(&mut self, id: ExprId, role: Role, ty: &ValueRef) {
+        if let Role::Proof | Role::Condition | Role::Type = role {
+            self.erased_places.insert(self.at(id));
+        }
         self.erased.push(Erased {
             declaration: self.context.declaration,
             at: self.at(id),

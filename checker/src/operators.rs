@@ -124,7 +124,7 @@ impl Checker<'_> {
                 let ty = self.open_type(span);
                 self.operand(id, &ty, self.supplied(id, Operator::Binary(op)));
                 self.claim_safe(id, op, &ty, None);
-                (Rc::clone(&ty), ty)
+                return self.operator_type(Rc::clone(&ty), ty, span);
             }
             Operator::Comparison(_) => {
                 let kind = self.supplied(id, op);

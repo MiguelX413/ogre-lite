@@ -43,6 +43,7 @@ mod infer;
 mod layouts;
 mod matches;
 mod members;
+mod moves;
 mod names;
 mod numbers;
 mod operations;
@@ -130,6 +131,8 @@ fn grow<T>(step: impl FnOnce() -> T) -> T {
     stacker::maybe_grow(64 * 1024, 1024 * 1024, step)
 }
 
+#[cfg(test)]
+mod move_tests;
 #[cfg(test)]
 mod proof_tests;
 #[cfg(test)]

@@ -17,7 +17,7 @@ A body after `:=`, `<-`, `=>`, `then` or `else` that doesn't fit moves to the ne
 if it doesn't fit there either are its parts split:
 
 ```ogre
-const compose_three: (U24 -> U24) -> (U24 -> U24) -> (U24 -> U24) -> U24 -> U24 :=
+const compose_three: (U24 -> U24) -> (U24 -> U24) ~> (U24 -> U24) ~> U24 -> U24 :=
     f => g => h => x => f(g(h(x)));
 ```
 
@@ -34,8 +34,8 @@ together, and so are the arrows of a function type:
 ```ogre
 class Monad: ($ -> $) -> $ := M =>
     (pure: ∀A. A -> M(A))
-    × ((>>=): ∀A. ∀B. M(A) -> (A -> M(B)) -> M(B))
-    × ((>>): ∀A. ∀B. M(A) -> M(B) -> M(B));
+    × ((>>=): ∀A. ∀B. M(A) -> (A ~> M(B)) ~> M(B))
+    × ((>>): ∀A. ∀B. M(A) -> M(B) ~> M(B));
 ```
 
 A split list has a line for each part and a comma after the last one. A split `if` starts a

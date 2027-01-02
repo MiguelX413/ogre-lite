@@ -4,7 +4,7 @@ use crate::defaults::PartDefault;
 use crate::diagnostics::DiagnosticKind;
 use crate::proofs::Claim;
 use crate::value::{Environment, Lazy, Value, ValueRef};
-use ast::{Calls, ExprId, Operator};
+use ast::{ExprId, Operator};
 use num_bigint::BigInt;
 use std::rc::Rc;
 use syntax::{Base, Span};
@@ -87,11 +87,6 @@ impl Checker<'_> {
     }
     /// Checks what was left until the types in a declaration were known.
     pub(crate) fn settle(&mut self) {
-        for calls in std::mem::take(&mut self.context.open_calls) {
-            if self.metas[calls].is_none() {
-                self.solve(calls, Rc::new(Value::Calls(Calls::Many)));
-            }
-        }
         let obligations = std::mem::take(&mut self.context.obligations);
         for obligation in &obligations {
             if matches!(obligation.kind, ObligationKind::Holds(_))

@@ -92,6 +92,7 @@ impl Checker<'_> {
             return;
         };
         let first = self.context.obligations.len();
+        self.context.roots.push(default.value.id);
         self.check(default.value.id, ty);
         let mut claims = Vec::new();
         for obligation in self.context.obligations.split_off(first) {

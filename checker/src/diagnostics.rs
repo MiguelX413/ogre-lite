@@ -43,6 +43,18 @@ pub enum DiagnosticKind {
     RecursiveTypeNeeded,
     /// No use of a `∀` type could decide what its name stands for.
     UnusedQuantifier,
+    /// A value is used after it was given away.
+    UsedAgain {
+        name: String,
+    },
+    /// A function that has to have `->` gives away something that it only has once.
+    GivesAway {
+        name: String,
+        /// How the function starts, such as `x => …`.
+        function: String,
+    },
+    /// The same for an operator in parentheses, such as `(+)`.
+    OperatorGivesAway,
     /// A class whose kind isn't a function to `$`.
     ClassKind,
     /// A class requires itself, possibly through another one.
@@ -213,6 +225,9 @@ impl DiagnosticKind {
             Self::ReservedCase => {
                 "a case can't be called `new`, since every `type` has that already"
             }
+            Self::OperatorGivesAway => {
+                "this gives its first argument away, so it needs `~>` after that"
+            }
             Self::RepeatedPart => "another part already has this name",
             Self::WrittenCopy => {
                 "only a `type` can have `Copy`, without a value, as in `instance Copy(Type);`"
@@ -233,6 +248,8 @@ impl DiagnosticKind {
             | Self::ExpectedAction { .. }
             | Self::ParameterTypeNeeded { ty: Some(_) }
             | Self::NotAFunction { .. }
+            | Self::UsedAgain { .. }
+            | Self::GivesAway { .. }
             | Self::NumberOutOfRange { .. }
             | Self::MaybeOutOfRange { .. }
             | Self::NotConvertible { .. }
@@ -315,6 +332,15 @@ impl Display for DiagnosticKind {
         match self {
             Self::Mismatch { expected, found } => {
                 write!(f, "expected `{expected}`, found `{found}`")
+            }
+            Self::UsedAgain { name } => {
+                write!(f, "`{name}` was already given away")
+            }
+            Self::GivesAway { name, function } => {
+                write!(
+                    f,
+                    "this gives away `{name}`, so the type of `{function}` needs `~>`"
+                )
             }
             Self::ExpectedType { found } => {
                 write!(f, "expected a type, found a value of type `{found}`")

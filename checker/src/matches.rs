@@ -18,7 +18,7 @@ impl Checker<'_> {
         body: ExprId,
         expected: &ValueRef,
     ) {
-        let (parameter_type, expected) = self.function_parts(id, parameter, expected);
+        let (parameter_type, expected) = self.function_type(id, parameter, expected);
         self.check_case(parameter, body, &parameter_type, &expected);
         self.require_coverage(&parameter_type, vec![parameter], self.span(parameter));
     }
@@ -37,7 +37,7 @@ impl Checker<'_> {
     }
     /// Checks the closures of a `match`, which share one type.
     pub(crate) fn check_match(&mut self, id: ExprId, closures: &[ExprId], expected: &ValueRef) {
-        let (parameter_type, expected) = self.function_parts(id, id, expected);
+        let (parameter_type, expected) = self.function_type(id, id, expected);
         let mut patterns = Vec::with_capacity(closures.len());
         for closure in closures {
             if let ExprKind::Closure {
@@ -79,7 +79,19 @@ impl Checker<'_> {
         self.note_decided(&open, self.span(parameter));
         self.context.environment = outer;
     }
-    /// The function type that a function must have, and its parameter.
+    /// The function type that a function must have, and its parameter. This remembers its arrow.
+    fn function_type(
+        &mut self,
+        id: ExprId,
+        parameter: ExprId,
+        expected: &ValueRef,
+    ) -> (ValueRef, ValueRef) {
+        let (parameter, expected) = self.function_parts(id, parameter, expected);
+        if let Some((calls, _)) = expected.parameter() {
+            self.closure_calls.insert(self.at(id), Rc::clone(calls));
+        }
+        (parameter, expected)
+    }
     fn function_parts(
         &mut self,
         id: ExprId,

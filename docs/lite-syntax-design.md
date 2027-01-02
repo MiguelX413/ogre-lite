@@ -173,14 +173,14 @@ The same calls are patterns that take the value apart:
 A class names operations, and an instance defines them for a type:
 
 ```ogre
-class Num: $ -> $ := T => ((+): T -> T -> T) × (zero: T);
+class Num: $ -> $ := T => ((+): T -> T ~> T) × (zero: T);
 
 instance Num(U24 × U24) := (
     (+) := (a, b) => (c, d) => (a + c, b + d),
     zero := (0, 0),
 );
 
-const sum: ∀T where T is Num. T -> T -> T := x => y => x + y;
+const sum: ∀T where T is Num. T -> T ~> T := x => y => x + y;
 ```
 
 A class is a function from a type to a product, and states its kind. An instance is a value of
@@ -193,8 +193,8 @@ A part of a class can have a default after its type, for instances that leave it
 
 ```ogre
 class Compare: $ -> $ := T =>
-    (same: T -> T -> Bool)
-    × (differ: T -> T -> Bool := a => b => !same(a)(b));
+    (same: T -> T ~> Bool)
+    × (differ: T -> T ~> Bool := a => b => !same(a)(b));
 
 instance Compare(U8) := (same := a => b => a == b);
 ```

@@ -57,7 +57,8 @@ const forty_two := answer();
 # --- Functions as arguments and results. ---
 
 const apply: (U24 -> U24) -> U24 -> U24 := f => x => f(x);
-const compose: (U24 -> U24) -> (U24 -> U24) -> U24 -> U24 := f => g => x => f(g(x));
+# The `~>` is explained below.
+const compose: (U24 -> U24) -> (U24 -> U24) ~> U24 -> U24 := f => g => x => f(g(x));
 
 const add_four := compose(add_two)(add_two);
 const nine := apply(x => clamp(0)(9)(x))(50);
@@ -157,7 +158,7 @@ const moved: U24 × U24 := (1, 2) + (3, 4);    # (4, 6)
 const add_ten: U24 -> U24 := (+)(10);    # an operator passed around
 
 # `T is Num` is a Bool too. Requiring it makes the class's operations available for T.
-const sum: ∀T where T is Num. T -> T -> T := x => y => x + y;
+const sum: ∀T where T is Num. T -> T ~> T := x => y => x + y;
 const eleven: U24 := sum(5)(6);
 const add_zero: ∀T where T is Num. T -> T := x => T::zero + x;
 
@@ -230,6 +231,22 @@ const matched: U24 := match {
     0 => 1,
     _ => 0,
 }(5);
+
+
+# --- Passing or returning a value gives it away. ---
+# After that, it can't be used again. `&x` lets a function look at `x` without taking it, and so
+# does a comparison. Types with `Copy`, such as U24 and Bool, are copied instead.
+
+const is_big: &Int -> Bool := n => n > 1000;
+const shrink: Int -> Int := n => if is_big(&n) then n / 2 else n;
+const double_big: Int -> Int := n => Int::clone(&n) + n;    # a copy that is written out
+# const bad: Int -> Int := n => n + n;         # an error: `+` takes the first `n`
+
+# A function takes what it uses from outside. If calling it gives that away, it can only be
+# called once, and its type has `~>` instead of `->`.
+const pair: ∀A. ∀B. A -> B ~> A × B := x => y => (x, y);
+const pair_often: ∀A where A is Copy. ∀B. A -> B -> A × B := x => y => (x, y);
+
 
 # --- Local names. ---
 

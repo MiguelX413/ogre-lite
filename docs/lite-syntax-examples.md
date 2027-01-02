@@ -104,7 +104,7 @@ const add_zero: ∀T where T is Add. T -> T := x => T::zero + x;
 instance Eq(UserId);
 class Default: $ -> $ := T => (default: T);
 instance Default(U24) := (default := 0);
-const sum: ∀T where T is Add. T -> T -> T := x => y => x + y;
+const sum: ∀T where T is Add. T -> T ~> T := x => y => x + y;
 const moved: U24 × U24 := (1, 2) + (3, 4);
 
 # An operator in parentheses is an ordinary function.
@@ -163,7 +163,7 @@ const both: Option(U24) × Option(U24) -> U24 := match {
 };
 const matched: U24 := match { 0 => 1, _ => 0 }(5);
 
-const pass_action: IO(U24) -> (IO(U24) -> IO(Unit)) -> IO(Unit) := action => next => next(action);
+const pass_action: IO(U24) -> (IO(U24) -> IO(Unit)) ~> IO(Unit) := action => next => next(action);
 
 # `()` is an ordinary argument, passed by `answer()`.
 const answer: Unit -> U24 := () => 42;
@@ -238,7 +238,7 @@ const countdown: U24 -> IO(Unit) := n => @{
 # Action blocks work for any type with an instance of `Monad`, not only IO.
 class Monad: ($ -> $) -> $ := M =>
     (pure: ∀A. A -> M(A))
-    × ((>>=): ∀A. ∀B. M(A) -> (A -> M(B)) -> M(B));
+    × ((>>=): ∀A. ∀B. M(A) -> (A ~> M(B)) ~> M(B));
 instance Monad(Option) := (
     pure := x => Option::some(x),
     (>>=) := maybe => next => match {
@@ -252,7 +252,8 @@ const add_both: Option(U24) -> Option(U24) -> Option(U24) := a => b => @{
     let y <- b;
     ret x + y;
 };
-const run_twice: ∀M where M is Monad. M(Unit) -> M(Unit) := action => @{ action; action };
+# Running an action uses it up, so this takes a function that makes one each time.
+const run_twice: ∀M where M is Monad. (Unit -> M(Unit)) -> M(Unit) := make => @{ make(); make() };
 
 # Running a program runs `main`.
 const main: IO(Unit) := @{

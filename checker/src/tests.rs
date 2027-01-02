@@ -18,7 +18,7 @@ fn last_type(source: &str) -> String {
     checked.types.last().cloned().flatten().expect("known type")
 }
 /// The message of each diagnostic, with the text that it marks.
-fn problems(source: &str) -> Vec<(String, &str)> {
+pub(crate) fn problems(source: &str) -> Vec<(String, &str)> {
     check_source(source)
         .diagnostics()
         .iter()
@@ -30,7 +30,7 @@ fn problems(source: &str) -> Vec<(String, &str)> {
         .collect()
 }
 #[track_caller]
-fn assert_problems(source: &str, expected: &[(&str, &str)]) {
+pub(crate) fn assert_problems(source: &str, expected: &[(&str, &str)]) {
     let found = problems(source);
     let found: Vec<_> = found
         .iter()
@@ -1201,8 +1201,10 @@ fn nat_is_never_negative() {
     for source in [
         // The result of a subtraction is an `Int`.
         "const f: Nat -> Int := n => n - 1;",
-        "const f: Nat -> Nat -> Nat := a => b => a * b + (a | b) + (a >> b) + a ** b;",
-        "const f: Nat -> (b: Nat) where b != 0 -> Nat := a => b => a / b + a % b + a / 2;",
+        "const f: Nat -> Nat ~> Nat := a => b => a * b; const g: Nat -> Nat ~> Nat := a => b => a | b;",
+        "const f: Nat -> Nat ~> Nat := a => b => a >> b; const g: Nat -> Nat ~> Nat := a => b => a ** b;",
+        "const f: Nat -> (b: Nat) where b != 0 ~> Nat := a => b => a / b + 1;",
+        "const f: Nat -> (b: Nat) where b != 0 ~> Nat := a => b => a % b; const g: Nat -> Nat := n => n / 2;",
         "const a: U(Int::from(3)) := 7;",
         // Widths always use the standard one.
         "const Nat := U8; const a: Nat := 255; const b: U(300) := 7;",
@@ -1682,10 +1684,10 @@ fn long_matches_are_quick() {
 fn generic_functions_pick_a_type_at_each_use() {
     let source = "const identity: ∀T. T -> T := x => x;
         const twice: ∀T. (T -> T) -> T -> T := f => x => f(f(x));
-        const pair: ∀A. ∀B. A -> B -> A × B := a => b => (a, b);
+        const pair: ∀A. ∀B. A -> B ~> A × B := a => b => (a, b);
         const swap: ∀A. ∀B. A × B -> B × A := (a, b) => (b, a);
         const double: ∀(n: Nat). U(n) -> U(n) := x => x + x;
-        const or_else: ∀T. T -> Option(T) -> T := other => match {
+        const or_else: ∀T. T -> Option(T) ~> T := other => match {
             Option::none() => other,
             Option::some(x) => x,
         };";
@@ -1869,7 +1871,7 @@ fn type_functions_can_be_generic() {
 }
 
 const CLASSES: &str = "class Zero: $ -> $ := T => (empty: T);
-    class Sum: (T: $) where T is Zero -> $ := T => (add: T -> T -> T);
+    class Sum: (T: $) where T is Zero -> $ := T => (add: T -> T ~> T);
     class Map: ($ -> $) -> $ := M => (map: ∀A. ∀B. (A -> B) -> M(A) -> M(B));
     class Into: $ -> $ -> $ := A => B => (into: B -> A);
     instance Zero(U8) := (empty := 0);
@@ -1882,7 +1884,7 @@ const CLASSES: &str = "class Zero: $ -> $ := T => (empty: T);
         Option::none() => Option::none(), Option::some(x) => Option::some(f(x)),
     });
     instance Into(U24)(U8) := (into := U24::from);
-    const total: ∀T where T is Sum. T -> T -> T := x => y => T::add(T::add(x)(y))(T::empty);";
+    const total: ∀T where T is Sum. T -> T ~> T := x => y => T::add(T::add(x)(y))(T::empty);";
 
 #[test]
 fn classes_give_types_members() {
@@ -1891,10 +1893,10 @@ fn classes_give_types_members() {
         ("(U8 × U8)::empty", "U8 × U8"),
         ("Zero(U8)::empty", "U8"),
         ("total(U8::from(1))(2)", "U8"),
-        ("total((U8::from(1), U8::from(2)))", "U8 × U8 -> U8 × U8"),
+        ("total((U8::from(1), U8::from(2)))", "U8 × U8 ~> U8 × U8"),
         (
-            "(total: ∀T where T is Sum. T -> T -> T) => total(U8::from(1))(2)",
-            "(∀T where T is Sum. T -> T -> T) -> U8",
+            "(total: ∀T where T is Sum. T -> T ~> T) => total(U8::from(1))(2)",
+            "(∀T where T is Sum. T -> T ~> T) -> U8",
         ),
         ("Option::map((x: U8) => ())", "Option(U8) -> Option(Unit)"),
         ("Into(U24)(U8)::into(3)", "U24"),
@@ -1919,8 +1921,8 @@ fn classes_give_types_members() {
         "const a: Zero(U8) := (empty := 5);",
         "const a: U24 := U8::into(3);",
         "class Both: (T: $) where T is Zero && T is Sum -> $ := _ => Unit; instance Both(U8) := ();
-        const a: ∀T where T is Both. T -> T := T::add(T::empty);",
-        "const a: ∀T where T is Zero && T is Sum. T -> T -> T := total;",
+        const a: ∀T where T is Both. T ~> T := T::add(T::empty);",
+        "const a: ∀T where T is Zero && T is Sum. T -> T ~> T := total;",
         "const a: (∀T where T is Sum. T) -> U8 := x => x; const b: (∀T where T is Zero && T is Sum. T) -> U8 := a;",
     ] {
         let source = format!("{CLASSES} {declaration}");
@@ -1970,7 +1972,7 @@ fn types_need_the_instances_that_are_asked_for() {
             ("`T` has no instance of `Sum`", "total"),
         ),
         (
-            "const a: ∀T. T -> T -> T := total;",
+            "const a: ∀T. T -> T ~> T := total;",
             ("`T` has no instance of `Sum`", "total"),
         ),
         (
@@ -2100,16 +2102,16 @@ fn classes_supply_operators() {
     for declaration in [
         "const a: Meters := m + m + Meters::zero;",
         "const a: Bool := m == m && m != m && m < m && m <= m && m > m && m >= m;",
-        "const a: Meters -> Meters -> Meters := (+); const b: &Meters -> &Meters -> Bool := (>);",
+        "const a: Meters -> Meters ~> Meters := (+); const b: &Meters -> &Meters -> Bool := (>);",
         "const double: ∀T where T is Num. T -> T := x => x * (T::one + T::one) - T::zero;
         const a := (double(U8::from(3)), double(I24::from(3)));",
-        "const max: ∀T where T is Ord. T -> T -> T := a => b => if a >= b && a != b then a else b;
+        "const max: ∀T where T is Ord. T -> T ~> T := a => b => if a >= b && a != b then a else b;
         const a: Meters := max(m)(m);",
         "const same: ∀T where T is Eq. T -> Bool := x => x == x; const a := same(());",
         "const f: ∀(n: Nat). U(n) -> U(n) := x => x + U(n)::one;",
         "const a: I1 := I1::one; const b: Int := Nat::one + Nat::zero;",
         // The other operators can come from any class.
-        "class Bits: $ -> $ := T => ((&): T -> T -> T) × ((<<): T -> T -> T);
+        "class Bits: $ -> $ := T => ((&): T -> T ~> T) × ((<<): T -> T -> T);
         instance Bits(Pair) := ((&) := a => _ => a, (<<) := _ => b => b); const a: Pair := p & p << p;",
         // It doesn't matter how an operator is written.
         "class Same: $ -> $ := T => ((≤): &T -> &T -> Bool);
@@ -2158,11 +2160,11 @@ fn operators_need_an_instance() {
             ("`T` has no instance of `Ord`", "x < x"),
         ),
         (
-            "class Plus: $ -> $ := T => ((+): T -> T -> T); instance Plus(Meters);",
+            "class Plus: $ -> $ := T => ((+): T -> T ~> T); instance Plus(Meters);",
             ("`U24` has no instance of `Plus`", "Plus(Meters)"),
         ),
         (
-            "class Plus: $ -> $ := T => ((+): T -> T -> T); instance Plus(Meters) := ((+) := a => _ => a);
+            "class Plus: $ -> $ := T => ((+): T -> T ~> T); instance Plus(Meters) := ((+) := a => _ => a);
             const a := m + m;",
             (
                 "`Add` and `Plus` both have this, so the class must be named",
@@ -2170,7 +2172,7 @@ fn operators_need_an_instance() {
             ),
         ),
         (
-            "class Two: $ -> $ -> $ := A => T => ((-): T -> T -> T) × (x: A);
+            "class Two: $ -> $ -> $ := A => T => ((-): T -> T ~> T) × (x: A);
             instance Two(U8)(Meters) := ((-) := a => _ => a, x := 1); const a := m - m;",
             (
                 "nothing decides the type of this, so it must be stated",
@@ -2201,7 +2203,7 @@ fn operators_need_an_instance() {
         ),
         (
             "class Bad: $ -> $ := T => ((+): T -> T);",
-            ("expected `T -> T -> T`, found `T -> T`", "(+)"),
+            ("expected `T -> T ~> T`, found `T -> T`", "(+)"),
         ),
         (
             "class Bad: $ -> $ := T => (x: T) × ((==): &T -> &T -> T);",
@@ -2373,7 +2375,7 @@ fn generic_functions_are_computed() {
         // `T` decides where the sum wraps around.
         (
             "const x: U8 := 200; const y: U9 := 200;
-            const twice: ∀T where T is Add. T -> T := a => a + a + T::zero;",
+            const twice: ∀T where T is Add && T is Copy. T -> T := a => a + a + T::zero;",
             "twice(x) == 144 && twice(y) == 400",
         ),
         (
@@ -2478,12 +2480,12 @@ fn actions_are_joined() {
     for declaration in [
         "const a: IO(Unit) := @{};",
         "const a: Option(U8) := @{ ret 1; };",
-        "const a: ∀M where M is Monad. M(Unit) -> M(U8) := step => @{ step; step; ret 5; };",
-        "const a: ∀M where M is Monad. ∀A. ∀B. M(A) -> (A -> M(B)) -> M(B) := (>>=);",
+        "const a: ∀M where M is Monad. M(Unit) -> M(U8) := step => @{ step; ret 5; };",
+        "const a: ∀M where M is Monad. ∀A. ∀B. M(A) -> (A ~> M(B)) ~> M(B) := (>>=);",
         "const a: Bool -> IO(Unit) := b => @{ save(1); } if b else @{ ret; };",
         // The block uses the standard class, whatever this file declares.
         "class Monad: ($ -> $) -> $ := M => ((>>=): M(Unit)); const a: Option(U24) := @{ find(1) };",
-        "type State: $ -> $ -> $ := S => T => S -> T × S;
+        "type State: $ -> $ -> $ := S => T => S ~> T × S;
         instance ∀S. Monad(State(S)) := (
             pure := x => State::new(s => (x, s)),
             (>>=) := State::new(run) => next => State::new(s => {
@@ -2548,7 +2550,7 @@ fn actions_must_fit_together() {
         ("load >>= n => n", ("expected `IO(_)`, found `U24`", "n")),
         (
             "load >>= save(1)",
-            ("expected `U24 -> IO(_)`, found `IO(Unit)`", "save(1)"),
+            ("expected `U24 ~> IO(_)`, found `IO(Unit)`", "save(1)"),
         ),
         (
             "U8::from(1) >>= save",
@@ -2882,7 +2884,7 @@ fn functions_that_can_be_called_once() {
         "const a: ∀A. ∀B. A -> (A ~> B) ~> B := x => f => f(x); const b: Bool := a(())(y => y == ());",
         // The arrow of a function without a stated type can be decided later.
         "const a: Option(U8 ~> U8) := Option::some(x => x); const b: Option(U8 -> U8) := Option::some(x => x);",
-        "const a: U8 := { let f := x => x; let g: U8 ~> U8 := f; let h: U8 -> U8 := f; g(1) + h(2) };",
+        "const a: U8 := { let f := x => x; let g: U8 ~> U8 := f; g(1) }; const b: U8 := { let f := x => x; let g: U8 -> U8 := f; g(1) + g(2) };",
         "const a: (U8 ~> U8) -> U8 := f => { let g := h => h(1); g(f) };",
     ] {
         assert_problems(source, &[]);

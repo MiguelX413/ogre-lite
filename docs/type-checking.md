@@ -180,13 +180,13 @@ const third := (n: U24) => {
   ```ogre
   const ratio := (a: Int) => (b: (b: Int) where b > 0) => {
       trust b * b > 0;
-      a / (b * b)
+      a / (Int::clone(&b) * b)
   };
   ```
 - After `f(x);` or `let y := f(x);`, the rest of the block can use what the type of `f(x)` promises:
 
   ```ogre
-  const divide: (f: U8 -> U8) -> (positive: (x: U8) -> Unit where f(x) > 0) -> U8 -> U8 :=
+  const divide: (f: U8 -> U8) -> (positive: (x: U8) -> Unit where f(x) > 0) ~> U8 -> U8 :=
       f => positive => x => {
           positive(x);
           100 / f(x)
@@ -211,7 +211,7 @@ compiler, and aren't part of the finished program.
 ```ogre
 type Nats := (zero: Unit) ⨿ (next: Box(Nats));
 instance Eq(Nats);
-const plus: Nats -> Nats -> Nats := match {
+const plus: Nats -> Nats ~> Nats := match {
     Nats::zero() => b => b,
     Nats::next(Box::new(a)) => b => Nats::next(Box::new(plus(a)(b))),
 };
@@ -243,7 +243,7 @@ reached. To use the result in a claim, compute it first:
 ```ogre
 const steps: Nat -> Int := n =>
     if n <= 1 then 0
-    else if n % 2 == 0 then 1 + steps(n / 2)
+    else if Int::clone(&n) % 2 == 0 then 1 + steps(n / 2)
     else 1 + steps(3 * n + 1);
 const shown: Nat -> Int := n => {
     let count := steps(n);    # `claim steps(n) == steps(n);` would be an error
@@ -272,7 +272,9 @@ const hundredth: U24 -> U24 := n => 100 / at_least_one(n);
   arguments and results of functions: a `U8 -> U8 -> U8` can be a `U8 ~> U8 ~> U8`, and a
   `(U8 ~> U8) -> U8` can be a `(U8 -> U8) -> U8`.
 - The arrow of a closure without a stated type depends on how it is used, so
-  `Option::some(x => x)` can be an `Option(U8 ~> U8)`. It is `->` if nothing decides it.
+  `Option::some(x => x)` can be an `Option(U8 ~> U8)`. If nothing decides it, it is `~>` for a
+  closure that [can only be called once](semantics.md#giving-values-away), and `->` for others.
+- `(+)` is an `Int -> Int ~> Int` but a `U8 -> U8 -> U8`, since it takes its sides like any function.
 
 ## Products, sums and new types
 
@@ -381,7 +383,7 @@ about `1 + 1`, which is 0 in a `U1`. A call with a known width can be computed.
 
 ```ogre
 class Empty: $ -> $ := T => (empty: T);
-class Sum: (T: $) where T is Empty -> $ := T => (add: T -> T -> T);
+class Sum: (T: $) where T is Empty -> $ := T => (add: T -> T ~> T);
 
 instance Empty(U8) := (empty := 0);
 instance ∀A where A is Empty. ∀B where B is Empty. Empty(A × B) := (
@@ -408,19 +410,21 @@ proves a law by defining it:
 
 ```ogre
 class Same: $ -> $ := T =>
-    (same: T -> T -> Bool)
-    × (reflexive: (x: T) -> Unit where T::same(x)(x));
+    (same: &T -> &T -> Bool)
+    × (reflexive: (x: &T) -> Unit where T::same(x)(x));
 
 type Parity := Int;
 instance Same(Parity) := (
-    same := match { Parity::new(a) => match { Parity::new(b) => a % 2 == b % 2 } },
+    same := match {
+        Parity::new(a) => match { Parity::new(b) => Int::clone(a) % 2 == Int::clone(b) % 2 },
+    },
     reflexive := _ => (),
 );
 
 const compare: ∀T where T is Same. T -> Bool := x => {
-    T::reflexive(x);
-    claim T::same(x)(x);
-    T::same(x)(x)
+    T::reflexive(&x);
+    claim T::same(&x)(&x);
+    T::same(&x)(&x)
 };
 ```
 
@@ -458,14 +462,14 @@ that the type has:
 - `+` uses the class with `(+)`, `==` and `!=` the one with `(==)`, and `<`, `<=`, `>` and `>=`
   the one with `(<=)`. If the type has several, it's an error.
 - In a class for `T`, `(==)` and `(<=)` have the type `&T -> &T -> Bool`, and other operators
-  `T -> T -> T`. `a == b` borrows both sides by itself. A class can't have `(!=)`, `(<)`, `(>)`,
-  `(>=)`, `(&&)` or `(||)`.
+  `T -> T ~> T` or `T -> T -> T`. `a == b` borrows both sides by itself. A class can't have
+  `(!=)`, `(<)`, `(>)`, `(>=)`, `(&&)` or `(||)`.
 - The sides of `/` and `%` can have conditions in the class. `a / b` then needs a proof of them, like
   a call. In the standard file, `Div` has such a condition, and its instances include all integers:
 
   ```ogre
-  const ratio: ∀T where T is Div. T -> (b: T) where b != T::zero -> T := a => b => a / b;
-  const rest: ∀T where T is Div. T -> T -> Option(T) :=
+  const ratio: ∀T where T is Div. T -> (b: T) where b != T::zero ~> T := a => b => a / b;
+  const rest: ∀T where T is Div. T -> T ~> Option(T) :=
       a => b => if b == T::zero then Option::none() else Option::some(a % b);
   ```
 
@@ -480,7 +484,7 @@ that the type has:
 The compiler can compute the operations of every instance, so types and conditions can use them:
 
 ```ogre
-const twice: ∀T where T is Add. T -> T := x => x + x;
+const twice: ∀T where T is Add && T is Copy. T -> T := x => x + x;
 const size: U8 := 200;
 const small: U(if twice(size) == 144 then 3 else 9) := 7;    # a `U3`
 ```
@@ -549,8 +553,7 @@ The compiler never runs actions, so their results can't be used in types.
 
 ## Not checked yet
 
-- Borrowing: that a `&x` isn't used for longer than `x` exists, and that a value isn't used again
-  after it was given away, such as an `A ~> B` that is called twice.
+- That a `&x` isn't used for longer than `x` exists, or after `x` was given away.
 - Numbers with a fraction, strings and characters.
 - What `clone` gives for a product or sum, if an instance of `Clone` in one of its parts was written
   by hand and a type or a proof needs it.

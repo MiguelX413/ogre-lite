@@ -9,6 +9,7 @@ use crate::endings::Routine;
 use crate::erased::Erased;
 use crate::evaluate::Stop;
 use crate::members::Target;
+use crate::moves::{OperatorFunction, Use};
 use crate::numbers::Obligation;
 use crate::supplied::operator_name;
 use crate::value::{Environment, ForAll, Location, Value, ValueRef};
@@ -56,6 +57,9 @@ pub(crate) struct Context {
     pub(crate) assumptions: Rc<Vec<Constraint>>,
     /// Types to be worked out, with where to state them.
     pub(crate) open: Vec<(usize, Span)>,
+    /// The expressions that can run when the program does.
+    pub(crate) roots: Vec<ExprId>,
+    pub(crate) operator_functions: Vec<OperatorFunction>,
     /// Arrows to be worked out, which are `->` if nothing needs another one.
     pub(crate) open_calls: Vec<usize>,
     /// Whether this works out the type of a constant that doesn't state it.
@@ -120,6 +124,12 @@ pub(crate) struct Checker<'a> {
     pub(crate) needed: HashMap<Location, Vec<Constraint>>,
     /// The expressions that only the compiler runs.
     pub(crate) erased: Vec<Erased>,
+    /// The places of proofs, conditions and types, which don't use anything.
+    pub(crate) erased_places: HashSet<Location>,
+    /// The types of names and parts where they are used.
+    pub(crate) uses: HashMap<Location, Use>,
+    /// How often closures can be called.
+    pub(crate) closure_calls: HashMap<Location, ValueRef>,
     /// What each name in the pattern of a `let` gets a value from.
     pub(crate) let_values: HashMap<Location, Location>,
     /// Whether those have a function that might not end, for the expression being checked.
@@ -187,6 +197,9 @@ impl<'a> Checker<'a> {
             converted: HashMap::new(),
             needed: HashMap::new(),
             erased: Vec::new(),
+            erased_places: HashSet::new(),
+            uses: HashMap::new(),
+            closure_calls: HashMap::new(),
             let_values: HashMap::new(),
             endless_values: HashMap::new(),
             promises_of_defaults: HashMap::new(),
@@ -222,6 +235,7 @@ impl<'a> Checker<'a> {
     }
     pub(crate) fn finish_expression(mut self, root: ExprId) -> Checked {
         self.isolated(MAIN, None, root, |checker| {
+            checker.context.roots.push(root);
             checker.infer(root);
         });
         self.finish()
@@ -446,6 +460,7 @@ impl<'a> Checker<'a> {
         let outer = std::mem::replace(&mut self.context, context);
         let result = check(self);
         self.settle();
+        self.check_moves();
         self.close_types();
         self.check_spelling();
         if self.context.steps > MAX_STEPS {
@@ -569,6 +584,7 @@ impl<'a> Checker<'a> {
             return self.type_value(annotation.ty).1;
         }
         self.context.is_unstated = true;
+        self.context.roots.push(binding.initializer);
         let ty = self.infer(binding.initializer);
         self.require_clear(&ty);
         ty
@@ -619,12 +635,14 @@ impl<'a> Checker<'a> {
                     head(declaration),
                     |checker| match declaration {
                         Declaration::Const(binding) | Declaration::Type(binding) => {
+                            checker.context.roots.push(binding.initializer);
                             checker.check(binding.initializer, &ty);
                         }
                         Declaration::Class(binding) => {
                             checker.check_class(id, binding.initializer, &ty);
                         }
                         Declaration::Instance(binding) => {
+                            checker.context.roots.push(binding.initializer);
                             checker.check_instance(id, binding.pattern, Some(binding.initializer));
                         }
                         Declaration::Inherited(inherited) => {

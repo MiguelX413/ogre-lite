@@ -97,6 +97,38 @@ checking](type-checking.md) lists what the compiler checks so far.
   `new`, so a case can't have that name.
 - Parts and cases can be reached through the wrapper: `start.x`, `Option::some(5)`.
 
+## Giving values away
+
+- Passing, returning or naming a value gives it away. After that, it's an error to use it again. If
+  only some branches of an `if` or `match` give it away, it's gone after all of them.
+- Types with the class `Copy` are the exception: their values are copied instead. Numbers with a fixed
+  size have it, and so does everything borrowed. An `Int`, a `Nat`, a function, an action and a `T`
+  that could be anything don't.
+- `p.x` can be given away by itself. The other parts of `p` can still be used, but not `p`.
+- What only the compiler runs doesn't count: types, conditions, claims and proofs.
+- A constant, a name after `∀`, and an argument that the type of the result depends on are known when
+  compiling. They can be used any number of times.
+
+```ogre
+const wrong: Int -> Int := n => n + n;    # error: the left side takes `n`
+const double: Int -> Int := n => Int::clone(&n) + n;
+```
+
+- A function takes what it uses from outside. Write `let r := &x;` and use `r` in the function if it
+  should only look at `x`. A closure or `match` that is called right where it is written takes nothing.
+- Calling an `A -> B` only looks at it, so a `&(A -> B)` can be called too. Calling an `A ~> B`
+  gives it away.
+- A function that gives away what it took from outside can only be called once. That goes for most
+  functions with several arguments, unless the first ones can be copied:
+
+  ```ogre
+  const pair: ∀A. ∀B. A -> B ~> A × B := x => y => (x, y);
+  const pair_often: ∀A where A is Copy. ∀B. A -> B -> A × B := x => y => (x, y);
+  const compose: (U8 -> U8) -> (U8 -> U8) ~> U8 -> U8 := f => g => x => f(g(x));
+  ```
+- Running an action gives it away. To repeat one, pass a function that makes it. An `@{ }` takes
+  what it uses from outside, unless it is a step of another one.
+
 ## Borrowing
 
 - `&x` borrows `x`: whoever gets it can look at the value without taking it. Its type is `&T`, which
@@ -111,8 +143,8 @@ checking](type-checking.md) lists what the compiler checks so far.
       List::more(_, Box::new(rest)) => 1 + length(rest),    # `rest` is a `&List(T)`
   };
   ```
-- Comparisons only look at their sides, so either one can be borrowed. `a == b` works the same for a
-  `T` and a `&T`.
+- Comparisons only look at their sides, while other operators take them. Either side can be
+  borrowed: `a == b` works the same for a `T` and a `&T`.
 - `*x` copies the value that `x` borrows. It needs the class `Copy`, which numbers with a fixed size
   have: if `n` is a `&U8`, then `*n + 1` is a `U8`.
 - Other types can have `Clone`. `T::clone(&x)` makes a copy that can need more memory, such as that of a
@@ -149,7 +181,7 @@ checking](type-checking.md) lists what the compiler checks so far.
 - A class can require another one: `class Ord: (T: $) where T is Eq -> $ := ...;`.
 - `T is Num` is a `Bool`, true when `T` has an instance of `Num`. It is known at compile
   time. Where it is known to be true, the class's operations work on `T`, as in
-  `∀T where T is Num. T -> T -> T`.
+  `∀T where T is Num. T -> T ~> T`.
 - `T::zero` reaches a member. If several classes of `T` have one, name the class:
   `Add(T)::zero`.
 - The standard file has the classes `Add`, `Sub`, `Mul`, `Num`, `Div`, `Eq`, `Ord` and `Clone`, with
@@ -218,7 +250,7 @@ const add_zero: ∀T where T is Add. T -> T := x => T::zero + x;
 ```ogre
 class Monad: ($ -> $) -> $ := M =>
     (pure: ∀A. A -> M(A))
-    × ((>>=): ∀A. ∀B. M(A) -> (A -> M(B)) -> M(B));
+    × ((>>=): ∀A. ∀B. M(A) -> (A ~> M(B)) ~> M(B));
 
 instance Monad(Option) := (
     pure := x => Option::some(x),

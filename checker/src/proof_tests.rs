@@ -213,12 +213,12 @@ fn conditions_in_generic_types_use_the_classes_of_their_names() {
             1,
         ),
         (
-            "∀T where T is Ord. (a: T) -> (b: T) -> (m: T) where b <= m",
+            "∀T where T is Ord. (a: T) -> (b: T) ~> (m: T) where b <= m",
             "a => b => { first(b); if b <= a then a else b }",
             0,
         ),
         (
-            "∀T where T is Ord. (a: T) -> (b: T) -> (m: T) where b <= m",
+            "∀T where T is Ord. (a: T) -> (b: T) ~> (m: T) where b <= m",
             "a => b => if b <= a then a else b",
             1,
         ),
@@ -247,7 +247,7 @@ fn conditions_in_generic_types_use_the_classes_of_their_names() {
 const NUMBERS: &str = "
     type Nats := (zero: Unit) ⨿ (next: Box(Nats));
     instance Eq(Nats);
-    const plus: Nats -> Nats -> Nats := match {
+    const plus: Nats -> Nats ~> Nats := match {
         Nats::zero() => b => b,
         Nats::next(Box::new(a)) => b => Nats::next(Box::new(plus(a)(b))),
     };
@@ -412,7 +412,7 @@ fn proofs_end_through_instances_too() {
             "instance Add(Tree) := ((+) := a => b => match {
                 (Tree::leaf(x), Tree::leaf(y)) => Tree::leaf(x + y),
                 (Tree::node(Box::new(x), Box::new(y)), Tree::node(Box::new(z), Box::new(w))) => Tree::node(Box::new(x + z), Box::new(y + w)),
-                _ => a }(a, b), zero := Tree::leaf(0));
+                (x, _) => x }(a, b), zero := Tree::leaf(0));
             const f: Tree -> Fact := t => lemma(Tree::size(t + t)); instance Good(Tree) := (size := _ => 1, proof := _ => ());",
             None,
         ),
@@ -444,7 +444,7 @@ fn anything_is_proven_where_the_code_cannot_be_reached() {
 
 /// A class whose laws are about its own operation, and the ways to define it below.
 const SAME: &str = "
-    class Same: $ -> $ := T => (same: T -> T -> Bool)
+    class Same: $ -> $ := T => (same: T -> T ~> Bool)
         × (reflexive: (x: T) -> Unit where T::same(x)(x))
         × (symmetric: (a: T) -> (b: T) where T::same(a)(b) -> Unit where T::same(b)(a));";
 
@@ -534,12 +534,12 @@ fn laws_can_be_used_wherever_the_class_is_known() {
         ("const f: ∀T where T is Same. (x: T) -> Unit where T::same(x)(x) := x => T::reflexive(x);", 0),
         ("const f: ∀T where T is Same. (x: T) -> Unit where T::same(x)(x) := _ => ();", 1),
         (
-            "const f: ∀T where T is Same. T -> T -> Unit := a => b =>
+            "const f: ∀T where T is Same. T -> T ~> Unit := a => b =>
                 if T::same(a)(b) then { T::symmetric(a)(b); claim T::same(b)(a); } else ();",
             0,
         ),
         (
-            "const f: ∀T where T is Same. T -> T -> Unit := a => b => { T::symmetric(a)(b); };",
+            "const f: ∀T where T is Same. T -> T ~> Unit := a => b => { T::symmetric(a)(b); };",
             1,
         ),
         (
@@ -560,7 +560,7 @@ fn classes_can_name_their_operations_in_laws() {
     let classes = "
         class Equal: $ -> $ := T => ((==): &T -> &T -> Bool) × (reflexive: (x: &T) -> Unit where x == x);
         class Less: (T: $) where T is Equal -> $ := T =>
-            (less: T -> T -> Bool) × (equal: (a: T) -> (b: T) where a == b -> Unit where less(a)(b));
+            (less: T -> T ~> Bool) × (equal: (a: T) -> (b: T) where a == b -> Unit where less(a)(b));
         type Mod := Int;
         const same: &Mod -> &Mod -> Bool := match { Mod::new(a) => match { Mod::new(b) => Int::clone(a) % 2 == Int::clone(b) % 2 } };
         instance Equal(Mod) := ((==) := same, reflexive := _ => ());";
@@ -1130,8 +1130,8 @@ fn trust_can_be_a_warning() {
 }
 
 const MATCHES: &str = "class Matches: $ -> $ := T =>
-    (same: T -> T -> Bool)
-    × (differ: T -> T -> Bool := a => b => !same(a)(b))
+    (same: T -> T ~> Bool)
+    × (differ: T -> T ~> Bool := a => b => !same(a)(b))
     × (reflexive: (x: T) -> Unit where T::same(x)(x) := _ => ())
     × (symmetric: (a: T) -> (b: T) where T::same(a)(b) -> Unit where T::same(b)(a) := _ => _ => ());
 ";
@@ -1546,8 +1546,8 @@ fn code_that_runs_can_go_on_forever() {
         // The result of something that ended can be relied on.
         "const f: U8 -> U8 := n => if odd(n) then { let x := odd(n); claim x == x; 1 } else 2;",
         "const g: (x: Bool) -> (r: Bool) where r == x := x => x; const f: U8 -> Bool := n => g(odd(n));",
-        "const f: (U8 -> Bool) -> U8 -> U8 := g => n => { let h := g; claim h(n) == g(n); 1 };",
-        "const sum: Nat -> Int := n => if n == 0 then 0 else n + sum(Nat::from(n - 1));
+        "const f: (U8 -> Bool) -> U8 ~> U8 := g => n => { let h := g; claim h(n) == g(n); 1 };",
+        "const sum: Nat -> Int := n => if n == 0 then 0 else sum(Nat::from(Int::clone(&n) - 1)) + n;
         const f: Unit := { claim sum(3) == 6; };",
         "const Row: $ -> Nat -> $ := T => n => if n == 0 then Unit else T × Row(T)(Nat::from(n - 1));
         const a: Row(U8)(2) := (1, (2, ()));",
@@ -1696,22 +1696,22 @@ fn operations_can_be_functions_if_they_always_work() {
 
 /// Classes with `/` or `%`, where the divisor can have a condition or not.
 const DIVISION: &str = "
-    const halve: ∀T where T is Div. T -> (b: T) where b != T::zero -> T := a => b => a / b;
-    const safe: ∀T where T is Div. T -> T -> Option(T) := a => b =>
+    const halve: ∀T where T is Div. T -> (b: T) where b != T::zero ~> T := a => b => a / b;
+    const safe: ∀T where T is Div. T -> T ~> Option(T) := a => b =>
         if b == T::zero then Option::none() else Option::some(a % b);
-    const fn: ∀T where T is Div. T -> (b: T) where b != T::zero -> T := (/);
+    const fn: ∀T where T is Div. T -> (b: T) where b != T::zero ~> T := (/);
     const one: U8 := halve(8)(2);
     const size: U(halve(8)(2)) := 7;
     type Meters := U8;
     instance Add(Meters); instance Sub(Meters); instance Mul(Meters); instance Num(Meters); instance Eq(Meters);
     instance Div(Meters);
     const m: Meters -> Meters := a => a / Meters::new(2);
-    class Over: $ -> $ := T => ((/): T -> T -> T);
+    class Over: $ -> $ := T => ((/): T -> T ~> T);
     type Path := U8;
     instance Over(Path) := ((/) := a => b => a);
-    const join: Path -> Path -> Path := a => b => a / b;
-    class Cut: $ -> $ := T => (size: T -> Nat) × ((%): (a: T) -> (b: T) where T::size(b) < T::size(a) -> T);
-    const cut: ∀T where T is Cut. (a: T) -> (b: T) where T::size(b) < T::size(a) -> T := a => b => a % b;";
+    const join: Path -> Path ~> Path := a => b => a / b;
+    class Cut: $ -> $ := T => (size: T -> Nat) × ((%): (a: T) -> (b: T) where T::size(b) < T::size(a) ~> T);
+    const cut: ∀T where T is Cut. (a: T) -> (b: T) where T::size(b) < T::size(a) ~> T := a => b => a % b;";
 
 #[test]
 fn classes_say_which_divisors_work() {
@@ -1752,7 +1752,7 @@ fn classes_say_which_divisors_work() {
         ),
         (
             "class Wrong: $ -> $ := T => ((/): T -> U8 -> T);",
-            "expected `T -> T -> T`, found `T -> U8 -> T`".to_owned(),
+            "expected `T -> T ~> T`, found `T -> U8 -> T`".to_owned(),
         ),
     ] {
         let source = format!("{DIVISION} {source}");

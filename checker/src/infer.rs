@@ -144,6 +144,7 @@ impl Checker<'_> {
     /// since operations work on the type under them.
     fn inferred(&mut self, id: ExprId, ty: ValueRef) -> ValueRef {
         let ty = self.instantiate(id, ty);
+        self.note_use(id, &ty);
         self.note_member(self.at(id), &ty);
         self.note_by_type(id, &ty);
         if self.needed.contains_key(&self.at(id)) {
@@ -360,6 +361,7 @@ impl Checker<'_> {
         self.note_recursion(callee, argument);
         let ty = self.infer(callee);
         let ty = self.look(&ty, self.span(callee));
+        let ty = self.called(ty);
         match &*ty {
             Value::Function {
                 parameter, result, ..
@@ -404,6 +406,18 @@ impl Checker<'_> {
                 Rc::new(Value::Unknown)
             }
         }
+    }
+    /// The type of a function behind a `&`, if that can be called without taking the function.
+    fn called(&mut self, ty: ValueRef) -> ValueRef {
+        if !matches!(*ty, Value::Borrow(_)) {
+            return ty;
+        }
+        let inner = self.unborrowed(&ty);
+        let many = Rc::new(Value::Calls(Calls::Many));
+        let can_be_called = inner
+            .parameter()
+            .is_some_and(|(calls, _)| self.unify(calls, &many));
+        if can_be_called { inner } else { ty }
     }
     /// Requires the compiler to know what it has to about an argument.
     fn require_argument(&mut self, parameter: &ValueRef, argument: ExprId, result: &ValueRef) {

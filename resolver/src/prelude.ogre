@@ -17,7 +17,7 @@ type Box: $ -> $ := T => T;
 /// Types whose actions `@{ }` can join. `pure` gives a value without doing anything, and
 /// `>>=` passes the result of an action to a function that returns the next one.
 class Monad: ($ -> $) -> $ :=
-    M => (pure: ∀A. A -> M(A)) × ((>>=): ∀A. ∀B. M(A) -> (A -> M(B)) -> M(B));
+    M => (pure: ∀A. A -> M(A)) × ((>>=): ∀A. ∀B. M(A) -> (A ~> M(B)) ~> M(B));
 
 # Joining stops at the first `none`.
 instance Monad(Option) := (
@@ -32,20 +32,20 @@ instance Monad(Option) := (
 instance Monad(IO);
 
 /// Types with `+`. Adding `zero` changes nothing.
-class Add: $ -> $ := T => ((+): T -> T -> T) × (zero: T);
+class Add: $ -> $ := T => ((+): T -> T ~> T) × (zero: T);
 
 /// Types with `-`.
-class Sub: $ -> $ := T => ((-): T -> T -> T);
+class Sub: $ -> $ := T => ((-): T -> T ~> T);
 
 /// Types with `*`. Multiplying by `one` changes nothing.
-class Mul: $ -> $ := T => ((*): T -> T -> T) × (one: T);
+class Mul: $ -> $ := T => ((*): T -> T ~> T) × (one: T);
 
 /// Types that work like numbers.
 class Num: (T: $) where T is Add && T is Sub && T is Mul -> $ := _ => Unit;
 
 /// Types with `/` and `%`. Neither works for a divisor that is `zero`.
 class Div: (T: $) where T is Num && T is Eq -> $ :=
-    T => ((/): T -> (b: T) where b != T::zero -> T) × ((%): T -> (b: T) where b != T::zero -> T);
+    T => ((/): T -> (b: T) where b != T::zero ~> T) × ((%): T -> (b: T) where b != T::zero ~> T);
 
 /// Types whose values can be copied with `T::clone(&x)`, which can need more memory. Products and
 /// sums have it if all their parts do.

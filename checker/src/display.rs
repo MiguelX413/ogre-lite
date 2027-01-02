@@ -313,7 +313,7 @@ impl Checker<'_> {
             }
         }
     }
-    fn name_text(&self, name: crate::value::Location) -> &str {
+    pub(crate) fn name_text(&self, name: crate::value::Location) -> &str {
         match self.kind(name) {
             ExprKind::Name(name) => name.text,
             _ => "_",

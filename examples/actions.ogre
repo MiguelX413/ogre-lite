@@ -13,6 +13,7 @@ const join: Text -> Text -> Text := missing();
 
 
 # --- An action is an ordinary value. Naming or passing it doesn't run it. ---
+# A constant makes a new one wherever it is named.
 
 const greet: Text -> IO(Unit) := name => print(join("Hello, ")(name));
 
@@ -107,10 +108,11 @@ const add_both: Option(U24) -> Option(U24) -> Option(U24) := a => b => @{
 const add_both_again: Option(U24) -> Option(U24) -> Option(U24) :=
     a => b => a >>= x => b >>= y => Option::pure(x + y);
 
-# This works for IO, Option and every other Monad.
-const run_twice: ∀M where M is Monad. M(Unit) -> M(Unit) := action => @{
-    action;
-    action
+# This works for IO, Option and every other Monad. Running an action uses it up, so this takes a
+# function that makes one each time.
+const run_twice: ∀M where M is Monad. (Unit -> M(Unit)) -> M(Unit) := make => @{
+    make();
+    make()
 };
 
 
@@ -121,7 +123,7 @@ const main: IO(Unit) := @{
     report(true);
     let size <- ask_area;
     countdown(size);
-    run_twice(print("bye"))
+    run_twice(() => print("bye"))
 };
 
 
