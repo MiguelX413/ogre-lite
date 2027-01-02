@@ -6,16 +6,21 @@
 //!
 //! A function takes the values that it captures. If it gives one of them away when it is called,
 //! it can only be called once.
+//!
+//! A borrowed value can't be used once the value behind it was given away, or outside the block or
+//! function that the value belongs to. Its type says what it borrows, as `lifetimes.rs` describes.
+//! The types of functions and actions don't, so anything that went into one counts.
 
 use crate::classes::Constraint;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
 use crate::entailment::Answer;
+use crate::lifetimes::Flows;
 use crate::members::Target;
 use crate::value::{Location, Value, ValueRef};
 use ast::{BinaryOp, Calls, ExprId, ExprKind, StmtId, StmtKind, UnaryOp};
 use resolver::Definition;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use syntax::Span;
 
@@ -51,16 +56,41 @@ struct Place {
     parts: Vec<usize>,
 }
 
+/// The `&`s whose values something can borrow.
+type Held = BTreeSet<ExprId>;
+
+/// A value that an `&` borrows.
+#[derive(Debug)]
+struct Loan {
+    /// This is `None` for a value without a name.
+    place: Option<Place>,
+    /// The block or function that the value belongs to.
+    scope: usize,
+}
+
+/// A local name.
+#[derive(Debug)]
+struct Local {
+    /// How many functions are around it.
+    depth: usize,
+    scope: usize,
+    /// What the functions and actions in its value borrow.
+    held: Held,
+}
+
 /// A value from outside a function that the function uses.
 #[derive(Debug)]
 struct Capture {
     place: Place,
     span: Span,
     is_copied: bool,
+    held: Held,
 }
 
+/// A function or an action around an expression.
 #[derive(Debug, Default)]
 struct Function {
+    scope: usize,
     captures: Vec<Capture>,
     /// The first capture that a call gives away.
     gives_away: Option<(Location, Span)>,
@@ -68,13 +98,22 @@ struct Function {
 
 #[derive(Debug, Default)]
 struct Moves {
+    flows: Flows,
     /// The functions around an expression, from the outside in.
     functions: Vec<Function>,
-    /// How many functions are around each local name.
-    depths: HashMap<Location, usize>,
+    locals: HashMap<Location, Local>,
     /// The parts of each name that were given away.
     gone: HashMap<Location, Vec<Vec<usize>>>,
+    loans: HashMap<ExprId, Loan>,
+    /// The innermost block or function here. Those inside it have higher numbers.
+    scope: usize,
+    /// How many of them there were so far.
+    scopes: usize,
+    /// The block that `ret` leaves here, and what its results borrow.
+    returned: (usize, Held),
+    /// The names and `&`s that have a problem already.
     reported: HashSet<Location>,
+    reported_loans: HashSet<ExprId>,
 }
 
 impl Moves {
@@ -84,6 +123,10 @@ impl Moves {
             gone.iter()
                 .any(|gone| gone.starts_with(&place.parts) || place.parts.starts_with(gone))
         })
+    }
+    fn enter(&mut self) -> usize {
+        self.scopes += 1;
+        std::mem::replace(&mut self.scope, self.scopes)
     }
 }
 
@@ -137,8 +180,16 @@ impl Checker<'_> {
                     self.report(DiagnosticKind::OperatorGivesAway, span);
                 }
             }
-            for root in roots {
-                self.walk(&mut Moves::default(), root, Mode::Take);
+            let mut moves = Moves {
+                flows: Flows::new(&self.context.flows),
+                ..Moves::default()
+            };
+            for root in &roots {
+                self.walk(&mut moves, *root, Mode::Take);
+            }
+            if let Some(root) = roots.first().filter(|_| !self.has_failed()) {
+                let borrows = moves.loans.keys().copied().collect();
+                self.check_lifetimes(&moves.flows, &borrows, self.span(*root));
             }
         }
         for calls in std::mem::take(&mut self.context.open_calls) {
@@ -156,7 +207,7 @@ impl Checker<'_> {
     fn is_copied(&mut self, used: &Use) -> bool {
         let ty = self.unconstrained(&used.ty);
         if let Value::Integer { .. }
-        | Value::Borrow(_)
+        | Value::Borrow { .. }
         | Value::Meta(_)
         | Value::Unknown
         | Value::Later
@@ -178,18 +229,80 @@ impl Checker<'_> {
         answer != Answer::No
     }
 
-    fn walk(&mut self, moves: &mut Moves, id: ExprId, mode: Mode) {
+    /// What the functions and actions in the value of an expression borrow. The rest is in its type.
+    fn walk(&mut self, moves: &mut Moves, id: ExprId, mode: Mode) -> Held {
         if self.erased_places.contains(&self.at(id)) {
+            return Held::new();
+        }
+        let held = crate::grow(|| self.walk_inner(moves, id, mode));
+        let hides = held.is_empty() || self.can_hide(id);
+        if hides { held } else { Held::new() }
+    }
+    fn can_hide(&mut self, id: ExprId) -> bool {
+        let ty = self.types.get(&self.at(id)).cloned();
+        ty.is_none_or(|ty| self.can_hide_borrows(&ty))
+    }
+    /// Everything that the value of an expression borrows.
+    fn all_held(&mut self, moves: &mut Moves, id: ExprId, mut held: Held) -> Held {
+        if let Some(ty) = self.types.get(&self.at(id)).cloned() {
+            self.add_borrowed(moves, &ty, &mut held);
+        }
+        held
+    }
+    fn add_borrowed(&mut self, moves: &mut Moves, ty: &ValueRef, held: &mut Held) {
+        if moves.loans.is_empty() {
             return;
         }
-        crate::grow(|| self.walk_inner(moves, id, mode));
-    }
-    fn walk_all(&mut self, moves: &mut Moves, ids: &[ExprId]) {
-        for id in ids {
-            self.walk(moves, *id, Mode::Take);
+        for region in self.regions(ty) {
+            let borrows = moves.flows.borrows(region);
+            held.extend(borrows.iter().filter(|id| moves.loans.contains_key(id)));
         }
     }
-    fn walk_inner(&mut self, moves: &mut Moves, id: ExprId, mode: Mode) {
+    /// Checks expressions whose values are used together, after the last one is there. Returns
+    /// what each of them borrows, and the same without what their types say.
+    fn walk_all(&mut self, moves: &mut Moves, ids: &[(ExprId, Mode)]) -> (Held, Held) {
+        let (mut all, mut hidden) = (Held::new(), Held::new());
+        let mut each = Vec::with_capacity(ids.len());
+        for (id, mode) in ids {
+            let held = self.walk(moves, *id, *mode);
+            hidden.extend(&held);
+            each.push((*id, self.all_held(moves, *id, held)));
+        }
+        for (id, held) in each {
+            self.check_gone(moves, &held, self.span(id));
+            all.extend(held);
+        }
+        (all, hidden)
+    }
+    /// Reports a borrowed value that is used after the value behind it was given away.
+    fn check_gone(&mut self, moves: &mut Moves, held: &Held, span: Span) {
+        for id in held {
+            if let Some(Loan {
+                place: Some(place), ..
+            }) = moves.loans.get(id)
+                && moves.is_gone(place)
+            {
+                let name = self.name_text(place.name).to_owned();
+                if moves.reported_loans.insert(*id) {
+                    self.report(DiagnosticKind::BorrowedGone { name }, span);
+                }
+            }
+        }
+    }
+    /// Reports a borrowed value that leaves the block or function that the value behind it is in.
+    fn check_leaving(&mut self, moves: &mut Moves, held: &Held, scope: usize, span: Span) {
+        for id in held {
+            if let Some(loan) = moves.loans.get(id)
+                && loan.scope >= scope
+                && moves.reported_loans.insert(*id)
+            {
+                let place = loan.place.as_ref();
+                let name = place.map(|place| self.name_text(place.name).to_owned());
+                self.report(DiagnosticKind::BorrowedTooLong { name }, span);
+            }
+        }
+    }
+    fn walk_inner(&mut self, moves: &mut Moves, id: ExprId, mode: Mode) -> Held {
         let kind = self.kind(self.at(id));
         // Anything but a name or a part makes a new value, even if that is only looked at.
         let is_place = matches!(
@@ -204,34 +317,51 @@ impl Checker<'_> {
         match kind {
             ExprKind::Name(_) | ExprKind::Member { .. } => {
                 if let Some(place) = self.place_of(id) {
-                    self.use_place(moves, &place, id, mode);
+                    self.use_place(moves, &place, id, mode)
                 } else if let ExprKind::Member { base, .. } = self.kind(self.at(id)) {
-                    self.walk(moves, *base, Mode::Take);
+                    self.walk(moves, *base, Mode::Take)
+                } else {
+                    Held::new()
                 }
             }
             ExprKind::Group { expression, .. } => self.walk(moves, *expression, mode),
             ExprKind::Named { value, .. } => self.walk(moves, *value, Mode::Take),
-            ExprKind::Tuple { elements, .. } => self.walk_all(moves, elements),
-            ExprKind::Unary { op, operand, .. } => {
-                let is_borrowed = *op == UnaryOp::Borrow;
-                let mode = if is_borrowed { Mode::Look } else { Mode::Take };
-                self.walk(moves, *operand, mode);
+            ExprKind::Tuple { elements, .. } => {
+                let elements: Vec<_> = elements.iter().map(|id| (*id, Mode::Take)).collect();
+                self.walk_all(moves, &elements).1
             }
+            ExprKind::Unary {
+                op: UnaryOp::Borrow,
+                operand,
+                ..
+            } => {
+                let held = self.walk(moves, *operand, Mode::Look);
+                self.add_loan(moves, id, *operand);
+                held
+            }
+            ExprKind::Unary { operand, .. } => self.walk(moves, *operand, Mode::Take),
             ExprKind::Binary {
-                op, left, right, ..
+                op: BinaryOp::AndAnd | BinaryOp::OrOr,
+                left,
+                right,
+                ..
             } => {
                 self.walk(moves, *left, Mode::Take);
-                if let BinaryOp::AndAnd | BinaryOp::OrOr = op {
-                    self.walk_branches(moves, &[Some(*right), None], Mode::Take);
-                } else {
-                    self.walk(moves, *right, Mode::Take);
-                }
+                self.walk_branches(moves, &[Some(*right), None], |checker, moves, right| {
+                    checker.walk(moves, right, Mode::Take)
+                })
+            }
+            ExprKind::Binary { left, right, .. } => {
+                self.walk_all(moves, &[(*left, Mode::Take), (*right, Mode::Take)])
+                    .0
             }
             ExprKind::CompareChain { first, links } => {
-                self.walk(moves, *first, Mode::Look);
-                for link in links {
-                    self.walk(moves, link.next, Mode::Look);
-                }
+                let links = links.iter().map(|link| link.next);
+                let sides: Vec<_> = std::iter::once(*first)
+                    .chain(links)
+                    .map(|side| (side, Mode::Look))
+                    .collect();
+                self.walk_all(moves, &sides).0
             }
             ExprKind::If {
                 condition,
@@ -241,40 +371,76 @@ impl Checker<'_> {
             } => {
                 self.walk(moves, *condition, Mode::Take);
                 let otherwise = else_branch.as_ref().map(|branch| branch.expression);
-                self.walk_branches(moves, &[Some(*then_branch), otherwise], mode);
+                let branches = [Some(*then_branch), otherwise];
+                self.walk_branches(moves, &branches, |checker, moves, branch| {
+                    checker.walk(moves, branch, mode)
+                })
             }
             ExprKind::Call { callee, argument } => self.walk_call(moves, *callee, *argument, mode),
-            ExprKind::Closure { .. } | ExprKind::Match { .. } => {
-                let used = self.walk_function(moves, |checker, moves| {
-                    checker.walk_cases(moves, id, Mode::Take);
-                });
-                if let Some((name, span)) = used
-                    && let Some(calls) = self.closure_calls.get(&self.at(id)).cloned()
-                    && !self.can_be_once(&calls)
-                {
-                    let kind = DiagnosticKind::GivesAway {
-                        name: self.name_text(name).to_owned(),
-                        function: self.start_of(id),
-                    };
-                    self.report(kind, span);
-                }
-            }
+            ExprKind::Closure { .. } | ExprKind::Match { .. } => self.walk_closure(moves, id),
             ExprKind::Block {
-                marker,
+                marker: None,
                 statements,
                 tail,
                 ..
+            } => self.walk_block(moves, statements, *tail, mode),
+            ExprKind::Block {
+                statements, tail, ..
             } => {
-                if marker.is_some() && mode != Mode::Step {
-                    // An action can only run once, so it can give away anything.
-                    self.walk_function(moves, |checker, moves| {
-                        checker.walk_block(moves, statements, *tail, Mode::Step);
-                    });
-                } else {
-                    self.walk_block(moves, statements, *tail, mode);
+                if mode == Mode::Step {
+                    return self.walk_steps(moves, id, statements, *tail);
                 }
+                // An action can only run once, so it can give away anything.
+                let (held, _) = self.walk_function(moves, |checker, moves| {
+                    checker.walk_steps(moves, id, statements, *tail);
+                });
+                held
             }
-            _ => {}
+            _ => Held::new(),
+        }
+    }
+    fn walk_closure(&mut self, moves: &mut Moves, id: ExprId) -> Held {
+        let (held, used) = self.walk_function(moves, |checker, moves| {
+            let scope = moves.scope;
+            checker.walk_cases(moves, id, Mode::Take, &Held::new(), Some(scope));
+        });
+        if let Some((name, span)) = used
+            && let Some(calls) = self.closure_calls.get(&self.at(id)).cloned()
+            && !self.can_be_once(&calls)
+        {
+            let kind = DiagnosticKind::GivesAway {
+                name: self.name_text(name).to_owned(),
+                function: self.start_of(id),
+            };
+            self.report(kind, span);
+        }
+        held
+    }
+    /// Remembers what an `&` borrows. Constants last forever, and so does what only the compiler
+    /// knows.
+    fn add_loan(&mut self, moves: &mut Moves, id: ExprId, operand: ExprId) {
+        let mut origin = self.without_parentheses(operand);
+        while let ExprKind::Member { base, .. } = self.kind(self.at(origin)) {
+            origin = self.without_parentheses(*base);
+        }
+        let is_name = matches!(
+            self.kind(self.at(origin)),
+            ExprKind::Name(_) | ExprKind::Associated { .. }
+        );
+        let place = self.place_of(operand);
+        let local = place
+            .as_ref()
+            .and_then(|place| moves.locals.get(&place.name));
+        let scope = match (local, moves.functions.last()) {
+            (None, _) if is_name => return,
+            (None, _) => moves.scope,
+            // The function has the value now.
+            (Some(local), Some(function)) if local.depth < moves.functions.len() => function.scope,
+            (Some(local), _) => local.scope,
+        };
+        // Something that was given away has its own problem.
+        if !place.as_ref().is_some_and(|place| moves.is_gone(place)) {
+            moves.loans.insert(id, Loan { place, scope });
         }
     }
     fn walk_block(
@@ -283,34 +449,110 @@ impl Checker<'_> {
         statements: &[StmtId],
         tail: Option<ExprId>,
         mode: Mode,
-    ) {
+    ) -> Held {
+        let outer = moves.enter();
+        for statement in statements {
+            self.walk_statement(moves, *statement);
+        }
+        let mut held = Held::new();
+        if let Some(tail) = tail {
+            held = self.walk(moves, tail, mode);
+            let all = self.all_held(moves, tail, held.clone());
+            self.check_leaving(moves, &all, moves.scope, self.span(tail));
+        }
+        moves.scope = outer;
+        held
+    }
+    fn walk_statement(&mut self, moves: &mut Moves, statement: StmtId) {
+        match self.statement(self.context.file, statement) {
+            StmtKind::Let(binding) => {
+                let held = self.walk(moves, binding.initializer, Mode::Take);
+                self.enter_names(moves, binding.pattern, &held);
+            }
+            StmtKind::Expression { expression, .. } => {
+                self.walk(moves, *expression, Mode::Take);
+            }
+            _ => {}
+        }
+    }
+    /// Checks the inside of an `@{ }`. The steps of an `IO` run one after the other. Any other
+    /// action can keep a step and run it after the block, together with the ones that follow.
+    fn walk_steps(
+        &mut self,
+        moves: &mut Moves,
+        id: ExprId,
+        statements: &[StmtId],
+        tail: Option<ExprId>,
+    ) -> Held {
+        let outer = moves.enter();
+        let outer_returned = std::mem::replace(&mut moves.returned, (moves.scope, Held::new()));
+        let mut steps = Vec::new();
         for statement in statements {
             match self.statement(self.context.file, *statement) {
-                StmtKind::Let(binding) => {
-                    self.walk(moves, binding.initializer, Mode::Take);
-                    self.enter_names(moves, binding.pattern);
-                }
                 StmtKind::Bind(binding) => {
-                    self.walk(moves, binding.initializer, Mode::Step);
-                    self.enter_names(moves, binding.pattern);
+                    let held = self.walk(moves, binding.initializer, Mode::Step);
+                    self.enter_names(moves, binding.pattern, &held);
+                    steps.push((binding.initializer, held));
                 }
-                StmtKind::Expression { expression, .. } => self.walk(moves, *expression, mode),
+                StmtKind::Expression { expression, .. } => {
+                    let held = self.walk(moves, *expression, Mode::Step);
+                    steps.push((*expression, held));
+                }
                 StmtKind::Return {
                     value: Some(value), ..
-                } => self.walk(moves, *value, Mode::Take),
-                _ => {}
+                } => {
+                    let held = self.walk(moves, *value, Mode::Take);
+                    let all = self.all_held(moves, *value, held.clone());
+                    self.check_leaving(moves, &all, moves.returned.0, self.span(*value));
+                    moves.returned.1.extend(held);
+                }
+                _ => self.walk_statement(moves, *statement),
             }
         }
         if let Some(tail) = tail {
-            self.walk(moves, tail, mode);
+            let held = self.walk(moves, tail, Mode::Step);
+            steps.push((tail, held));
         }
+        let ty = self.types.get(&self.at(id)).cloned();
+        let result = ty.and_then(|ty| match &*self.unconstrained(&ty) {
+            Value::Io(result) => Some(Rc::clone(result)),
+            _ => None,
+        });
+        let (_, mut held) = std::mem::replace(&mut moves.returned, outer_returned);
+        let last = tail.and_then(|_| steps.pop());
+        if let Some(result) = &result {
+            // The steps are over, so only the result of the last one matters.
+            if let Some((tail, step)) = last {
+                if self.can_hide_borrows(result) {
+                    held.extend(step);
+                }
+                let mut all = held.clone();
+                self.add_borrowed(moves, result, &mut all);
+                self.check_leaving(moves, &all, moves.scope, self.span(tail));
+            }
+        } else {
+            for (step, hidden) in steps.into_iter().chain(last) {
+                let all = self.all_held(moves, step, hidden);
+                self.check_gone(moves, &all, self.span(step));
+                self.check_leaving(moves, &all, moves.scope, self.span(step));
+                held.extend(all);
+            }
+        }
+        moves.scope = outer;
+        held
     }
-    fn walk_call(&mut self, moves: &mut Moves, callee: ExprId, argument: ExprId, mode: Mode) {
+    fn walk_call(
+        &mut self,
+        moves: &mut Moves,
+        callee: ExprId,
+        argument: ExprId,
+        mode: Mode,
+    ) -> Held {
         let inner = self.without_parentheses(callee);
         if let ExprKind::Closure { .. } | ExprKind::Match { .. } = self.kind(self.at(inner)) {
             // This is called where it is written, so it doesn't have to capture anything.
-            self.walk(moves, argument, Mode::Take);
-            return self.walk_cases(moves, inner, mode);
+            let held = self.walk(moves, argument, Mode::Take);
+            return self.walk_cases(moves, inner, mode, &held, None);
         }
         let used = self.uses.get(&self.at(inner)).cloned();
         let ty = used.map(|used| self.unborrowed(&used.ty));
@@ -318,35 +560,56 @@ impl Checker<'_> {
             let calls = ty.parameter().map(|(calls, _)| self.force(calls));
             calls.is_some_and(|calls| matches!(*calls, Value::Calls(Calls::Once)))
         });
-        self.walk(moves, callee, if is_once { Mode::Take } else { Mode::Look });
-        self.walk(moves, argument, Mode::Take);
+        let callee_mode = if is_once { Mode::Take } else { Mode::Look };
+        self.walk_all(moves, &[(callee, callee_mode), (argument, Mode::Take)])
+            .0
     }
-    /// Checks the bodies of a closure or a `match`, of which only one runs.
-    fn walk_cases(&mut self, moves: &mut Moves, id: ExprId, mode: Mode) {
+    /// Checks the bodies of a closure or a `match`, of which only one runs. What the argument
+    /// borrows is known if this is called right away. Otherwise there is the scope of the function.
+    fn walk_cases(
+        &mut self,
+        moves: &mut Moves,
+        id: ExprId,
+        mode: Mode,
+        argument: &Held,
+        function: Option<usize>,
+    ) -> Held {
         let only = [id];
         let closures = match self.kind(self.at(id)) {
             ExprKind::Match { closures, .. } => &closures[..],
             _ => &only,
         };
-        let mut bodies = Vec::with_capacity(closures.len());
-        for closure in closures {
-            if let ExprKind::Closure {
+        let closures: Vec<_> = closures.iter().copied().map(Some).collect();
+        self.walk_branches(moves, &closures, |checker, moves, closure| {
+            let ExprKind::Closure {
                 parameter, body, ..
-            } = self.kind(self.at(*closure))
-            {
-                self.enter_names(moves, *parameter);
-                bodies.push(Some(*body));
-            }
-        }
-        self.walk_branches(moves, &bodies, mode);
+            } = checker.kind(checker.at(closure))
+            else {
+                return Held::new();
+            };
+            let outer = moves.enter();
+            checker.enter_names(moves, *parameter, argument);
+            let held = checker.walk(moves, *body, mode);
+            let all = checker.all_held(moves, *body, held.clone());
+            let scope = function.unwrap_or(moves.scope);
+            checker.check_leaving(moves, &all, scope, checker.span(*body));
+            moves.scope = outer;
+            held
+        })
     }
     /// Checks expressions of which only one runs. What any of them gives away is gone after that.
-    fn walk_branches(&mut self, moves: &mut Moves, branches: &[Option<ExprId>], mode: Mode) {
+    fn walk_branches(
+        &mut self,
+        moves: &mut Moves,
+        branches: &[Option<ExprId>],
+        mut walk: impl FnMut(&mut Self, &mut Moves, ExprId) -> Held,
+    ) -> Held {
         let before = moves.gone.clone();
         let mut after = before.clone();
+        let mut held = Held::new();
         for branch in branches.iter().flatten() {
             moves.gone.clone_from(&before);
-            self.walk(moves, *branch, mode);
+            held.extend(walk(self, moves, *branch));
             for (name, gone) in moves.gone.drain() {
                 let all = after.entry(name).or_default();
                 for parts in gone {
@@ -357,50 +620,59 @@ impl Checker<'_> {
             }
         }
         moves.gone = after;
+        held
     }
-    /// Checks the inside of a function, and takes what it captures. Returns the first capture that
-    /// a call gives away.
+    /// Checks the inside of a function, and takes what it captures. Returns what those values
+    /// borrow, and the first one that a call gives away.
     fn walk_function(
         &mut self,
         moves: &mut Moves,
         walk: impl FnOnce(&mut Self, &mut Moves),
-    ) -> Option<(Location, Span)> {
+    ) -> (Held, Option<(Location, Span)>) {
         // The captured values are all there when the function is called.
         let outside = std::mem::take(&mut moves.gone);
-        moves.functions.push(Function::default());
+        let outer = moves.enter();
+        moves.functions.push(Function {
+            scope: moves.scope,
+            ..Function::default()
+        });
         walk(self, moves);
+        moves.scope = outer;
         moves.gone = outside;
-        let mut function = moves.functions.pop()?;
+        let mut function = moves.functions.pop().unwrap_or_default();
         // What is copied comes first. A part isn't taken separately from the whole.
         function
             .captures
             .sort_by_key(|capture| (!capture.is_copied, capture.place.parts.len()));
         let mut taken: Vec<Place> = Vec::new();
-        for Capture {
-            place,
-            span,
-            is_copied,
-        } in function.captures
-        {
+        let mut held = Held::new();
+        for capture in function.captures {
+            let place = &capture.place;
             let is_inside = taken
                 .iter()
                 .any(|whole| whole.name == place.name && place.parts.starts_with(&whole.parts));
+            held.extend(&capture.held);
             if !is_inside {
-                self.use_value(moves, &place, span, is_copied, true);
-                if !is_copied {
-                    taken.push(place);
+                if !capture.is_copied {
+                    taken.push(place.clone());
                 }
+                self.use_value(moves, capture, true);
             }
         }
-        function.gives_away
+        (held, function.gives_away)
     }
-    fn enter_names(&self, moves: &mut Moves, pattern: ExprId) {
+    fn enter_names(&self, moves: &mut Moves, pattern: ExprId, held: &Held) {
         let ast = self.sources[self.context.file].ast;
         for (name, _) in ast.within(pattern) {
             let name = self.at(name);
             // A value that types need is known when compiling, so there is always another one.
             if self.run_time.contains(&name) {
-                moves.depths.insert(name, moves.functions.len());
+                let local = Local {
+                    depth: moves.functions.len(),
+                    scope: moves.scope,
+                    held: held.clone(),
+                };
+                moves.locals.insert(name, local);
             }
         }
     }
@@ -442,50 +714,56 @@ impl Checker<'_> {
             _ => None,
         }
     }
-    fn use_place(&mut self, moves: &mut Moves, place: &Place, id: ExprId, mode: Mode) {
+    fn use_place(&mut self, moves: &mut Moves, place: &Place, id: ExprId, mode: Mode) -> Held {
         let Some(used) = self.uses.get(&self.at(id)).cloned() else {
-            return;
+            return Held::new();
         };
         let is_copied = self.is_copied(&used);
-        self.use_value(moves, place, self.span(id), is_copied, mode != Mode::Look);
+        let local = moves.locals.get(&place.name);
+        let hidden = local.map_or_default(|local| local.held.clone());
+        let hides = !hidden.is_empty() && self.can_hide_borrows(&used.ty);
+        let hidden = if hides { hidden } else { Held::new() };
+        let mut held = hidden.clone();
+        self.add_borrowed(moves, &used.ty, &mut held);
+        let capture = Capture {
+            place: place.clone(),
+            span: self.span(id),
+            is_copied,
+            held,
+        };
+        self.use_value(moves, capture, mode != Mode::Look);
+        hidden
     }
-    fn use_value(
-        &mut self,
-        moves: &mut Moves,
-        place: &Place,
-        span: Span,
-        is_copied: bool,
-        is_taken: bool,
-    ) {
-        let Some(depth) = moves.depths.get(&place.name).copied() else {
+    fn use_value(&mut self, moves: &mut Moves, used: Capture, is_taken: bool) {
+        let Some(depth) = moves.locals.get(&used.place.name).map(|local| local.depth) else {
             return;
         };
-        if moves.is_gone(place) {
-            if moves.reported.insert(place.name) {
-                let name = self.name_text(place.name).to_owned();
+        let (name, span) = (used.place.name, used.span);
+        if moves.is_gone(&used.place) {
+            if moves.reported.insert(name) {
+                let name = self.name_text(name).to_owned();
                 self.report(DiagnosticKind::UsedAgain { name }, span);
             }
             return;
         }
-        let is_given = is_taken && !is_copied;
+        self.check_gone(moves, &used.held, span);
+        let is_given = is_taken && !used.is_copied;
+        if is_given {
+            let gone = moves.gone.entry(name).or_default();
+            gone.push(used.place.parts.clone());
+        }
         if depth < moves.functions.len()
             && let Some(function) = moves.functions.last_mut()
         {
-            let is_known = |capture: &Capture| capture.place == *place;
-            if !function.captures.iter().any(is_known) {
-                function.captures.push(Capture {
-                    place: place.clone(),
-                    span,
-                    is_copied,
-                });
-            }
             if is_given {
-                function.gives_away.get_or_insert((place.name, span));
+                function.gives_away.get_or_insert((name, span));
             }
-        }
-        if is_given {
-            let gone = moves.gone.entry(place.name).or_default();
-            gone.push(place.parts.clone());
+            let mut captures = function.captures.iter_mut();
+            if let Some(known) = captures.find(|known| known.place == used.place) {
+                known.held.extend(used.held);
+            } else {
+                function.captures.push(used);
+            }
         }
     }
 }

@@ -504,7 +504,7 @@ impl<'a> Checker<'a> {
         }
         match &*ty {
             Value::Int | Value::Integer { .. } | Value::Io(_) | Value::Universe(_) => true,
-            Value::Borrow(result) | Value::Function { result, .. } => {
+            Value::Borrow { inner: result, .. } | Value::Function { result, .. } => {
                 self.has_values(result, given, opened)
             }
             Value::Product(parts) => {

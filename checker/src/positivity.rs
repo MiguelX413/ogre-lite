@@ -131,7 +131,7 @@ impl Checker<'_> {
         let (callee, position) = self.applied(callee);
         if matches!(
             self.definition_of_name(callee),
-            Some(Definition::Builtin(Builtin::Io))
+            Some(Definition::Builtin(Builtin::Io | Builtin::Ref))
         ) {
             return false;
         }

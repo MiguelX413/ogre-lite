@@ -115,12 +115,20 @@ impl Checker<'_> {
                 let lazy = entry.borrow().clone();
                 return self.compute_lazy(&lazy);
             }
+            // A call decides how long its argument lasts.
+            Value::Lifetime(at) => {
+                return Ok(Rc::clone(environment.lifetime(*at).unwrap_or(ty)));
+            }
             Value::Integer { signed, width } => Value::Integer {
                 signed: *signed,
                 width: self.replace(width, environment)?,
             },
             Value::Io(result) => Value::Io(self.replace(result, environment)?),
-            Value::Borrow(inner) => Value::Borrow(self.replace(inner, environment)?),
+            Value::Borrow { lifetime, inner } => Value::Borrow {
+                lifetime: self.replace(lifetime, environment)?,
+                inner: self.replace(inner, environment)?,
+            },
+            Value::Ref(lifetime) => Value::Ref(self.replace(lifetime, environment)?),
             Value::Function {
                 calls,
                 parameter,
@@ -448,7 +456,16 @@ impl Environment {
                 EntryKind::Fact(condition, holds) => {
                     replaced.given(condition.replaced(environment), *holds)
                 }
+                EntryKind::Lifetime(at, lifetime) => {
+                    replaced.with_lifetime(*at, Rc::clone(lifetime))
+                }
             };
+        }
+        // The type is computed again from how it was written.
+        for entry in environment.entries() {
+            if let EntryKind::Lifetime(at, lifetime) = &entry.kind {
+                replaced = replaced.with_lifetime(*at, Rc::clone(lifetime));
+            }
         }
         replaced
     }

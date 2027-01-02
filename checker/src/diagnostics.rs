@@ -55,6 +55,22 @@ pub enum DiagnosticKind {
     },
     /// The same for an operator in parentheses, such as `(+)`.
     OperatorGivesAway,
+    /// Something borrowed is used after the value was given away.
+    BorrowedGone {
+        name: String,
+    },
+    /// A borrowed value leaves the block or function that the value belongs to.
+    BorrowedTooLong {
+        /// This is `None` for a value without a name.
+        name: Option<String>,
+    },
+    /// A lifetime in the type of a function that its body doesn't keep to.
+    WrongLifetime,
+    /// An `&` in a type whose lifetime can't be left out.
+    LifetimeNeeded {
+        /// Whether more than one could fit. Otherwise there is none.
+        has_several: bool,
+    },
     /// A class whose kind isn't a function to `$`.
     ClassKind,
     /// A class requires itself, possibly through another one.
@@ -228,6 +244,16 @@ impl DiagnosticKind {
             Self::OperatorGivesAway => {
                 "this gives its first argument away, so it needs `~>` after that"
             }
+            Self::BorrowedTooLong { name: None } => {
+                "this borrows a value that doesn't last long enough"
+            }
+            Self::WrongLifetime => "this might not last as long as the type of the function says",
+            Self::LifetimeNeeded { has_several: true } => {
+                "several lifetimes could fit here, so this must name one, as in `Ref(a)(T)`"
+            }
+            Self::LifetimeNeeded { has_several: false } => {
+                "nothing says how long this lasts, so it must name a lifetime, as in `Ref(a)(T)`"
+            }
             Self::RepeatedPart => "another part already has this name",
             Self::WrittenCopy => {
                 "only a `type` can have `Copy`, without a value, as in `instance Copy(Type);`"
@@ -249,6 +275,8 @@ impl DiagnosticKind {
             | Self::ParameterTypeNeeded { ty: Some(_) }
             | Self::NotAFunction { .. }
             | Self::UsedAgain { .. }
+            | Self::BorrowedGone { .. }
+            | Self::BorrowedTooLong { name: Some(_) }
             | Self::GivesAway { .. }
             | Self::NumberOutOfRange { .. }
             | Self::MaybeOutOfRange { .. }
@@ -335,6 +363,12 @@ impl Display for DiagnosticKind {
             }
             Self::UsedAgain { name } => {
                 write!(f, "`{name}` was already given away")
+            }
+            Self::BorrowedGone { name } => {
+                write!(f, "this borrows `{name}`, which was already given away")
+            }
+            Self::BorrowedTooLong { name: Some(name) } => {
+                write!(f, "this borrows `{name}`, which doesn't last long enough")
             }
             Self::GivesAway { name, function } => {
                 write!(

@@ -39,7 +39,15 @@ pub(crate) enum Value {
     Int,
     Io(ValueRef),
     /// `&T`, which only looks at a value that something else has.
-    Borrow(ValueRef),
+    Borrow {
+        lifetime: ValueRef,
+        inner: ValueRef,
+    },
+    /// How long the value of an `&` lasts, either where it is written in a type or where it borrows
+    /// something. Types are equal even if their lifetimes aren't, which are compared later.
+    Lifetime(Location),
+    /// `Ref(a)`, which makes a type like `&T` from a type.
+    Ref(ValueRef),
     /// How often a function can be called. This is part of its type.
     Calls(Calls),
     Function {
@@ -171,6 +179,8 @@ pub(crate) enum EntryKind {
     Name(Location, RefCell<Lazy>),
     /// A condition that has this result.
     Fact(Lazy, bool),
+    /// How long an `&` in the type of a function lasts for one call.
+    Lifetime(Location, ValueRef),
 }
 
 /// A value that is only computed when something needs it.
@@ -228,7 +238,7 @@ impl Value {
                 | Self::Integer { .. }
                 | Self::Int
                 | Self::Io(_)
-                | Self::Borrow(_)
+                | Self::Borrow { .. }
                 | Self::Function { .. }
                 | Self::Dependent(_)
                 | Self::Product(_)
@@ -255,6 +265,16 @@ impl Environment {
     }
     pub(crate) fn with(&self, name: Location, value: Lazy) -> Self {
         self.entry(EntryKind::Name(name, RefCell::new(value)))
+    }
+    /// Decides how long an `&` in a type lasts.
+    pub(crate) fn with_lifetime(&self, at: Location, lifetime: ValueRef) -> Self {
+        self.entry(EntryKind::Lifetime(at, lifetime))
+    }
+    pub(crate) fn lifetime(&self, at: Location) -> Option<&ValueRef> {
+        self.entries().find_map(|entry| match &entry.kind {
+            EntryKind::Lifetime(found, lifetime) if *found == at => Some(lifetime),
+            _ => None,
+        })
     }
     /// Remembers the result of a condition.
     pub(crate) fn given(&self, condition: Lazy, result: bool) -> Self {

@@ -87,9 +87,9 @@ impl Checker<'_> {
         let unknown = Rc::new(Value::Unknown);
         let ty = self.infer(base);
         let mut product = self.unwrap(&ty, self.span(base));
-        let mut is_borrowed = false;
-        while let Value::Borrow(inner) = &*product {
-            is_borrowed = true;
+        let mut borrowed = None;
+        while let Value::Borrow { lifetime, inner } = &*product {
+            borrowed.get_or_insert_with(|| Rc::clone(lifetime));
             product = self.unwrap(inner, self.span(base));
         }
         let Some(member) = member else {
@@ -108,7 +108,7 @@ impl Checker<'_> {
                     self.refer(self.at(id), parts[index].origin);
                     self.require_layout(&ty, base);
                     let part = self.type_of_member(id, base, parts, index);
-                    return borrowed_if(is_borrowed, part);
+                    return borrowed_if(borrowed.as_ref(), part);
                 }
             }
             _ => {}
@@ -165,7 +165,7 @@ impl Checker<'_> {
         let (unapplied, unapplied_kind) = (Rc::clone(&ty), Rc::clone(&kind));
         let mut left_out = Vec::new();
         while let Value::Function { .. } | Value::Dependent(_) = &*kind {
-            let argument = self.open_type(span);
+            let argument = self.open_argument(&kind, span);
             let Some(result) = self.result_of(&kind, &argument) else {
                 break;
             };

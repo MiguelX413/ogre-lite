@@ -153,6 +153,38 @@ const double: Int -> Int := n => Int::clone(&n) + n;
   `instance Copy(Point);` and `instance Clone(Point);`. `Copy` needs `Clone`, and can't be written in
   another way.
 
+### Lifetimes
+
+- A borrowed value can't be used after the value behind it was given away, and can't leave the block
+  or function that the value belongs to:
+
+  ```ogre
+  const wrong: Int -> Bool := n => { let r := &n; let m := n; m == r };    # error: `n` is gone
+  ```
+- `&T` leaves out how long it lasts. `Ref(a)(T)` is the same type with a name for that, where `a` is a
+  `Lifetime`. Each `&` in an argument has a lifetime of its own, which the caller decides.
+- A `&` in a result lasts as long as the one borrowed argument before it. If there are several, or
+  none, it's an error to leave out the lifetime:
+
+  ```ogre
+  const same: &Int -> &Int := n => n;
+  const longer: ∀(a: Lifetime). Ref(a)(Int) -> Ref(a)(Int) -> Ref(a)(Int) :=
+      x => y => if x < y then y else x;
+  ```
+- A `type` with something borrowed in it takes the lifetime as an argument. A `View(a)(T)` can be
+  used for as long as `a`:
+
+  ```ogre
+  type View: Lifetime -> $ -> $ := a => T => (of: Ref(a)(T)) × (size: U8);
+  const look_at: ∀(a: Lifetime). ∀T. Ref(a)(T) -> View(a)(T) := x => View::new((of := x, size := 1));
+  ```
+- The type of a function or an action doesn't say what it borrowed. If a call results in one, that
+  counts as borrowing everything the call got. So with `f: &A -> B -> C`, `f(&x)` still borrows `x`.
+- The steps of an `@{ }` for `IO` run one after the other, so `@{ show(&n); use(n) }` can give away
+  `n` after the first one. Other actions can keep a step for later, so there `n` must last.
+- Constants last forever: `&primes` can go anywhere. Values without a name, as in `&f(x)`, last until the
+  end of the block or function around them.
+
 ## Constraints
 
 - `A where condition` is the type of the values of `A` for which the condition is true.

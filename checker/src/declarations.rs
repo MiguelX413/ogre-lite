@@ -5,9 +5,11 @@ use crate::conversions::Converted;
 use crate::defaults::Promises;
 use crate::dependent::Dependent;
 use crate::diagnostics::{Diagnostic, DiagnosticKind, Spelling};
+use crate::elision::{Elided, elided};
 use crate::endings::Routine;
 use crate::erased::Erased;
 use crate::evaluate::Stop;
+use crate::lifetimes::Flow;
 use crate::members::Target;
 use crate::moves::{OperatorFunction, Use};
 use crate::numbers::Obligation;
@@ -62,6 +64,9 @@ pub(crate) struct Context {
     pub(crate) operator_functions: Vec<OperatorFunction>,
     /// Arrows to be worked out, which are `->` if nothing needs another one.
     pub(crate) open_calls: Vec<usize>,
+    /// Which lifetimes met while comparing types, and the expression whose type was compared last.
+    pub(crate) flows: Vec<Flow>,
+    pub(crate) compared_at: Option<Span>,
     /// Whether this works out the type of a constant that doesn't state it.
     pub(crate) is_unstated: bool,
     /// Names whose spelling depends on their type.
@@ -97,6 +102,10 @@ pub(crate) struct Checker<'a> {
     pub(crate) variables: usize,
     /// The open types that must become an integer type, since a number has them.
     pub(crate) numeric: HashSet<usize>,
+    /// The open types that stand for lifetimes.
+    pub(crate) open_lifetimes: HashSet<usize>,
+    /// The lifetimes that the types in each file leave out.
+    pub(crate) elided: Vec<HashMap<ExprId, Elided>>,
     /// The open types that the body of a closure decided, with the parameter they belong to.
     pub(crate) decided_by_body: HashMap<usize, Span>,
     /// The types of local names.
@@ -126,6 +135,8 @@ pub(crate) struct Checker<'a> {
     pub(crate) erased: Vec<Erased>,
     /// The places of proofs, conditions and types, which don't use anything.
     pub(crate) erased_places: HashSet<Location>,
+    /// The types of expressions.
+    pub(crate) types: HashMap<Location, ValueRef>,
     /// The types of names and parts where they are used.
     pub(crate) uses: HashMap<Location, Use>,
     /// How often closures can be called.
@@ -177,13 +188,14 @@ impl<'a> Checker<'a> {
             .map(|source| source.declarations.len())
             .collect();
         Self {
-            sources,
             lints,
             diagnostics: Vec::new(),
             metas: Vec::new(),
             ranks: Vec::new(),
             variables: 0,
             numeric: HashSet::new(),
+            open_lifetimes: HashSet::new(),
+            elided: sources.iter().map(elided).collect(),
             decided_by_body: HashMap::new(),
             locals: HashMap::new(),
             run_time: HashSet::new(),
@@ -198,6 +210,7 @@ impl<'a> Checker<'a> {
             needed: HashMap::new(),
             erased: Vec::new(),
             erased_places: HashSet::new(),
+            types: HashMap::new(),
             uses: HashMap::new(),
             closure_calls: HashMap::new(),
             let_values: HashMap::new(),
@@ -231,6 +244,7 @@ impl<'a> Checker<'a> {
             calls: 0,
             saw_later: false,
             total_steps: 0,
+            sources,
         }
     }
     pub(crate) fn finish_expression(mut self, root: ExprId) -> Checked {
@@ -587,6 +601,8 @@ impl<'a> Checker<'a> {
         self.context.roots.push(binding.initializer);
         let ty = self.infer(binding.initializer);
         self.require_clear(&ty);
+        self.check_named(binding.initializer, &ty);
+        self.check_results(binding.initializer, &ty);
         ty
     }
     /// The stated kind of a new type, or `$`.
@@ -637,6 +653,9 @@ impl<'a> Checker<'a> {
                         Declaration::Const(binding) | Declaration::Type(binding) => {
                             checker.context.roots.push(binding.initializer);
                             checker.check(binding.initializer, &ty);
+                            if let Declaration::Const(_) = declaration {
+                                checker.check_named(binding.initializer, &ty);
+                            }
                         }
                         Declaration::Class(binding) => {
                             checker.check_class(id, binding.initializer, &ty);

@@ -4,6 +4,7 @@ use crate::declarations::{Checker, PRELUDE};
 use crate::diagnostics::DiagnosticKind;
 use crate::erased::Role;
 use crate::evaluate::variable;
+use crate::lifetimes::Region;
 use crate::numbers::{ObligationKind, parse};
 use crate::operators::boolean_type;
 use crate::proofs::Claim;
@@ -36,6 +37,7 @@ impl Checker<'_> {
     pub(crate) fn check(&mut self, id: ExprId, expected: &ValueRef) {
         let expected = &self.normal(expected);
         self.note_by_type(id, expected);
+        self.types.insert(self.at(id), Rc::clone(expected));
         crate::grow(|| match self.kind(self.at(id)) {
             _ if let Value::ForAll(for_all) = &**expected => self.check_for_all(id, for_all),
             _ if matches!(**expected, Value::Where(_)) && !self.passes_type_on(id) => {
@@ -100,7 +102,13 @@ impl Checker<'_> {
                 op: UnaryOp::Borrow,
                 operand,
                 ..
-            } if let Value::Borrow(inner) = &**expected => self.check(*operand, inner),
+            } if let Value::Borrow { lifetime, inner } = &**expected => {
+                self.context.compared_at = Some(self.span(id));
+                if let Some(region) = self.region(lifetime) {
+                    self.meet(Region::At(self.at(id)), region);
+                }
+                self.check(*operand, inner);
+            }
             ExprKind::Operator { .. } | ExprKind::Associated { .. } => {
                 self.check_as_closure(id, expected);
             }
@@ -124,6 +132,7 @@ impl Checker<'_> {
     /// Reports a type that isn't the expected one, and returns whether it is.
     pub(crate) fn expect(&mut self, expected: &ValueRef, found: &ValueRef, span: Span) -> bool {
         self.saw_later = false;
+        self.context.compared_at = Some(span);
         let is_expected = self.fits(expected, found);
         if !is_expected {
             let kind = DiagnosticKind::Mismatch {
@@ -145,6 +154,7 @@ impl Checker<'_> {
     fn inferred(&mut self, id: ExprId, ty: ValueRef) -> ValueRef {
         let ty = self.instantiate(id, ty);
         self.note_use(id, &ty);
+        self.types.insert(self.at(id), Rc::clone(&ty));
         self.note_member(self.at(id), &ty);
         self.note_by_type(id, &ty);
         if self.needed.contains_key(&self.at(id)) {
@@ -288,11 +298,11 @@ impl Checker<'_> {
                 Rc::new(Value::Unknown)
             }
             Some(Definition::Local(local)) => {
-                let ty = self.locals.get(&at.sibling(local)).cloned();
-                ty.unwrap_or_else(|| {
-                    self.note_later(span);
-                    Rc::new(Value::Unknown)
-                })
+                if let Some(ty) = self.locals.get(&at.sibling(local)).cloned() {
+                    return self.used_type(&ty);
+                }
+                self.note_later(span);
+                Rc::new(Value::Unknown)
             }
             Some(Definition::Declaration(index)) => self.infer_declaration(at.file, index, span),
             Some(Definition::Prelude(index)) => self.infer_declaration(PRELUDE, index, span),
@@ -305,8 +315,12 @@ impl Checker<'_> {
                     function(self.or_report(width, span), universe(1))
                 }
                 Builtin::Io => function(universe(1), universe(1)),
+                Builtin::Ref => {
+                    let lifetime = Rc::new(Value::Builtin(Builtin::Lifetime));
+                    function(lifetime, function(universe(1), universe(1)))
+                }
                 Builtin::Integer if name.text.is_empty() => Rc::new(Value::Unknown),
-                Builtin::Integer | Builtin::Unit | Builtin::Int => universe(1),
+                Builtin::Integer | Builtin::Unit | Builtin::Int | Builtin::Lifetime => universe(1),
             },
         }
     }
@@ -362,6 +376,7 @@ impl Checker<'_> {
         let ty = self.infer(callee);
         let ty = self.look(&ty, self.span(callee));
         let ty = self.called(ty);
+        let ty = self.for_call(&ty);
         match &*ty {
             Value::Function {
                 parameter, result, ..
@@ -409,7 +424,7 @@ impl Checker<'_> {
     }
     /// The type of a function behind a `&`, if that can be called without taking the function.
     fn called(&mut self, ty: ValueRef) -> ValueRef {
-        if !matches!(*ty, Value::Borrow(_)) {
+        if !matches!(*ty, Value::Borrow { .. }) {
             return ty;
         }
         let inner = self.unborrowed(&ty);

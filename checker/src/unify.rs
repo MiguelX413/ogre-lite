@@ -2,6 +2,7 @@
 
 use crate::constraints::Constrained;
 use crate::declarations::Checker;
+use crate::lifetimes::Region;
 use crate::value::{Location, Part, Value, ValueRef};
 use ast::Calls;
 use resolver::{Builtin, Definition};
@@ -86,6 +87,11 @@ impl Checker<'_> {
         if Rc::ptr_eq(&expected, &found) || !self.step() {
             return true;
         }
+        let found = if expected.parameter().is_some() {
+            self.for_call(&found)
+        } else {
+            found
+        };
         let (Some((calls, parameter)), Some((found_calls, found_parameter))) =
             (expected.parameter(), found.parameter())
         else {
@@ -102,14 +108,12 @@ impl Checker<'_> {
         if Rc::ptr_eq(&left, &right) || !self.step() {
             return true;
         }
-        if let (Some((calls, parameter)), Some((other_calls, other))) =
-            (left.parameter(), right.parameter())
-        {
-            return self.unify(calls, other_calls)
-                && self.unify(parameter, other)
-                && self
-                    .results_of(&left, &right)
-                    .is_some_and(|(left, right)| self.unify(&left, &right));
+        if left.parameter().is_some() && right.parameter().is_some() {
+            return self.unify_functions(&left, &right);
+        }
+        if let (Some(left), Some(right)) = (self.region(&left), self.region(&right)) {
+            self.meet(left, right);
+            return true;
         }
         match (&*left, &*right) {
             (Value::Later, _) | (_, Value::Later) => {
@@ -129,9 +133,16 @@ impl Checker<'_> {
                     width: other_width,
                 },
             ) => signed == other_signed && self.unify(width, other_width),
-            (Value::Io(left), Value::Io(right)) | (Value::Borrow(left), Value::Borrow(right)) => {
+            (Value::Io(left), Value::Io(right)) | (Value::Ref(left), Value::Ref(right)) => {
                 self.unify(left, right)
             }
+            (
+                Value::Borrow { lifetime, inner },
+                Value::Borrow {
+                    lifetime: other,
+                    inner: other_inner,
+                },
+            ) => self.unify(lifetime, other) && self.unify(inner, other_inner),
             (Value::Product(left), Value::Product(right)) => self.unify_products(left, right),
             (Value::Sum(left), Value::Sum(right)) => self.unify_parts(left, right),
             (
@@ -191,6 +202,20 @@ impl Checker<'_> {
             _ => false,
         }
     }
+    fn unify_functions(&mut self, left: &ValueRef, right: &ValueRef) -> bool {
+        // Each of them works for any lifetime of its argument, so one gets those of the other.
+        let right = self.for_call(right);
+        let (Some((calls, parameter)), Some((other_calls, other))) =
+            (left.parameter(), right.parameter())
+        else {
+            return true;
+        };
+        self.unify(calls, other_calls)
+            && self.unify(parameter, other)
+            && self
+                .results_of(left, &right)
+                .is_some_and(|(left, right)| self.unify(&left, &right))
+    }
     /// Makes `M(A)` equal to a type such as `Option(U8)`, where `M` can only be `Option`.
     fn unify_call(&mut self, function: &ValueRef, argument: &ValueRef, other: &Value) -> bool {
         let (maker, last) = match other {
@@ -208,6 +233,7 @@ impl Checker<'_> {
                 (maker, last)
             }
             Value::Io(result) => (Value::Builtin(Builtin::Io), result),
+            Value::Borrow { lifetime, inner } => (Value::Ref(Rc::clone(lifetime)), inner),
             Value::Integer { signed, width } => {
                 let builtin = if *signed {
                     Builtin::Signed
@@ -266,7 +292,8 @@ impl Checker<'_> {
         for index in inner.into_inner() {
             self.ranks[index] = self.ranks[index].min(rank);
         }
-        self.solve(meta, Rc::clone(solution));
+        let solution = self.without_fixed(solution);
+        self.solve(meta, solution);
         true
     }
     /// Whether a type depends on the value of any of these names.
@@ -325,9 +352,16 @@ impl Checker<'_> {
                 return false;
             }
             match &*value {
+                Value::Borrow { lifetime, inner } => {
+                    // Nothing has to decide how long something lasts.
+                    if !matches!(self.region(lifetime), Some(Region::Open(_))) {
+                        pending.push(self.force(lifetime));
+                    }
+                    pending.push(self.force(inner));
+                }
                 Value::Integer { width: inner, .. }
                 | Value::Io(inner)
-                | Value::Borrow(inner)
+                | Value::Ref(inner)
                 | Value::Where(Constrained { base: inner, .. })
                 | Value::Case {
                     contents: inner, ..

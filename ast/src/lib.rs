@@ -11,7 +11,7 @@ use std::fmt::{Display, Formatter};
 use syntax::{Comment, Literal, Span};
 
 /// The index of an expression, which only means something in its own `Ast`.
-#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Copy, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ExprId(usize);
 
 impl ExprId {

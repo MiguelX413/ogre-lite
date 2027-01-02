@@ -31,6 +31,7 @@ mod defaults;
 mod dependent;
 mod diagnostics;
 mod display;
+mod elision;
 mod endings;
 mod entailment;
 mod erased;
@@ -41,6 +42,7 @@ pub use examples::{check_example, example_problems, problems_in_example};
 mod generics;
 mod infer;
 mod layouts;
+mod lifetimes;
 mod matches;
 mod members;
 mod moves;
@@ -131,6 +133,8 @@ fn grow<T>(step: impl FnOnce() -> T) -> T {
     stacker::maybe_grow(64 * 1024, 1024 * 1024, step)
 }
 
+#[cfg(test)]
+mod lifetime_tests;
 #[cfg(test)]
 mod move_tests;
 #[cfg(test)]

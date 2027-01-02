@@ -33,6 +33,10 @@ pub enum Builtin {
     /// Any whole number.
     Int,
     Io,
+    /// How long something borrowed lasts.
+    Lifetime,
+    /// `Ref(a)(T)`, which is a `&T` that lasts for `a`.
+    Ref,
 }
 
 impl Builtin {
@@ -43,6 +47,8 @@ impl Builtin {
             "Unit" => Self::Unit,
             "Int" => Self::Int,
             "IO" => Self::Io,
+            "Lifetime" => Self::Lifetime,
+            "Ref" => Self::Ref,
             _ if is_integer(text) => Self::Integer,
             _ => return None,
         })

@@ -2935,11 +2935,17 @@ fn borrowed_values_have_their_own_type() {
         const length: ∀T. &List(T) -> Int := match {
             List::empty() => 0, List::more(_, Box::new(rest)) => 1 + length(rest) };";
     for (source, ty) in [
-        ("const f := (x: U8) => &x;", "U8 -> &U8"),
-        ("const R := &U8;", "$"),
         (
-            "const f: &(U8 -> U8) -> &Option(U8 × U8) -> &(&U8) := missing;",
-            "&(U8 -> U8) -> &Option(U8 × U8) -> & &U8",
+            "const R: Lifetime -> $ := a => Ref(a)(U8);",
+            "Lifetime -> $",
+        ),
+        (
+            "const f: &(U8 -> U8) -> &Option(U8 × U8) -> &(&U8) -> U8 := missing;",
+            "&(U8 -> U8) -> &Option(U8 × U8) -> & &U8 -> U8",
+        ),
+        (
+            "const f: ∀(a: Lifetime). Ref(a)(U8) -> Ref(a)(Option(U8)) := missing;",
+            "∀(a: Lifetime). Ref(a)(U8) -> Ref(a)(Option(U8))",
         ),
     ] {
         assert_eq!(
@@ -2960,7 +2966,6 @@ fn borrowed_values_have_their_own_type() {
         // The type can be open at first.
         "const f: ∀A. ∀B. (&A -> B) -> A -> B := g => x => g(&x); const a: Bool := f((n: &U8) => n == 1)(1);",
         "const f: ∀M. ∀A. &M(A) -> &M(A) := x => x; const a := f(&Option::some(1)) == Option::some(3);",
-        "const f: U8 -> Bool := { let g := x => &x; y => g(y) == 3 };",
         // The conditions of a type hold for borrowed values too.
         "const f: &((n: U8) where n > 0) -> Unit := n => { claim n > 0; };",
         "const f: &((n: U8) where n > 0) -> Unit := _ => (); const g: U8 -> Unit := n => if n > 0 then f(&n) else ();",
@@ -2970,7 +2975,7 @@ fn borrowed_values_have_their_own_type() {
          const f: (n: &N) -> Unit where n == n := match { N::z() => (), N::s(Box::new(m)) => { f(m); } };",
         // They are as good as others when compiling.
         "const f: &(U8 × U8) -> Bool := p => p.0 == 1; const a: U(if f(&(1, 2)) then 3 else 9) := 7;",
-        "type A := Option(&A);",
+        "type A: Lifetime -> $ := a => Option(Ref(a)(A(a)));",
     ] {
         assert_problems(source, &[]);
     }
@@ -3037,7 +3042,8 @@ fn borrowed_values_can_be_copied() {
         "const f: &(U8 × U8) -> U8 := p => (*p.0) ** 2 * *p.1;",
         "const f: &Point -> Point := p => *p;",
         "const f: &Option(U8 × Point) -> Option(U8 × Point) := o => *o;",
-        "const f: & &U8 -> &U8 := x => *x; const g: & &List(U8) -> &List(U8) := x => *x;",
+        "const f: ∀(a: Lifetime). &Ref(a)(U8) -> Ref(a)(U8) := x => *x;",
+        "const f: ∀(a: Lifetime). &Ref(a)(List(U8)) -> Ref(a)(List(U8)) := x => *x;",
         "const f: ∀T where T is Copy. T -> T × T := x => (x, *&x);",
         "const f: &List(U8) -> List(U8) := l => List::clone(l);",
         "const f: &Int -> Int := n => Int::clone(n) + 1;",

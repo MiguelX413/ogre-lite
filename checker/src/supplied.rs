@@ -1,6 +1,5 @@
 //! Finds the classes that supply the operators of types other than integers.
 
-use crate::borrows::borrowed_if;
 use crate::classes::Constraint;
 use crate::declarations::{Checker, PRELUDE};
 use crate::diagnostics::DiagnosticKind;
@@ -206,7 +205,11 @@ impl Checker<'_> {
                 }
                 Role::Joins => continue,
             };
-            let side = borrowed_if(role == Role::Compares, Rc::clone(subject));
+            let side = if role == Role::Compares {
+                self.borrowed_at(class, Rc::clone(subject))
+            } else {
+                Rc::clone(subject)
+            };
             // A call can give away the first side when it gets the second one.
             let inner = [Calls::Once, Calls::Many]
                 .map(|calls| function_called(calls, Rc::clone(&side), Rc::clone(&result)));

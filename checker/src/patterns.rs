@@ -48,12 +48,12 @@ impl Checker<'_> {
         let at = self.at(id);
         let span = self.span(id);
         // Conditions are about the whole value, and what is taken out of a borrowed value is borrowed.
-        let (ty, is_borrowed) = if matches!(
+        let (ty, borrowed) = if matches!(
             self.kind(at),
             ExprKind::Name(_) | ExprKind::Discard | ExprKind::Typed { .. }
         ) || self.inner_pattern(id).is_some()
         {
-            (Rc::clone(ty), false)
+            (Rc::clone(ty), None)
         } else {
             self.without_borrows(ty)
         };
@@ -75,13 +75,13 @@ impl Checker<'_> {
             }
             ExprKind::Group { expression, .. } => {
                 if self.is_named(*expression) {
-                    self.tuple_pattern(id, &[*expression], ty, value, is_borrowed);
+                    self.tuple_pattern(id, &[*expression], ty, value, borrowed.as_ref());
                 } else {
                     self.pattern(*expression, ty, value);
                 }
             }
             ExprKind::Tuple { elements, .. } => {
-                self.tuple_pattern(id, elements, ty, value, is_borrowed);
+                self.tuple_pattern(id, elements, ty, value, borrowed.as_ref());
             }
             ExprKind::Typed {
                 expression,
@@ -131,7 +131,7 @@ impl Checker<'_> {
                     _ if is_case => None,
                     _ => value,
                 };
-                let contents = borrowed_if(is_borrowed, contents);
+                let contents = borrowed_if(borrowed.as_ref(), contents);
                 self.pattern(*argument, &contents, value.as_ref());
             }
             ExprKind::Error => self.note_unknown(),
@@ -145,7 +145,7 @@ impl Checker<'_> {
         elements: &[ExprId],
         ty: &ValueRef,
         value: Option<&ValueRef>,
-        is_borrowed: bool,
+        borrowed: Option<&ValueRef>,
     ) {
         let span = self.span(id);
         let ty = self.look(ty, span);
@@ -166,7 +166,7 @@ impl Checker<'_> {
         for (index, element) in elements.iter().enumerate() {
             let (name, pattern) = self.element(*element);
             let whole = value.map_or_else(|| self.pattern_value(self.at(id)), Rc::clone);
-            let ty = borrowed_if(is_borrowed, self.part_type(&parts, index, &whole));
+            let ty = borrowed_if(borrowed, self.part_type(&parts, index, &whole));
             if let Some(name) = name {
                 self.note_type(name, &ty);
             }

@@ -551,9 +551,20 @@ instance ∀T where T is Eq. Eq(Holder(T)) := (
 
 The compiler never runs actions, so their results can't be used in types.
 
+## Lifetimes
+
+- Two types are equal even if their lifetimes aren't, so `&T` always fits `Ref(a)(T)`. Comparing the types
+  only tells the checker that what one of them borrows, the other can borrow too.
+- Once every type is known, the checker follows these links from each value back to the `&x` that
+  it can come from. It reports the value if `x` is gone by then.
+- A function has to work for any lifetime of its arguments. Its result can only have the lifetime that
+  the type says, whatever the function is called with.
+- A constant that is a function can't leave out its type if it returns something borrowed.
+- Within one function, a closure without a stated type has the same lifetimes in every call. If one of
+  its results is still used, all the values that it was called with must still be there.
+
 ## Not checked yet
 
-- That a `&x` isn't used for longer than `x` exists, or after `x` was given away.
 - Numbers with a fraction, strings and characters.
 - What `clone` gives for a product or sum, if an instance of `Clone` in one of its parts was written
   by hand and a type or a proof needs it.

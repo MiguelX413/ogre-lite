@@ -154,7 +154,7 @@ impl Checker<'_> {
         }
         stores
     }
-    /// Whether this is `Box` or `IO`, whose values are somewhere else in memory.
+    /// Whether this is `Box`, `IO` or `Ref`, whose values are somewhere else in memory.
     fn is_indirect(&self, name: Location) -> bool {
         match self.named_declaration(name) {
             Some(id) => id.file == PRELUDE && id.index == self.standard("Box", type_binding),
@@ -162,7 +162,7 @@ impl Checker<'_> {
                 matches!(self.kind(name), ExprKind::Name(_))
                     && matches!(
                         self.definition(name),
-                        Some(Definition::Builtin(Builtin::Io))
+                        Some(Definition::Builtin(Builtin::Io | Builtin::Ref))
                     )
             }
         }

@@ -125,6 +125,7 @@ Types are parsed by the same rules as values. That's why type arguments are call
 | `∀T. body` | Values that have the type `body` for every `T` |
 | `A where condition` | The values of `A` for which the condition is true |
 | `&T` | Borrowed values of type `T`, such as `&x` |
+| `Ref(a)(T)` | The same, where the `Lifetime` `a` says how long they last |
 | `$` | Ordinary types |
 | `$$` | Kinds, such as `$` and `$ -> $` |
 

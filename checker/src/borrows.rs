@@ -5,17 +5,21 @@
 use crate::classes::Constraint;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
+use crate::elision::Elided;
+use crate::evaluate::Stop;
 use crate::infer::universe;
-use crate::value::{Value, ValueRef};
+use crate::value::{Environment, Location, Value, ValueRef};
 use ast::{ExprId, ExprKind, NameKind, UnaryOp};
 use std::rc::Rc;
 
 /// The type of something taken out of a value.
-pub(crate) fn borrowed_if(is_borrowed: bool, ty: ValueRef) -> ValueRef {
-    if is_borrowed {
-        Rc::new(Value::Borrow(ty))
-    } else {
-        ty
+pub(crate) fn borrowed_if(lifetime: Option<&ValueRef>, ty: ValueRef) -> ValueRef {
+    match lifetime {
+        Some(lifetime) => Rc::new(Value::Borrow {
+            lifetime: Rc::clone(lifetime),
+            inner: ty,
+        }),
+        None => ty,
     }
 }
 
@@ -33,13 +37,16 @@ impl Checker<'_> {
         self.operands.insert(self.at(id), Rc::clone(&ty));
         match &*ty {
             Value::Unknown => ty,
-            Value::Universe(1) => universe(1),
+            Value::Universe(1) => {
+                self.check_elided(id);
+                universe(1)
+            }
             _ if self.is_type_level(&ty) => {
                 let ty = self.show(&ty);
                 self.report(DiagnosticKind::UnsupportedOperand { ty }, self.span(id));
                 Rc::new(Value::Unknown)
             }
-            _ => Rc::new(Value::Borrow(ty)),
+            _ => self.borrowed_at(id, ty),
         }
     }
     /// The type of `*x`, which needs a borrowed value of a type with `Copy`.
@@ -47,11 +54,12 @@ impl Checker<'_> {
         let span = self.span(operand);
         let found = self.infer(operand);
         let found = self.look(&found, span);
-        let ty = if let Value::Borrow(inner) = &*found {
+        let ty = if let Value::Borrow { inner, .. } = &*found {
             Rc::clone(inner)
         } else {
             let inner = self.open_type(span);
-            self.expect(&Rc::new(Value::Borrow(Rc::clone(&inner))), &found, span);
+            let expected = self.borrowed_at(operand, Rc::clone(&inner));
+            self.expect(&expected, &found, span);
             inner
         };
         let constraint = Constraint {
@@ -67,17 +75,53 @@ impl Checker<'_> {
         matches!(self.kind(name), ExprKind::Name(name) if matches!(name.kind, NameKind::Proper { .. }))
     }
     /// The value of `&x`, given the type and the value of `x`.
-    pub(crate) fn borrowed_value(&mut self, ty: Option<&ValueRef>, value: ValueRef) -> ValueRef {
+    pub(crate) fn borrowed_value(
+        &mut self,
+        at: Location,
+        ty: Option<&ValueRef>,
+        value: ValueRef,
+        environment: &Environment,
+    ) -> Result<ValueRef, Stop> {
         let is_type = match ty.map(|ty| self.normal(ty)) {
             Some(ty) => matches!(*ty, Value::Universe(_)),
             None => value.is_type(),
         };
-        borrowed_if(is_type, value)
+        if !is_type {
+            return Ok(value);
+        }
+        let at = match self.elided(at) {
+            Some(Elided::LikeThis(like)) => at.sibling(like),
+            _ => at,
+        };
+        let lifetime = if let Some(lifetime) = environment.lifetime(at) {
+            Rc::clone(lifetime)
+        } else if let ExprKind::Name(_) = self.kind(at) {
+            self.local_value(at, environment)?
+        } else {
+            Rc::new(Value::Lifetime(at))
+        };
+        Ok(borrowed_if(Some(&lifetime), value))
+    }
+    /// The type of something borrowed by this expression.
+    pub(crate) fn borrowed_at(&self, id: ExprId, ty: ValueRef) -> ValueRef {
+        borrowed_if(Some(&Rc::new(Value::Lifetime(self.at(id)))), ty)
+    }
+    /// Reports an `&` in a type that leaves out a lifetime which has to be there.
+    fn check_elided(&mut self, id: ExprId) {
+        let has_several = match self.elided(self.at(id)) {
+            Some(Elided::Missing) => false,
+            Some(Elided::Several) => true,
+            _ => return,
+        };
+        self.report(
+            DiagnosticKind::LifetimeNeeded { has_several },
+            self.span(id),
+        );
     }
     /// The type of what a borrowed value looks at, or the type itself.
     pub(crate) fn behind(&mut self, ty: &ValueRef) -> ValueRef {
         let mut ty = self.normal(ty);
-        while let Value::Borrow(inner) = &*ty {
+        while let Value::Borrow { inner, .. } = &*ty {
             ty = self.normal(inner);
         }
         ty
@@ -86,15 +130,15 @@ impl Checker<'_> {
     pub(crate) fn unborrowed(&mut self, ty: &ValueRef) -> ValueRef {
         self.without_borrows(ty).0
     }
-    /// The same, with whether there is something borrowed.
-    pub(crate) fn without_borrows(&mut self, ty: &ValueRef) -> (ValueRef, bool) {
+    /// The same, with the lifetime of the value if it is borrowed.
+    pub(crate) fn without_borrows(&mut self, ty: &ValueRef) -> (ValueRef, Option<ValueRef>) {
         let mut ty = self.unconstrained(ty);
-        let mut is_borrowed = false;
-        while let Value::Borrow(inner) = &*ty {
+        let mut borrowed = None;
+        while let Value::Borrow { lifetime, inner } = &*ty {
+            borrowed.get_or_insert_with(|| Rc::clone(lifetime));
             ty = self.unconstrained(inner);
-            is_borrowed = true;
         }
-        (ty, is_borrowed)
+        (ty, borrowed)
     }
     /// Checks the other side of a comparison. Either side can be borrowed.
     pub(crate) fn check_compared(&mut self, id: ExprId, expected: &ValueRef) {

@@ -242,6 +242,13 @@ const shrink: Int -> Int := n => if is_big(&n) then n / 2 else n;
 const double_big: Int -> Int := n => Int::clone(&n) + n;    # a copy that is written out
 # const bad: Int -> Int := n => n + n;         # an error: `+` takes the first `n`
 
+# A `&` in a result lasts as long as the borrowed argument. With several arguments, the
+# type has to name the lifetime.
+const same: &Int -> &Int := n => n;
+const larger: ∀(a: Lifetime). Ref(a)(Int) -> Ref(a)(Int) -> Ref(a)(Int) :=
+    x => y => if x < y then y else x;
+# const bad: Int -> &Int := n => &n;           # an error: `n` ends with the function
+
 # A function takes what it uses from outside. If calling it gives that away, it can only be
 # called once, and its type has `~>` instead of `->`.
 const pair: ∀A. ∀B. A -> B ~> A × B := x => y => (x, y);

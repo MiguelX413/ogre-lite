@@ -13,6 +13,17 @@ use std::rc::Rc;
 /// Longer types are cut off.
 const MAX_LENGTH: usize = 160;
 
+/// The name of something built in that stands for itself in a type.
+fn builtin_name(builtin: Builtin) -> &'static str {
+    match builtin {
+        Builtin::Unsigned => "U",
+        Builtin::Signed => "I",
+        Builtin::Lifetime => "Lifetime",
+        Builtin::Ref => "Ref",
+        _ => "IO",
+    }
+}
+
 /// Where parentheses are needed, from loosest to tightest.
 #[derive(Copy, Clone, Eq, Ord, PartialEq, PartialOrd)]
 enum Place {
@@ -36,9 +47,13 @@ impl Checker<'_> {
         text
     }
     /// Writes `&T`. `& &T` has a space, since `&&` is something else.
-    fn write_borrowed(&self, inner: &ValueRef, text: &mut String) {
+    fn write_borrowed(&self, lifetime: &ValueRef, inner: &ValueRef, text: &mut String) {
+        let lifetime = self.force(lifetime);
+        if let Value::Variable(_) = *lifetime {
+            return self.write_applied("Ref", &[lifetime, Rc::clone(inner)], text);
+        }
         text.push('&');
-        if let Value::Borrow(_) = *self.force(inner) {
+        if let Value::Borrow { .. } = *self.force(inner) {
             text.push(' ');
         }
         self.write(inner, Place::Callee, text);
@@ -52,7 +67,11 @@ impl Checker<'_> {
         }
         crate::grow(|| match &*self.force(value) {
             Value::Stuck(stuck) => self.write_step(&stuck.step, place, text),
-            Value::Unknown | Value::Later | Value::Meta(_) | Value::Calls(_) => text.push('_'),
+            Value::Unknown
+            | Value::Later
+            | Value::Meta(_)
+            | Value::Calls(_)
+            | Value::Lifetime(_) => text.push('_'),
             Value::Universe(level) => text.extend(std::iter::repeat_n('$', *level)),
             Value::Integer { signed, width } => self.write_integer(*signed, width, text),
             Value::Int => text.push_str("Int"),
@@ -61,7 +80,8 @@ impl Checker<'_> {
                 self.write(result, Place::Whole, text);
                 text.push(')');
             }
-            Value::Borrow(inner) => self.write_borrowed(inner, text),
+            Value::Borrow { lifetime, inner } => self.write_borrowed(lifetime, inner, text),
+            Value::Ref(lifetime) => self.write_applied("Ref", std::slice::from_ref(lifetime), text),
             Value::Function {
                 calls,
                 parameter,
@@ -107,11 +127,7 @@ impl Checker<'_> {
             Value::Class { class, arguments } => {
                 self.write_applied(self.class_name(*class), arguments, text);
             }
-            Value::Builtin(builtin) => text.push_str(match builtin {
-                Builtin::Unsigned => "U",
-                Builtin::Signed => "I",
-                _ => "IO",
-            }),
+            Value::Builtin(builtin) => text.push_str(builtin_name(*builtin)),
             Value::Variable(variable) => text.push_str(self.name_text(variable.name)),
             Value::Apply { function, argument } => {
                 self.write(function, Place::Callee, text);

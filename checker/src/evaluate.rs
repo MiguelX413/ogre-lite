@@ -358,6 +358,22 @@ impl Checker<'_> {
             environment,
         })
     }
+    pub(crate) fn local_value(
+        &mut self,
+        name: Location,
+        environment: &Environment,
+    ) -> Result<ValueRef, Stop> {
+        let Some(entry) = environment.find(name) else {
+            return Ok(Rc::new(Value::Later));
+        };
+        let lazy = entry.borrow().clone();
+        let value = self.compute_lazy(&lazy)?;
+        // What isn't known yet can depend on types that aren't decided.
+        if !matches!(*value, Value::Later) {
+            *entry.borrow_mut() = Lazy::Ready(Rc::clone(&value));
+        }
+        Ok(value)
+    }
     fn evaluate_name(
         &mut self,
         at: Location,
@@ -366,19 +382,7 @@ impl Checker<'_> {
     ) -> Result<ValueRef, Stop> {
         match self.definition(at) {
             None => Ok(Rc::new(Value::Unknown)),
-            Some(Definition::Local(id)) => {
-                let name = at.sibling(id);
-                let Some(entry) = environment.find(name) else {
-                    return Ok(Rc::new(Value::Later));
-                };
-                let lazy = entry.borrow().clone();
-                let value = self.compute_lazy(&lazy)?;
-                // What isn't known yet can depend on types that aren't decided.
-                if !matches!(*value, Value::Later) {
-                    *entry.borrow_mut() = Lazy::Ready(Rc::clone(&value));
-                }
-                Ok(value)
-            }
+            Some(Definition::Local(id)) => self.local_value(at.sibling(id), environment),
             Some(Definition::Declaration(index)) => self.declaration_value(at.file, index),
             Some(Definition::Prelude(index)) => {
                 self.declaration_value(crate::declarations::PRELUDE, index)
@@ -396,7 +400,11 @@ impl Checker<'_> {
                         Base::Decimal,
                     ))),
                 },
-                Builtin::Unsigned | Builtin::Signed | Builtin::Io => Value::Builtin(builtin),
+                Builtin::Unsigned
+                | Builtin::Signed
+                | Builtin::Io
+                | Builtin::Lifetime
+                | Builtin::Ref => Value::Builtin(builtin),
             })),
         }
     }
@@ -570,6 +578,11 @@ impl Checker<'_> {
                 Value::Class { class, arguments }
             }
             Value::Builtin(Builtin::Io) => Value::Io(Rc::clone(argument)),
+            Value::Builtin(Builtin::Ref) => Value::Ref(Rc::clone(argument)),
+            Value::Ref(lifetime) => Value::Borrow {
+                lifetime: Rc::clone(lifetime),
+                inner: Rc::clone(argument),
+            },
             Value::Builtin(builtin) => {
                 let width = self.force(argument);
                 // This isn't a `Nat`, which is reported there.

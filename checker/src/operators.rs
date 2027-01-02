@@ -1,5 +1,6 @@
 //! Checks and computes operators.
 
+use crate::borrows::borrowed_if;
 use crate::classes::{Constraint, DeclarationId};
 use crate::declarations::Checker;
 use crate::evaluate::Stop;
@@ -96,7 +97,7 @@ impl Checker<'_> {
             return boolean_type();
         }
         let found = self.infer(left);
-        let ty = if let Value::Borrow(_) = *self.normal(&found) {
+        let ty = if let Value::Borrow { .. } = *self.normal(&found) {
             let ty = self.unborrowed(&found);
             self.expect(&ty, &found, self.span(left));
             ty
@@ -130,7 +131,12 @@ impl Checker<'_> {
                 let kind = self.supplied(id, op);
                 let ty = self.open_type(span);
                 self.operand(id, &ty, kind);
-                (Rc::new(Value::Borrow(ty)), boolean_type())
+                let sides = [(); 2].map(|()| {
+                    let lifetime = self.open_lifetime();
+                    borrowed_if(Some(&lifetime), Rc::clone(&ty))
+                });
+                let [left, right] = sides;
+                return function(left, function(right, boolean_type()));
             }
         };
         function(Rc::clone(&ty), function(ty, result))
@@ -152,7 +158,7 @@ impl Checker<'_> {
                 }
                 let ty = self.operand_at(at, environment)?.ty;
                 if *op == UnaryOp::Borrow {
-                    return Ok(self.borrowed_value(ty.as_ref(), operand));
+                    return self.borrowed_value(at, ty.as_ref(), operand, environment);
                 }
                 self.compute_unary(ty.as_ref(), *op, &operand)?
             }

@@ -214,6 +214,16 @@ impl Checker<'_> {
             matches!(value, Value::Function { .. } | Value::Dependent(_))
         })
     }
+    /// Whether values of a type can borrow something that the type doesn't say.
+    pub(crate) fn can_hide_borrows(&mut self, ty: &ValueRef) -> bool {
+        let ty = self.normal(ty);
+        self.contains(&ty, &|value| {
+            matches!(
+                value,
+                Value::Function { .. } | Value::Dependent(_) | Value::Io(_) | Value::Apply { .. }
+            )
+        })
+    }
     /// Whether a type has something in it, also inside each `type`.
     fn contains(&mut self, ty: &ValueRef, test: &dyn Fn(&Value) -> bool) -> bool {
         let mut opened = HashSet::new();

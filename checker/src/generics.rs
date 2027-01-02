@@ -234,7 +234,11 @@ impl Checker<'_> {
         let span = self.span(id);
         let mut ty = ty;
         while let Value::ForAll(for_all) = &*self.normal(&ty) {
-            let choice = self.open_type(span);
+            let choice = if self.is_lifetime_type(&for_all.kind) {
+                self.open_lifetime()
+            } else {
+                self.open_type(span)
+            };
             self.require(
                 &for_all.kind,
                 span,

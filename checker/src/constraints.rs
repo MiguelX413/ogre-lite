@@ -16,7 +16,7 @@ use std::rc::Rc;
 use syntax::Span;
 
 /// The values of a type for which a condition is true.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Constrained {
     /// This can be constrained too.
     pub(crate) base: ValueRef,
@@ -59,7 +59,7 @@ impl Checker<'_> {
                     found.push(self.condition_for(constrained, value));
                     self.normal(&constrained.base)
                 }
-                Value::Borrow(inner) => self.normal(inner),
+                Value::Borrow { inner, .. } => self.normal(inner),
                 Value::New {
                     definition,
                     arguments,
