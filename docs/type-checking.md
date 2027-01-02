@@ -280,7 +280,8 @@ const f: Option(U8) -> U8 := match {    # error: nothing covers `Option::none()`
 };
 ```
 
-- Numbers can be covered by listing all of them, so `0` and `1` cover a `Bool`.
+- Numbers can be covered by listing all of them, so `0` and `1` cover a `Bool`. They also cover a
+  `U(n)` where `n` is known to be 1.
 - Values that the condition of a type rules out can be left out, so `1` covers
   `(n: U1) where n != 0`. A closure for such a value is never called. If the compiler can't prove
   that a value is impossible, it must be covered.

@@ -31,6 +31,9 @@ const PROOF_ROWS: usize = 5_000;
 /// Longer examples of missing values are cut off.
 const MAX_EXAMPLE: usize = 100;
 
+/// No list of patterns has every number of a wider type.
+const MAX_LISTED_WIDTH: u32 = 63;
+
 /// What a pattern fits, without its names. In an example of a missing value, `Any` stands
 /// for a part that doesn't matter.
 #[derive(Clone, Debug)]
@@ -332,7 +335,12 @@ impl<'a> Checker<'a> {
                 Ok(false)
             };
         };
-        let ty = self.unconstrained(whole);
+        // The width only matters for whether all of the numbers are listed.
+        let ty = if let Shape::Any = first {
+            self.numbers_of(whole)
+        } else {
+            self.unconstrained(whole)
+        };
         let kinds = self.kinds(rows, first, &ty);
         // The rows for values that aren't listed.
         let general: Vec<Row> = rows
@@ -451,6 +459,12 @@ impl<'a> Checker<'a> {
             _ => None,
         }
     }
+    /// What a type is under any conditions. If its width isn't known, this has the largest one that
+    /// is possible here, so that the patterns can list all of its numbers.
+    fn numbers_of(&mut self, ty: &ValueRef) -> ValueRef {
+        let ty = self.unconstrained(ty);
+        self.widest(&ty, MAX_LISTED_WIDTH).unwrap_or(ty)
+    }
     /// How many numbers an integer type has, if patterns could list them all.
     fn count(&self, ty: &Value) -> Option<BigInt> {
         let Value::Integer { width, .. } = ty else {
@@ -459,7 +473,9 @@ impl<'a> Checker<'a> {
         let Value::Number(width) = &*self.force(width) else {
             return None;
         };
-        let width = u32::try_from(width).ok().filter(|width| *width < 64)?;
+        let width = u32::try_from(width)
+            .ok()
+            .filter(|width| *width <= MAX_LISTED_WIDTH)?;
         Some(BigInt::from(1_u64 << width))
     }
     /// Whether the conditions of a type can't be true for the values of this shape.
@@ -513,7 +529,7 @@ impl<'a> Checker<'a> {
     }
     /// A value of this shape, with an unknown one for each part that can be anything.
     fn value_of(&mut self, shape: &Shape, whole: &ValueRef, known: &mut Known) -> ValueRef {
-        let ty = self.unconstrained(whole);
+        let ty = self.numbers_of(whole);
         let value = match (shape, &*ty) {
             (Shape::Number(number), _) => Rc::new(Value::Number(number.clone())),
             (Shape::Parts(shapes), Value::Product(parts)) => {
@@ -600,7 +616,7 @@ impl<'a> Checker<'a> {
         ty: &ValueRef,
         choose: &mut dyn FnMut() -> usize,
     ) -> Option<Shape> {
-        let ty = self.unconstrained(ty);
+        let ty = self.numbers_of(ty);
         Some(match (shape, &*ty) {
             (Shape::Except(listed), _) => {
                 // Some of the first ones may not meet a condition.

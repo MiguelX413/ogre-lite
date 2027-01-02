@@ -635,6 +635,48 @@ fn ignored_arguments_still_decide_types() {
 }
 
 #[test]
+fn patterns_can_list_the_numbers_of_an_unknown_width() {
+    for (letter, signed) in [("U", false), ("I", true)] {
+        for width in 0..4_u32 {
+            let count = 1_i32 << width;
+            let least = if signed { -(count / 2_i32) } else { 0_i32 };
+            let numbers: Vec<_> = (least..least + count).collect();
+            let list = |left_out: Option<i32>| {
+                let numbers = numbers.iter().filter(|number| Some(**number) != left_out);
+                let closures: Vec<_> = numbers.map(|number| format!("{number} => 0")).collect();
+                format!(
+                    "const f: ∀(n: Nat) where n == {width}. {letter}(n) -> U8 := match {{ {} }};",
+                    closures.join(", ")
+                )
+            };
+            assert_problems(&list(None), &[]);
+            // Without any patterns, the example is `_`.
+            for number in numbers.iter().filter(|_| width > 0) {
+                let problem = format!("nothing covers `{number}`");
+                assert_problems(&list(Some(*number)), &[(&problem, "match")]);
+            }
+        }
+    }
+    for source in [
+        "const f: ∀(n: Nat) where n == 1. ((x: U(n)) where x != 0) -> U8 := match { 1 => 1 };",
+        "const f: ∀(n: Nat) where n == 1. U(n) × Option(U(n)) -> U8 := match {
+            (0, _) => 1, (_, Option::none()) => 2, (1, Option::some(0)) => 3, (1, Option::some(1)) => 4
+        };",
+        "const f: (n: Nat) -> U(n) -> U8 := n => if n == 1 then match { 0 => 0, 1 => 1 } else _ => 9;",
+    ] {
+        assert_problems(source, &[]);
+    }
+    assert_problems(
+        "const f: ∀(n: Nat) where n > 0. U(n) -> U8 := match { 0 => 0, 1 => 1 };",
+        &[("nothing covers `2`", "match")],
+    );
+    assert_problems(
+        "const f: ∀(n: Nat) where n == 1. U(n) -> U8 := match { 0 => 0, 1 => 1, _ => 2 };",
+        &[("earlier patterns already cover this one", "_")],
+    );
+}
+
+#[test]
 fn conditions_can_only_ask_for_classes() {
     let message = "a condition about classes can only ask for them, as in `T is Eq && T is Num`";
     for condition in [

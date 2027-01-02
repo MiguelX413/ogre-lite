@@ -32,7 +32,8 @@ impl Checker<'_> {
         {
             return;
         }
-        self.require(ty, span, ObligationKind::Covered(patterns));
+        let environment = self.context.environment.clone();
+        self.require(ty, span, ObligationKind::Covered(patterns, environment));
     }
     /// Checks the closures of a `match`, which share one type.
     pub(crate) fn check_match(&mut self, id: ExprId, closures: &[ExprId], expected: &ValueRef) {

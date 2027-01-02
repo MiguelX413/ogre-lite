@@ -25,8 +25,8 @@ pub(crate) enum ObligationKind {
     Computed(NumberOperator),
     /// The type must have an operator, given the classes that are known where it is used.
     Supplied(Operator, ExprId, Rc<Vec<Constraint>>),
-    /// The patterns must cover every value of the type.
-    Covered(Vec<ExprId>),
+    /// The patterns must cover every value of the type, given what is known where they are.
+    Covered(Vec<ExprId>, Environment),
     /// The type of a result that nothing uses.
     Dropped,
     /// The type must be one that integers can be converted from.
@@ -116,7 +116,9 @@ impl Checker<'_> {
                     self.check_supplied(id, &ty, span, operator);
                     self.context.assumptions = outer;
                 }
-                ObligationKind::Covered(ids) => patterns.push((ty, span, ids)),
+                ObligationKind::Covered(ids, environment) => {
+                    patterns.push((ty, span, ids, environment));
+                }
                 ObligationKind::HasInstance(constraint, assumptions) => {
                     let outer = std::mem::replace(&mut self.context.assumptions, assumptions);
                     self.check_has_instance(&constraint, span);
@@ -144,8 +146,10 @@ impl Checker<'_> {
         // What an instance promises is about its own operations.
         self.finish_operations();
         // These only make sense once the numbers in them are known to be right.
-        for (ty, span, ids) in patterns {
+        for (ty, span, ids, environment) in patterns {
+            let outer = std::mem::replace(&mut self.context.environment, environment);
             self.check_coverage(&ty, &ids, span);
+            self.context.environment = outer;
         }
         for (ty, span, claim, environment) in claims {
             // Nothing in a declaration with an error can be relied on.

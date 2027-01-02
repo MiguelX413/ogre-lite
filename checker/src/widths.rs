@@ -3,7 +3,7 @@
 use crate::arithmetic::{Formula, Linear};
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
-use crate::facts::Terms;
+use crate::facts::{Proof, Terms};
 use crate::value::{Environment, Value, ValueRef};
 use num_bigint::{BigInt, Sign};
 use std::rc::Rc;
@@ -47,6 +47,40 @@ impl Checker<'_> {
             return false;
         };
         !matches!(*self.force(width), Value::Number(_))
+    }
+    /// An integer type with the largest width that one with an unknown width can have where the
+    /// checker is, if that is proven to be at most `limit`.
+    pub(crate) fn widest(&mut self, ty: &ValueRef, limit: u32) -> Option<ValueRef> {
+        let ty = self.force(ty);
+        let Value::Integer { signed, .. } = *ty else {
+            return None;
+        };
+        if !self.is_width_unknown(Some(&ty)) || !self.is_at_most(&ty, limit) {
+            return None;
+        }
+        let (mut low, mut high) = (0, limit);
+        while low < high {
+            let middle = low.midpoint(high);
+            if self.is_at_most(&ty, middle) {
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+        let width = Rc::new(Value::Number(low.into()));
+        Some(Rc::new(Value::Integer { signed, width }))
+    }
+    /// Whether the width of an integer type is proven to be at most the limit.
+    fn is_at_most(&mut self, ty: &ValueRef, limit: u32) -> bool {
+        let environment = self.context.environment.clone();
+        let proof = self.find_proof(&environment, |checker, terms| {
+            let mut all = Vec::new();
+            if let Some((_, width)) = checker.unknown_width(terms, ty, &mut all) {
+                all.push(Formula::less(BigInt::from(limit).into(), &width));
+            }
+            Formula::All(all)
+        });
+        proof == Proof::Found
     }
     /// Requires an integer type to have a number.
     pub(crate) fn prove_holds(
