@@ -13,7 +13,7 @@ use crate::{
 use ast::{
     Annotation, AstBuilder, AstComment, BinaryOp, Binding, ComparisonLink, ComparisonOp,
     CompoundOp, Declaration, ElseBranch, ExprId, ExprKind, IfForm, Inherited, MemberKind,
-    MemberName, Name, NameKind, StmtId, StmtKind, UnaryOp,
+    MemberName, Name, NameKind, PartDefault, StmtId, StmtKind, UnaryOp,
 };
 use conditionals::Conditionals;
 use std::collections::BTreeMap;
@@ -694,13 +694,21 @@ impl<'src> Parser<'src> {
         };
         self.only_if_accepted(DiagnosticKind::UnexpectedToken, colon);
         let ty = self.type_expression(depth + 1)?;
+        let mut default = None;
+        if let Some(assignment) = self.eat_punct(Punct::Assign) {
+            self.only_if_accepted(DiagnosticKind::MisplacedDefault, assignment);
+            let value = self.expression(0, depth + 1)?;
+            default = Some(PartDefault { assignment, value });
+        }
+        let end = default.map_or(ty, |default| default.value);
         self.alloc(
             ExprKind::Typed {
                 expression,
                 colon,
                 ty,
+                default,
             },
-            cover(self.span(expression), self.span(ty)),
+            cover(self.span(expression), self.span(end)),
         )
     }
     /// Whether the current `(` or `[` applies to the expression before it.

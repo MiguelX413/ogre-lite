@@ -32,6 +32,10 @@ fn conditional_shape(ast: &ast::Ast<'_>, id: ExprId) -> String {
 }
 fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
     let child = |id| shape_in(ast, id);
+    let list = |name: &str, ids: &[ExprId]| {
+        let shapes: Vec<_> = ids.iter().map(|id| child(*id)).collect();
+        format!("{name}({})", shapes.join(", "))
+    };
     match &ast.get(id).unwrap().kind {
         ExprKind::Error => "error".into(),
         ExprKind::Unit { .. } => "unit".into(),
@@ -44,13 +48,17 @@ fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
         } => {
             format!("closure({}, {})", child(*parameter), child(*body))
         }
-        ExprKind::Match { closures, .. } => {
-            let closures = closures.iter().map(|id| child(*id)).collect::<Vec<_>>();
-            format!("match({})", closures.join(", "))
-        }
+        ExprKind::Match { closures, .. } => list("match", closures),
         ExprKind::Discard => "_".into(),
-        ExprKind::Typed { expression, ty, .. } => {
-            format!("typed({}, {})", child(*expression), child(*ty))
+        ExprKind::Typed {
+            expression,
+            ty,
+            default,
+            ..
+        } => {
+            let mut parts = vec![*expression, *ty];
+            parts.extend(default.map(|default| default.value));
+            list("typed", &parts)
         }
         ExprKind::Arrow {
             parameter, result, ..
@@ -60,10 +68,7 @@ fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
         ExprKind::Named { name, value, .. } => {
             format!("named({}, {})", child(*name), child(*value))
         }
-        ExprKind::Compound { op, parts, .. } => {
-            let parts = parts.iter().map(|id| child(*id)).collect::<Vec<_>>();
-            format!("{op:?}({})", parts.join(", "))
-        }
+        ExprKind::Compound { op, parts, .. } => list(&format!("{op:?}"), parts),
         ExprKind::Associated { base, member, .. } => {
             format!(
                 "associated({}, {})",
@@ -103,10 +108,7 @@ fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
                 .join(", ");
             format!("chain({}, {links})", child(*first))
         }
-        ExprKind::Tuple { elements, .. } => {
-            let elements = elements.iter().map(|id| child(*id)).collect::<Vec<_>>();
-            format!("tuple({})", elements.join(", "))
-        }
+        ExprKind::Tuple { elements, .. } => list("tuple", elements),
         // The parentheses of a single argument are left out.
         ExprKind::Call { callee, argument } => {
             let argument = match ast.get(*argument).unwrap().kind {
@@ -2465,6 +2467,39 @@ fn classes_and_instances_are_declared_like_other_names() {
         &source[span.byte_start..span.byte_end],
         "class A := T => (a: T);"
     );
+}
+
+#[test]
+fn only_the_parts_of_a_class_can_have_a_default() {
+    for (source, expected) in [
+        (
+            "class A := T => (a: T := b);",
+            "class A = closure(T, group(typed(a, T, b)))",
+        ),
+        (
+            "class A: $ -> $ -> $ := S => T => ((a: S) × ((+): T -> T := x => x + 1));",
+            "class A = closure(S, closure(T, group(Product(group(typed(a, S)), group(typed(op(Plus), arrow(T, T), closure(x, Plus(x, 1))))))))",
+        ),
+    ] {
+        assert_eq!(first_class(source), (expected.into(), vec![]), "{source}");
+    }
+    for source in [
+        "type A := (a: U8 := 1);",
+        "type A := (a: U8 := 1) × (b: U8);",
+        "const a: (n: U8 := 1) -> U8 := n => n;",
+        "const a := (n: U8 := 1) => n;",
+        "class A := T => (a: T) ⨿ (b: T := 1);",
+        "class A := T => (a: (b: T := 1) × T);",
+        "class A := T => (a: T := (b: T := 1));",
+        "class A := T => Box((a: T := 1));",
+        "instance A(U8) := (a: U8 := 1);",
+    ] {
+        let found = kinds_file(&parse_file(source));
+        assert!(
+            found.contains(&DiagnosticKind::MisplacedDefault),
+            "{source}: {found:?}"
+        );
+    }
 }
 
 #[test]

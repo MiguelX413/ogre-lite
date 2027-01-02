@@ -248,8 +248,17 @@ impl<'file, 'src> Resolver<'file, 'src> {
     fn named_values(&mut self, ty: ExprId, kind: LocalKind) {
         grow(|| match self.kind(ty) {
             ExprKind::Group { expression, .. } => {
-                if let ExprKind::Typed { expression, ty, .. } = self.kind(*expression) {
+                if let ExprKind::Typed {
+                    expression,
+                    ty,
+                    default,
+                    ..
+                } = self.kind(*expression)
+                {
                     self.expression(*ty);
+                    if let Some(default) = default {
+                        self.expression(default.value);
+                    }
                     self.introduce(*expression, kind);
                 } else {
                     self.expression(*expression);
@@ -361,8 +370,13 @@ impl<'file, 'src> Resolver<'file, 'src> {
                 }
             }
             // The name of a part belongs to its product.
-            ExprKind::Typed { ty: operand, .. }
-            | ExprKind::Named { value: operand, .. }
+            ExprKind::Typed { ty, default, .. } => {
+                self.expression(*ty);
+                if let Some(default) = default {
+                    self.expression(default.value);
+                }
+            }
+            ExprKind::Named { value: operand, .. }
             | ExprKind::Group {
                 expression: operand,
                 ..

@@ -248,6 +248,25 @@ impl Generator {
             }
         }
     }
+    /// A function that returns parts, some of which have defaults.
+    fn class_contents(&mut self) {
+        self.word("T");
+        self.word("=>");
+        for index in 0..=self.below(3) {
+            if index > 0 {
+                self.word("×");
+            }
+            self.word("(");
+            self.word("a");
+            self.word(":");
+            self.expression(1);
+            if self.below(2) == 0 {
+                self.word(":=");
+                self.expression(2);
+            }
+            self.word(")");
+        }
+    }
     fn file(mut self) -> String {
         self.gap();
         for _ in 0..=self.below(3) {
@@ -268,6 +287,8 @@ impl Generator {
                 self.word(":=");
                 self.expression(2);
                 self.word(")");
+            } else if start.starts_with("class") && self.below(2) == 0 {
+                self.class_contents();
             } else {
                 self.expression(3);
             }

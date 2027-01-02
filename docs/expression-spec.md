@@ -85,6 +85,9 @@ What is in parentheses decides the node:
 | `(a, b)`, `(a, b,)` | Tuple |
 | `(a,)` | An error |
 
+In a class, a Typed node can also have a default, as in `(x: A := a)`. Anywhere else that's an error,
+but the node keeps it.
+
 Tuples stay nested: `((a, b), c)` has two elements.
 
 Calls, members and indices go from left to right and work on any expression, as in

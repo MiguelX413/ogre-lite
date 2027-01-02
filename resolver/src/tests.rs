@@ -137,6 +137,12 @@ fn types_name_values_for_what_follows() {
             "type R := (a: Int) × ((n: U3) where n < a) × U(a);",
             vec!["n: 24", "a: 11", "a: 11"],
         ),
+        // A default can use earlier parts, but not its own.
+        (
+            "class C := T => (a: T) × (b: T := f(a)) × (c: U3 := b); const f := 1;",
+            vec!["T: 11", "T: 11", "f: file 1", "a: 17", "b: 27"],
+        ),
+        ("class C := T => (a: T := T::a);", vec!["T: 11", "T: 11"]),
         (
             "const f := { let g: ∀T. T -> T := x => x; g };",
             vec!["T: 23", "T: 23", "x: 36", "g: 17"],
@@ -153,6 +159,8 @@ fn types_name_values_for_what_follows() {
         ("type S := (a: U3) ⨿ (b: U(a));", "a"),
         ("type S := ((n: U3) where n > 0) × U(n);", "n"),
         ("type S := (a: U(a));", "a"),
+        ("class C := T => (a: T := a);", "a"),
+        ("class C := T => (a: T := a) × (b: T);", "a"),
     ] {
         assert_eq!(
             problems(source),

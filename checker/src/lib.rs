@@ -25,6 +25,7 @@ mod constraints;
 mod conversions;
 mod coverage;
 mod declarations;
+mod defaults;
 mod dependent;
 mod diagnostics;
 mod display;

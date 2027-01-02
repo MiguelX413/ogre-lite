@@ -365,6 +365,9 @@ impl<'src> Parser<'src> {
             _ => (Target::Const, Declaration::Const),
         };
         let (binding, _) = self.binding(1, target, Scope::File)?;
+        if target == Target::Class {
+            self.accept_defaults(binding.initializer);
+        }
         Some(declare(binding))
     }
     fn skip_file_junk(&mut self) {

@@ -42,6 +42,8 @@ pub enum DiagnosticKind {
     },
     UnsupportedOperator(Punct),
     UnexpectedToken,
+    /// `(name: Type := value)` for something other than a part of a class.
+    MisplacedDefault,
     TrailingInput,
     Limit(LimitKind),
     /// A lint, whose severity comes from the parse options.

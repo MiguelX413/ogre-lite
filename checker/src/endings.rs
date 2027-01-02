@@ -6,6 +6,7 @@
 
 use crate::classes::{Constraint, DeclarationId};
 use crate::declarations::{Checker, ENCLOSING, MAIN, PRELUDE, Progress};
+use crate::defaults::PartDefault;
 use crate::dependent::Dependent;
 use crate::diagnostics::DiagnosticKind;
 use crate::supplied::{operation, operator_name};
@@ -18,11 +19,12 @@ use std::rc::Rc;
 /// Instances can need others, but not more than this.
 const MAX_INSTANCES: usize = 100;
 
-/// A constant, or an operation of an instance by its position.
+/// A constant, or an operation of an instance.
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Routine {
     declaration: DeclarationId,
-    operation: Option<usize>,
+    /// The expression that defines it. Instances that use the same default share this.
+    at: Location,
 }
 
 /// A routine that an expression uses.
@@ -68,6 +70,7 @@ impl<'a> Checker<'a> {
             (span.byte_start, std::cmp::Reverse(span.byte_end))
         });
         let mut end = 0;
+        let mut reported = HashSet::new();
         for (declaration, id) in proofs {
             let span = self.span(id);
             if span.byte_end <= end || self.failed.contains(&declaration) {
@@ -79,39 +82,122 @@ impl<'a> Checker<'a> {
             let problem = self.with_own_steps(|checker| checker.find_endless(root, routine));
             if let Some((at, problem)) = problem {
                 self.report(problem, self.span(at.id));
+                reported.insert(root);
             }
         }
+        self.check_default_proofs(&reported);
+    }
+    /// Reports instances in the main file where the proof in a default might not end. Problems
+    /// that were already reported in the class are left out.
+    fn check_default_proofs(&mut self, reported: &HashSet<Location>) {
+        for (id, declaration) in self.main_declarations() {
+            let Declaration::Instance(binding) = declaration else {
+                continue;
+            };
+            if self.failed.contains(&Some(id)) {
+                continue;
+            }
+            for default in self.defaults_in(id) {
+                let promises = self.promises_of_defaults.get(&default.value);
+                if reported.contains(&default.value)
+                    || !promises.is_some_and(|promises| promises.is_proof)
+                {
+                    continue;
+                }
+                let routine = Routine {
+                    declaration: id,
+                    at: default.value,
+                };
+                let problem = self
+                    .with_own_steps(|checker| checker.find_endless(default.value, Some(routine)));
+                if let Some((_, problem)) = problem {
+                    self.report_default(&default, &problem, self.span(binding.pattern));
+                }
+            }
+        }
+    }
+    fn main_declarations(
+        &self,
+    ) -> impl Iterator<Item = (DeclarationId, &'a Declaration)> + use<'a> {
+        let declarations = self.sources[MAIN].declarations.iter().enumerate();
+        declarations.map(|(index, declaration)| {
+            let id = DeclarationId { file: MAIN, index };
+            (id, declaration)
+        })
     }
     /// The routines of the main file by their expressions.
     fn main_routines(&self) -> HashMap<ExprId, Routine> {
         let mut found = HashMap::new();
-        for index in 0..self.sources[MAIN].declarations.len() {
-            let declaration = DeclarationId { file: MAIN, index };
-            for routine in self.routines(declaration) {
-                if let Some(at) = self.routine_at(routine) {
-                    found.insert(at.id, routine);
-                }
-            }
+        for (declaration, _) in self.main_declarations() {
+            let mut routines = self.routines(declaration);
+            // A default is one that every instance can have.
+            let defaults = self.defaults(declaration).into_iter();
+            routines.extend(defaults.map(|default| Routine {
+                declaration,
+                at: default.value,
+            }));
+            let routines = routines.into_iter();
+            found.extend(
+                routines
+                    .filter(|routine| routine.at.file == MAIN && self.is_home(*routine))
+                    .map(|routine| (routine.at.id, routine)),
+            );
         }
         found
     }
-    fn routines(&self, declaration: DeclarationId) -> Vec<Routine> {
-        let operations = match self.declared(declaration) {
-            Declaration::Const(_) => vec![None],
-            Declaration::Instance(binding) => {
-                let at = Location {
-                    file: declaration.file,
+    /// Whether the expression of a routine is in its own declaration, and not in a class.
+    fn is_home(&self, routine: Routine) -> bool {
+        let declared = self.declared(routine.declaration);
+        !matches!(declared, Declaration::Instance(_))
+            || !self
+                .defaults_in(routine.declaration)
+                .iter()
+                .any(|default| default.value == routine.at)
+    }
+    /// The defaults that an instance uses.
+    fn defaults_in(&self, id: DeclarationId) -> Vec<PartDefault> {
+        match (self.instances.get(&id), self.declared(id)) {
+            (Some(instance), Declaration::Instance(binding)) => {
+                let initializer = Location {
+                    file: id.file,
                     id: binding.initializer,
                 };
-                (0..self.operation_values(at).len()).map(Some).collect()
+                self.used_defaults(instance.class, initializer)
             }
             _ => Vec::new(),
+        }
+    }
+    fn routines(&self, declaration: DeclarationId) -> Vec<Routine> {
+        let routines = self.named_routines(declaration).into_iter();
+        routines.map(|(_, routine)| routine).collect()
+    }
+    /// The routines of a declaration, with the names of the operations of an instance. One without
+    /// a name can be any of them.
+    fn named_routines(&self, declaration: DeclarationId) -> Vec<(Option<Rc<str>>, Routine)> {
+        let (Declaration::Const(binding) | Declaration::Instance(binding)) =
+            self.declared(declaration)
+        else {
+            return Vec::new();
         };
-        let routines = operations.into_iter().map(|operation| Routine {
-            declaration,
-            operation,
-        });
-        routines.collect()
+        let at = Location {
+            file: declaration.file,
+            id: binding.initializer,
+        };
+        let routine = |at| Routine { declaration, at };
+        let is_instance = matches!(self.declared(declaration), Declaration::Instance(_));
+        let written = is_instance.then(|| self.defined_operations(at)).flatten();
+        let (Some(written), Some(elements)) = (written, self.operation_elements(at)) else {
+            return vec![(None, routine(at))];
+        };
+        let values = elements
+            .iter()
+            .map(|element| self.element_value(at.sibling(*element)));
+        let written = written.into_iter().map(|(name, _)| name).zip(values);
+        let defaults = self.defaults_in(declaration).into_iter();
+        written
+            .chain(defaults.map(|default| (default.name, default.value)))
+            .map(|(name, at)| (Some(name), routine(at)))
+            .collect()
     }
     /// The stated type of a constant.
     pub(crate) fn stated_type(&self, routine: Routine) -> Option<Location> {
@@ -127,23 +213,6 @@ impl<'a> Checker<'a> {
     fn declared(&self, id: DeclarationId) -> &'a Declaration {
         &self.sources[id.file].declarations[id.index]
     }
-    /// The expression that defines a routine.
-    fn routine_at(&self, routine: Routine) -> Option<Location> {
-        let (Declaration::Const(binding) | Declaration::Instance(binding)) =
-            self.declared(routine.declaration)
-        else {
-            return None;
-        };
-        let at = Location {
-            file: routine.declaration.file,
-            id: binding.initializer,
-        };
-        match routine.operation {
-            None => Some(at),
-            Some(index) => self.operation_values(at).get(index).copied(),
-        }
-    }
-
     /// Finds something in an expression that might not end, and says why. The routine is the one
     /// that the expression defines, if there is one.
     fn find_endless(
@@ -161,11 +230,12 @@ impl<'a> Checker<'a> {
             .collect();
         inside.reverse();
         let mut own_uses = Vec::new();
+        let instance = routine.and_then(|routine| self.instance_of_default(routine));
         for at in inside {
             if let Some(ty) = self.endless_type_at(at) {
                 return Some((at, ty));
             }
-            let is_endless = match self.uses(at) {
+            let is_endless = match self.uses(at, instance.as_ref()) {
                 None => true,
                 Some(uses) => uses.into_iter().any(|used| {
                     let is_own = Some(used.routine) == routine;
@@ -176,8 +246,11 @@ impl<'a> Checker<'a> {
                     is_own || !self.ends(used.routine)
                 }),
             };
-            let is_loose =
-                self.is_loose_name(root, at) || routine.is_none() && self.is_loose_operation(at);
+            let is_operation = instance
+                .as_ref()
+                .is_some_and(|instance| self.class_part_named(instance.class, at).is_some());
+            let is_loose = !is_operation && self.is_loose_name(root, at)
+                || routine.is_none() && self.is_loose_operation(at);
             if is_endless || is_loose {
                 let name = self.used_name(at);
                 return Some((at, DiagnosticKind::MightNotEnd { name }));
@@ -199,16 +272,40 @@ impl<'a> Checker<'a> {
         self.check_body(file, index);
         // One with an error has to be changed anyway.
         let ends = self.failed.contains(&Some(routine.declaration))
-            || self.routine_at(routine).is_none_or(|root| {
-                crate::grow(|| self.find_endless(root, Some(routine))).is_none()
-            });
+            || crate::grow(|| self.find_endless(routine.at, Some(routine))).is_none();
         self.endings.insert(routine, Progress::Done(ends));
         ends
     }
+    /// The types that a default is about, if the routine is one.
+    fn instance_of_default(&mut self, routine: Routine) -> Option<Constraint> {
+        let constraint = self.own_constraint(routine.declaration)?;
+        let mut defaults = self.defaults(constraint.class).into_iter();
+        defaults
+            .any(|default| default.value == routine.at)
+            .then_some(constraint)
+    }
+    /// The part of a class that a name stands for, which a later default can use.
+    fn class_part_named(&self, class: DeclarationId, at: Location) -> Option<Rc<str>> {
+        let Some(Definition::Local(name)) = self.definition(at) else {
+            return None;
+        };
+        let name = at.sibling(name);
+        let class = self.classes.get(&class)?;
+        let mut parts = self.class_parts(class.initializer).into_iter();
+        parts
+            .any(|part| self.named_type(part).is_some_and(|(part, _)| part == name))
+            .then(|| self.part_name(name))
+    }
     /// The routines that an expression uses, apart from those in the expressions inside it. This
-    /// is `None` if there are too many.
-    fn uses(&mut self, at: Location) -> Option<Vec<Use>> {
+    /// is `None` if there are too many. In a default, the instance says what the names of the
+    /// class stand for.
+    fn uses(&mut self, at: Location, instance: Option<&Constraint>) -> Option<Vec<Use>> {
         let mut found = Vec::new();
+        if let Some(instance) = instance
+            && let Some(name) = self.class_part_named(instance.class, at)
+        {
+            self.add_suppliers(instance, Some(&name), &mut found)?;
+        }
         if let Some(declaration) = self.named_declaration(at) {
             let routines = self.routines(declaration).into_iter();
             found.extend(routines.map(|routine| Use {
@@ -216,11 +313,18 @@ impl<'a> Checker<'a> {
                 is_direct: true,
             }));
         }
+        let environment = instance.map(|instance| self.class_environment(instance));
+        let here = |checker: &mut Self, constraint: Constraint| match &environment {
+            Some(environment) => checker.replace_constraint(&constraint, environment).ok(),
+            None => Some(constraint),
+        };
         if let Some(constraint) = self.suppliers.get(&at).cloned() {
             let name = self.used_name(at);
+            let constraint = here(self, Constraint::clone(&constraint))?;
             self.add_suppliers(&constraint, Some(&name), &mut found)?;
         }
         for constraint in self.needed.get(&at).cloned().unwrap_or_default() {
+            let constraint = here(self, constraint)?;
             self.add_suppliers(&constraint, None, &mut found)?;
         }
         Some(found)
@@ -297,19 +401,12 @@ impl<'a> Checker<'a> {
             let Some((id, environment)) = self.instance_for(&constraint) else {
                 continue;
             };
-            let operations = self.operations(&constraint).ok();
-            let position = operations
-                .zip(name)
-                .and_then(|(operations, name)| crate::operations::position(&operations, name));
-            let routines = self.routines(id).into_iter();
-            found.extend(
-                routines
-                    .filter(|routine| name.is_none() || routine.operation == position)
-                    .map(|routine| Use {
-                        routine,
-                        is_direct: name.is_some(),
-                    }),
-            );
+            for (operation, routine) in self.named_routines(id) {
+                let is_direct = name.is_some() && operation.as_deref() == name;
+                if is_direct || name.is_none() || operation.is_none() {
+                    found.push(Use { routine, is_direct });
+                }
+            }
             let conditions = self.instances.get(&id).cloned();
             for condition in conditions.iter().flat_map(|instance| &instance.conditions) {
                 if let Ok(Some(needed)) = self.constraints(*condition, &environment) {

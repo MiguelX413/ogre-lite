@@ -231,10 +231,15 @@ impl<'src> AstBuilder<'src> {
                 expression,
                 colon,
                 ty,
+                default,
             } => {
                 self.check_expression(span, *expression)?;
                 self.check_span(span, *colon)?;
                 self.check_expression(span, *ty)?;
+                if let Some(default) = default {
+                    self.check_span(span, default.assignment)?;
+                    self.check_expression(span, default.value)?;
+                }
             }
             ExprKind::Named {
                 name,

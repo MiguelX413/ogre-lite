@@ -169,6 +169,7 @@ impl Checker<'_> {
             ExprKind::Group { expression, .. } => {
                 if let Some((name, ty)) = self.named_type(self.at(id)) {
                     let (level, ty) = self.type_value(ty.id);
+                    self.check_default(self.at(id), &ty);
                     self.name(name, &ty);
                     universe(level)
                 } else {
@@ -466,6 +467,7 @@ impl Checker<'_> {
             }
             let (level, ty) = self.type_value(ty.id);
             highest = highest.max(level);
+            self.check_default(self.at(*part), &ty);
             if op == CompoundOp::Product {
                 self.introduce(name, &ty, variable(name));
             } else {

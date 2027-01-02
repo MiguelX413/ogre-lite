@@ -429,7 +429,8 @@ impl Lazy {
 }
 
 impl Environment {
-    fn replaced(&self, environment: &Self) -> Self {
+    /// The same scope, where names are replaced by what they are in another one.
+    pub(crate) fn replaced(&self, environment: &Self) -> Self {
         let entries: Vec<_> = self.entries().collect();
         let mut replaced = Self::default();
         for entry in entries.into_iter().rev() {

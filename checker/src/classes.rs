@@ -39,7 +39,7 @@ struct Parameter {
 #[derive(Debug)]
 pub(crate) struct Class {
     parameters: Vec<Parameter>,
-    initializer: Location,
+    pub(crate) initializer: Location,
 }
 
 impl Class {
@@ -65,7 +65,7 @@ pub(crate) struct Instance {
 }
 
 /// The names of the operations that a tuple defines, or `None` if some part has no name.
-type Operations = Option<Vec<(Rc<str>, Location)>>;
+pub(crate) type Operations = Option<Vec<(Rc<str>, Location)>>;
 
 impl<'a> Checker<'a> {
     /// Checks the kind of a class, which is `$` if it isn't stated.
@@ -283,17 +283,10 @@ impl<'a> Checker<'a> {
     pub(crate) fn check_class(&mut self, id: DeclarationId, initializer: ExprId, kind: &ValueRef) {
         let arity = self.classes.get(&id).map_or(0, |class| class.arity());
         // The type of a part can use the operations of the class, as in `x == x`.
-        let names = self.argument_names(self.at(initializer), arity);
-        if names.len() == arity {
-            let arguments = names.into_iter().map(|name| match variable(name) {
-                Lazy::Ready(argument) => argument,
-                _ => Rc::new(Value::Later),
-            });
-            let arguments = arguments.collect();
-            self.assume(vec![Constraint {
-                class: id,
-                arguments,
-            }]);
+        if let Some(constraint) = self.own_constraint(id)
+            && constraint.arguments.len() == arity
+        {
+            self.assume(vec![constraint]);
         }
         self.check(initializer, kind);
         if self.has_failed() {
@@ -416,10 +409,13 @@ impl<'a> Checker<'a> {
         let operations = self.operations(&constraint);
         let operations = self.or_report(operations, span);
         let operations = self.look(&operations, span);
-        if let Value::Product(parts) = &*operations
-            && self.misses_operations(parts, initializer, span)
-        {
-            return;
+        if let Value::Product(parts) = &*operations {
+            if self.misses_operations(constraint.class, parts, initializer, span) {
+                return;
+            }
+            if let Some(elements) = self.operation_elements(self.at(initializer)) {
+                return self.check_operations(&constraint, parts, elements, initializer, span);
+            }
         }
         self.check(initializer, &operations);
     }
@@ -482,16 +478,24 @@ impl<'a> Checker<'a> {
             pending.extend(self.requirements(&required));
         }
     }
-    /// Reports the operations that an instance leaves out, and those that its class doesn't
-    /// have.
-    fn misses_operations(&mut self, parts: &[Part], initializer: ExprId, head: Span) -> bool {
-        let Some(defined) = self.defined_operations(initializer) else {
+    /// Reports the operations without a default that an instance leaves out, and those that its
+    /// class doesn't have.
+    fn misses_operations(
+        &mut self,
+        class: DeclarationId,
+        parts: &[Part],
+        initializer: ExprId,
+        head: Span,
+    ) -> bool {
+        let Some(defined) = self.defined_operations(self.at(initializer)) else {
             return false;
         };
+        let defaults = self.defaults(class);
         let mut found = false;
         for part in parts {
             if let Some(name) = &part.name
                 && !defined.iter().any(|(defined, _)| defined == name)
+                && !defaults.iter().any(|default| default.name == *name)
             {
                 let name = name.to_string();
                 self.report(DiagnosticKind::MissingOperation { name }, head);
@@ -507,15 +511,7 @@ impl<'a> Checker<'a> {
         }
         found
     }
-    /// The values of the operations of an instance, if they are written one by one.
-    pub(crate) fn operation_values(&self, initializer: Location) -> Vec<Location> {
-        let elements = self.operation_elements(initializer).unwrap_or_default();
-        let values = elements.iter();
-        values
-            .map(|element| self.element_value(initializer.sibling(*element)))
-            .collect()
-    }
-    fn operation_elements(&self, initializer: Location) -> Option<&'a [ExprId]> {
+    pub(crate) fn operation_elements(&self, initializer: Location) -> Option<&'a [ExprId]> {
         match self.kind(initializer) {
             ExprKind::Unit { .. } => Some(&[]),
             ExprKind::Group { expression, .. } => Some(std::slice::from_ref(expression)),
@@ -523,11 +519,18 @@ impl<'a> Checker<'a> {
             _ => None,
         }
     }
-    fn defined_operations(&self, initializer: ExprId) -> Operations {
-        let elements = self.operation_elements(self.at(initializer))?;
+    /// The operations that an instance writes one by one, with where their names are.
+    pub(crate) fn defined_operations(&self, initializer: Location) -> Operations {
+        let elements = self.operation_elements(initializer)?;
         let names = elements.iter().map(|element| {
-            let (name, _) = self.element(*element);
-            name.map(|name| (self.part_name(name), name))
+            let element = initializer.sibling(*element);
+            match self.kind(element) {
+                ExprKind::Named { name, .. } => {
+                    let name = element.sibling(*name);
+                    Some((self.part_name(name), name))
+                }
+                _ => None,
+            }
         });
         names.collect()
     }

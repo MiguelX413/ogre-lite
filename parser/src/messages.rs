@@ -64,6 +64,7 @@ impl Display for DiagnosticKind {
                 return write!(f, "`{operator}` can't be used here");
             }
             Self::UnexpectedToken => "this can't be used here",
+            Self::MisplacedDefault => "only the parts of a class can have a default",
             Self::TrailingInput => "expected nothing after the expression",
             Self::Limit(limit) => return limit.fmt(f),
             Self::Lint(lint) => return lint.fmt(f),

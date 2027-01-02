@@ -2,6 +2,7 @@ use crate::Checked;
 use crate::choices::Choices;
 use crate::classes::{Class, Constraint, DeclarationId, Instance};
 use crate::conversions::Converted;
+use crate::defaults::Promises;
 use crate::dependent::Dependent;
 use crate::diagnostics::{Diagnostic, DiagnosticKind, Spelling};
 use crate::endings::Routine;
@@ -59,7 +60,9 @@ pub(crate) struct Context {
     /// Names whose spelling depends on their type.
     names: Vec<(Location, ValueRef)>,
     /// The first thing that isn't supported yet.
-    later: Option<Span>,
+    pub(crate) later: Option<Span>,
+    /// The problems found while this is set, which are reported in another way.
+    pub(crate) captured: Option<Vec<DiagnosticKind>>,
     /// Whether an error was found, here or in something this depends on.
     failed: bool,
     pub(crate) steps: usize,
@@ -114,6 +117,8 @@ pub(crate) struct Checker<'a> {
     pub(crate) needed: HashMap<Location, Vec<Constraint>>,
     /// The expressions in the main file that are proofs, and the declarations they are in.
     pub(crate) proofs: Vec<(Option<DeclarationId>, ExprId)>,
+    /// What has to be proven about the defaults of classes, by their value.
+    pub(crate) promises_of_defaults: HashMap<Location, Promises>,
     /// What is known where a function calls itself, by the argument.
     pub(crate) recursion: HashMap<Location, Environment>,
     /// Whether routines are sure to end.
@@ -175,6 +180,7 @@ impl<'a> Checker<'a> {
             converted: HashMap::new(),
             needed: HashMap::new(),
             proofs: Vec::new(),
+            promises_of_defaults: HashMap::new(),
             recursion: HashMap::new(),
             endings: HashMap::new(),
             positive: HashMap::new(),
@@ -285,6 +291,10 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn report(&mut self, kind: DiagnosticKind, span: Span) {
+        if let Some(captured) = &mut self.context.captured {
+            captured.push(kind);
+            return;
+        }
         self.context.failed = true;
         // The standard file is checked by the tests.
         if self.context.file == MAIN {

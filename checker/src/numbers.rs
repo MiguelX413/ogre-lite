@@ -1,5 +1,6 @@
 use crate::classes::Constraint;
 use crate::declarations::Checker;
+use crate::defaults::PartDefault;
 use crate::diagnostics::DiagnosticKind;
 use crate::proofs::Claim;
 use crate::value::{Environment, Lazy, Value, ValueRef};
@@ -43,6 +44,8 @@ pub(crate) enum ObligationKind {
     Layout(Lazy),
     /// The type can't depend on anything that is only known at run time.
     Known,
+    /// An instance uses this default of its class.
+    Defaulted(Constraint, PartDefault),
     /// This must be true wherever the names in scope have these values.
     Proven(Claim, Environment),
 }
@@ -114,6 +117,7 @@ impl Checker<'_> {
         }
         let mut patterns = Vec::new();
         let mut claims = Vec::new();
+        let mut defaults = Vec::new();
         let mut layouts = Vec::new();
         for Obligation { ty, span, kind } in obligations {
             match kind {
@@ -136,6 +140,9 @@ impl Checker<'_> {
                 ObligationKind::Layout(value) => layouts.push((ty, span, value)),
                 ObligationKind::Known => self.check_known(&ty, span),
                 ObligationKind::Chosen(choice) => self.check_choice(&ty, span, &choice),
+                ObligationKind::Defaulted(constraint, default) => {
+                    defaults.push((span, constraint, default));
+                }
                 ObligationKind::Proven(claim, environment) => {
                     claims.push((ty, span, claim, environment));
                 }
@@ -156,6 +163,11 @@ impl Checker<'_> {
                 break;
             }
             self.prove(&ty, span, claim, &environment);
+        }
+        if !self.has_failed() {
+            for (span, constraint, default) in defaults {
+                self.prove_default(&constraint, &default, span);
+            }
         }
     }
     fn check_operator(&mut self, ty: &ValueRef, span: Span, operator: NumberOperator) {

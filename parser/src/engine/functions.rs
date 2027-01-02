@@ -1,6 +1,6 @@
 use super::{
-    Delimiter, DiagnosticKind, ExprId, ExprKind, Keyword, NameKind, POSTFIX, Parser, Punct, Span,
-    TokenType, cover, name, point,
+    CompoundOp, Delimiter, DiagnosticKind, ExprId, ExprKind, Keyword, NameKind, POSTFIX, Parser,
+    Punct, Span, TokenType, cover, name, point,
 };
 
 /// What a binding or declaration introduces.
@@ -168,6 +168,34 @@ impl Parser<'_> {
             )
         {
             self.misplaced.remove(&colon.byte_start);
+        }
+    }
+    /// Accepts the defaults of the parts of a class, whose value this is.
+    pub(super) fn accept_defaults(&mut self, value: ExprId) {
+        let mut pending = vec![value];
+        while let Some(id) = pending.pop() {
+            match self.kind(id) {
+                ExprKind::Group { expression, .. } => pending.push(*expression),
+                ExprKind::Closure { body, .. } => pending.push(*body),
+                ExprKind::Compound {
+                    op: CompoundOp::Product,
+                    parts,
+                    ..
+                } => {
+                    let parts = parts
+                        .iter()
+                        .filter(|part| self.typed_name(**part).is_some());
+                    pending.extend(parts);
+                }
+                ExprKind::Typed {
+                    default: Some(default),
+                    ..
+                } => {
+                    let start = default.assignment.byte_start;
+                    self.misplaced.remove(&start);
+                }
+                _ => {}
+            }
         }
     }
     /// Reports an operator in `((+): Type)` where the parentheses name a single value.

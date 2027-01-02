@@ -181,14 +181,11 @@ impl Checker<'_> {
             id: binding.initializer,
         };
         let values = self.nested(|checker| checker.evaluate(at, &environment))?;
-        let operations = self.operations(constraint)?;
-        if let Value::Tuple(values) = &*self.force(&values)
-            && let Some(index) = position(&operations, name)
-            && let Some(value) = values.get(index)
-        {
-            return Ok(Source::Value(Rc::clone(value)));
-        }
-        Ok(Source::Open)
+        let Value::Tuple(values) = &*self.force(&values) else {
+            return Ok(Source::Open);
+        };
+        let found = self.find_operation(constraint, at, values, name)?;
+        Ok(found.map_or(Source::Open, Source::Value))
     }
     /// The contents of a type that takes over their instance.
     pub(crate) fn inherits_from(&mut self, constraint: &Constraint) -> Option<Constraint> {

@@ -1070,3 +1070,188 @@ fn values_must_meet_the_conditions_of_their_type() {
         assert_constraint_problems(source, &[expected]);
     }
 }
+
+const MATCHES: &str = "class Matches: $ -> $ := T =>
+    (same: T -> T -> Bool)
+    × (differ: T -> T -> Bool := a => b => !same(a)(b))
+    × (reflexive: (x: T) -> Unit where T::same(x)(x) := _ => ())
+    × (symmetric: (a: T) -> (b: T) where T::same(a)(b) -> Unit where T::same(b)(a) := _ => _ => ());
+";
+
+#[test]
+fn instances_can_leave_out_parts_with_a_default() {
+    for (source, problem) in [
+        ("instance Matches(U8) := (same := a => b => a == b);", None),
+        (
+            "instance Matches(U8) := (same := a => b => a == b, reflexive := _ => ());",
+            None,
+        ),
+        // Operations can be used wherever they come from.
+        (
+            "instance Matches(U8) := (same := a => b => a == b);
+            const a: Unit := { claim U8::differ(1)(2); claim !U8::differ(1)(1); U8::reflexive(1); };",
+            None,
+        ),
+        (
+            "instance Matches(U8) := (same := a => b => a == b, differ := _ => _ => true);
+            const a: Unit := { claim U8::differ(1)(1); };",
+            None,
+        ),
+        // A default is only proven for the types that use it.
+        (
+            "instance Matches(U8) := (same := _ => _ => false);",
+            Some(
+                "this instance needs its own `reflexive`, since the default has a problem: \
+                 this doesn't meet the condition of `Unit where T::same(x)(x)`",
+            ),
+        ),
+        (
+            "instance Matches(U8) := (same := a => b => a <= b);",
+            Some(
+                "this instance needs its own `symmetric`, since the default has a problem: \
+                 this might not meet the condition of `Unit where T::same(b)(a)`",
+            ),
+        ),
+        (
+            "instance Matches(U8) := ();",
+            Some("this instance needs a `same`"),
+        ),
+        // The sum inside decides which cases there are.
+        (
+            "type Coin := (heads: Unit) ⨿ (tails: Unit);
+            instance Eq(Coin);
+            instance Matches(Coin) := (same := a => b => a == b);",
+            None,
+        ),
+        (
+            "instance ∀A where A is Eq. Matches(A × U8) := (same := a => b => a.1 == b.1);",
+            None,
+        ),
+        (
+            "instance ∀A where A is Matches. Matches(A × U8) := (same := a => b => A::same(a.0)(b.0));",
+            Some(
+                "this instance needs its own `reflexive`, since the default has a problem: \
+                 this might not meet the condition of `Unit where T::same(x)(x)`",
+            ),
+        ),
+    ] {
+        let found = problems(&format!("{MATCHES}{source}"));
+        let found: Vec<_> = found.iter().map(|(message, _)| message.as_str()).collect();
+        assert_eq!(found.first().copied(), problem, "{source}: {found:?}");
+    }
+}
+
+#[test]
+fn defaults_are_checked_in_their_class() {
+    for (source, problem) in [
+        ("class A: $ -> $ := T => (a: T) × (b: T := a);", None),
+        (
+            "class A: $ -> $ := T => (a: T) × (b: U8 := a);",
+            Some("expected `U8`, found `T`"),
+        ),
+        (
+            "class A: $ -> $ := T => (a: U8 := 256);",
+            Some("this number doesn't fit in `U8`"),
+        ),
+        // Later parts aren't known yet, but the class is.
+        (
+            "class A: $ -> $ := T => (a: T := T::b) × (b: T);
+            instance A(U8) := (b := 3);
+            const c: Unit := { claim U8::a == 3; claim U8::b == 3; };",
+            None,
+        ),
+        // Types can use the operations that a default gives.
+        (
+            "class A: $ -> $ := T => (size: Nat := 2) × (number: U(size));
+            instance A(U8) := (number := 3);
+            instance A(U3) := (number := 4);",
+            Some("this number doesn't fit in `U2`"),
+        ),
+        // Only what an instance uses has to be proven.
+        (
+            "class A: $ -> $ := T => (a: U8) × (b: U8 := 100 / a);
+            instance A(U3) := (a := 5);
+            instance A(U4) := (a := 0, b := 1);",
+            None,
+        ),
+        (
+            "class A: $ -> $ := T => (a: U8) × (b: U8 := 100 / a);
+            instance A(U3) := (a := 0);",
+            Some(
+                "this instance needs its own `b`, since the default has a problem: \
+                 this divides by zero",
+            ),
+        ),
+        (
+            "class A: $ -> $ := T => (a: T := T::a); instance A(U8) := ();",
+            None,
+        ),
+    ] {
+        let found = problems(source);
+        let found: Vec<_> = found.iter().map(|(message, _)| message.as_str()).collect();
+        assert_eq!(found.first().copied(), problem, "{source}: {found:?}");
+    }
+}
+
+#[test]
+fn proofs_in_defaults_end() {
+    for (source, problem) in [
+        // Each of these only repeats the other.
+        (
+            "class A: $ -> $ := T => (a: (x: U8) -> Unit where x == 3) × (b: (x: U8) -> Unit where x == 3 := a);
+            instance A(U8) := (a := x => U8::b(x));",
+            Some(
+                "this instance needs its own `b`, since the default has a problem: \
+                 `a` might never end, so a proof can't use it",
+            ),
+        ),
+        (
+            "class A: $ -> $ := T => (a: (x: U8) -> Unit where x == 3 := x => T::b(x))
+                × (b: (x: U8) -> Unit where x == 3 := x => T::a(x));
+            instance A(U8) := ();",
+            Some(
+                "this instance needs its own `a`, since the default has a problem: \
+                 `b` might never end, so a proof can't use it",
+            ),
+        ),
+        (
+            "class A: $ -> $ := T => (a: (x: U8) -> Unit where x == 3 := x => T::a(x));
+            instance A(U8) := ();",
+            Some(
+                "this instance needs its own `a`, since the default has a problem: \
+                 this proof might never end, since nothing shows that an argument gets smaller",
+            ),
+        ),
+        // An instance doesn't have to be a tuple.
+        (
+            "class A: $ -> $ := T => (a: (x: U8) -> Unit where x == 3);
+            const parts: (a: (x: U8) -> Unit where x == 3) := (a := x => U8::a(x));
+            instance A(U8) := parts;",
+            Some("`a` might never end, so a proof can't use it"),
+        ),
+        // What the instance defines matters too.
+        (
+            "class A: $ -> $ := T => (make: U8 -> Unit where false) × (a: Unit where false := make(1));
+            const spin: U8 -> Unit where false := x => spin(x);
+            instance A(U8) := (make := spin);",
+            Some("this proof might never end, since nothing shows that an argument gets smaller"),
+        ),
+        (
+            "type List: $ -> $ := T => (empty: Unit) ⨿ (more: T × List(T));
+            class Size: $ -> $ := T => (zero: T -> Bool) × (all: (x: T) -> Unit where T::zero(x) := _ => ());
+            instance Size(U8) := (zero := x => x >= 0);
+            instance ∀A where A is Size. Size(List(A)) := (
+                zero := match { List::empty() => true, List::more(a, rest) => A::zero(a) && List(A)::zero(rest) },
+                all := match {
+                    List::empty() => (),
+                    List::more(a, rest) => { A::all(a); List(A)::all(rest); },
+                },
+            );",
+            None,
+        ),
+    ] {
+        let found = problems(source);
+        let found: Vec<_> = found.iter().map(|(message, _)| message.as_str()).collect();
+        assert_eq!(found.first().copied(), problem, "{source}: {found:?}");
+    }
+}

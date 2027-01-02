@@ -85,6 +85,20 @@ fn operators_start_split_lines() {
 }
 
 #[test]
+fn defaults_follow_their_types() {
+    check(
+        "class A:=T=>(a:T)×(b:T->T:=x=>x);",
+        "class A := T => (a: T) × (b: T -> T := x => x);\n",
+    );
+    unchanged(
+        "class Monad: ($ -> $) -> $ := M =>\n    \
+         (pure: ∀A. A -> M(A))\n    \
+         × ((>>=): ∀A. ∀B. M(A) -> (A -> M(B)) -> M(B))\n    \
+         × ((>>): ∀A. ∀B. M(A) -> M(B) -> M(B) := first => second => first >>= (_ => second));\n",
+    );
+}
+
+#[test]
 fn long_lists_have_a_line_for_each_part() {
     let long = "a_rather_long_argument_name";
     unchanged(&format!(

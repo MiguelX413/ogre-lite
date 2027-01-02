@@ -132,6 +132,8 @@ checking](type-checking.md) lists what the compiler checks so far.
 - A part of a class can be a law: a function whose type promises something about the others, as in
   `reflexive: (x: T) -> Unit where T::same(x)(x)`. An instance proves it by defining it. Laws only
   matter to the compiler, and aren't part of the finished program.
+- A part of a class can have a default, as in `(name: Type := value)`, which can use the other parts.
+  An instance that leaves the part out gets the default.
 - `instance Eq(Meters);` takes over the instance of what the `type` contains. It works for
   every class. Without that, a new type has no instances of its own.
 

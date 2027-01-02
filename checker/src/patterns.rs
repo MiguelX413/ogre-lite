@@ -362,18 +362,8 @@ impl Checker<'_> {
             let is_dependent = parts.iter().any(|part| part.body.is_some());
             let mut values = Vec::new();
             for (index, element) in elements.iter().enumerate() {
-                let (name, value) = self.element(*element);
-                let ty = &self.part_type(&parts, index, &Rc::new(Value::Tuple(values.clone())));
-                if parts[index].body.is_some() {
-                    if self.is_unsupported(ty) {
-                        self.note_later(self.span(value));
-                    }
-                    self.require_known(ty, self.span(value));
-                }
-                self.check(value, ty);
-                if let Some(name) = name {
-                    self.name(name, ty);
-                }
+                let ty = self.part_type(&parts, index, &Rc::new(Value::Tuple(values.clone())));
+                let value = self.check_element(*element, &parts[index], &ty);
                 if is_dependent {
                     values.push(self.value_or_later(value));
                 }
@@ -382,6 +372,21 @@ impl Checker<'_> {
         }
         let found = self.infer_tuple(elements);
         self.expect(&expected, &found, self.span(id));
+    }
+    /// Checks an element of a tuple, and returns it without its name.
+    pub(crate) fn check_element(&mut self, element: ExprId, part: &Part, ty: &ValueRef) -> ExprId {
+        let (name, value) = self.element(element);
+        if part.body.is_some() {
+            if self.is_unsupported(ty) {
+                self.note_later(self.span(value));
+            }
+            self.require_known(ty, self.span(value));
+        }
+        self.check(value, ty);
+        if let Some(name) = name {
+            self.name(name, ty);
+        }
+        value
     }
     pub(crate) fn infer_tuple(&mut self, elements: &[ExprId]) -> ValueRef {
         let mut names = std::collections::HashSet::new();

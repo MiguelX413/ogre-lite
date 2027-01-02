@@ -293,8 +293,8 @@ instance ∀A where A is Empty. ∀B where B is Empty. Empty(A × B) := (
 - A class states its kind and gives a product whose parts all have names. After `where`, its
   kind can require other classes, but not in a circle. Here every type with `Sum` must also
   have `Empty`.
-- An instance defines exactly the operations of its class, in the same order. One with `∀`
-  covers every type that fits its head and meets its conditions.
+- An instance defines exactly the operations of its class, in the same order, but can leave out
+  those with a [default](#defaults). One with `∀` covers every type that fits its head and meets its conditions.
 - Two instances of a class whose heads could fit the same type are an error, whatever their
   conditions are.
 - `T is Sum` holds if some instance covers `T`, or if a condition around it says so. Where that
@@ -331,6 +331,27 @@ const compare: ∀T where T is Same. T -> Bool := x => {
   proofs, such as the laws of a type inside this one.
 - If a class has laws and requires another class, `instance Ord(Meters);` needs
   `instance Eq(Meters);` too, and not an instance of its own, since the laws can be about both.
+
+### Defaults
+
+A class can have a default for any part, including laws:
+
+```ogre
+class Measure: $ -> $ := T =>
+    (size: T -> Nat)
+    × (is_empty: T -> Bool := x => size(x) == 0)
+    × (consistent: (x: T) where T::is_empty(x) -> Unit where T::size(x) == 0 := _ => ());
+
+instance Measure(U8) := (size := _ => 1);
+```
+
+- A default can use the names of earlier parts, and every part as `T::size`. If an instance defines
+  such a part, the default uses that definition.
+- The types in a default are checked once, in the class. What has to be proven about it, such as
+  `consistent` above, is checked for every instance that uses it. An instance for which that fails
+  must define the part itself.
+
+### Operators
 
 An operator on something other than an integer looks for a class with that operator among those
 that the type has:

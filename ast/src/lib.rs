@@ -135,6 +135,13 @@ pub enum IfForm {
     Trailing,
 }
 
+/// What a part of a class is for instances that leave it out.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct PartDefault {
+    pub assignment: Span,
+    pub value: ExprId,
+}
+
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct ElseBranch {
     pub keyword: Span,
@@ -173,11 +180,13 @@ pub enum ExprKind<'src> {
     },
     /// `_`, which is only meaningful in a pattern.
     Discard,
-    /// `(name: Type)`, as an element inside the parentheses.
+    /// `(name: Type)`, as an element inside the parentheses. A part of a class can have a
+    /// default, as in `(name: Type := value)`.
     Typed {
         expression: ExprId,
         colon: Span,
         ty: ExprId,
+        default: Option<PartDefault>,
     },
     /// `(name := value)`, as an element inside the parentheses.
     Named {

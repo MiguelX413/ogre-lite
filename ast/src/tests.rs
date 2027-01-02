@@ -204,6 +204,7 @@ fn closures_and_typed_patterns_check_their_parts() {
         expression: name,
         colon,
         ty,
+        default: None,
     };
     assert_eq!(
         builder.alloc(typed(ExprId(3), span(2, 3)), span(1, 6)),

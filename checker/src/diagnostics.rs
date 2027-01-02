@@ -62,6 +62,11 @@ pub enum DiagnosticKind {
     MissingOperation {
         name: String,
     },
+    /// The default that an instance uses doesn't work for it.
+    DefaultProblem {
+        name: String,
+        problem: String,
+    },
     /// An instance defines something that its class doesn't have.
     UnknownOperation {
         name: String,
@@ -220,6 +225,7 @@ impl DiagnosticKind {
             | Self::UnsupportedOperand { .. }
             | Self::NoInstance { .. }
             | Self::MissingOperation { .. }
+            | Self::DefaultProblem { .. }
             | Self::NothingToInherit { .. }
             | Self::FixedOperator { .. }
             | Self::UnknownOperation { .. }
@@ -229,6 +235,55 @@ impl DiagnosticKind {
             | Self::Lint(_) => return None,
         };
         Some(message)
+    }
+    /// Writes a message about classes and instances.
+    fn write_about_classes(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MustInherit { class, required } => {
+                write!(
+                    f,
+                    "`{class}` has laws that can be about `{required}`, so this type must take over \
+                     that too"
+                )
+            }
+            Self::NoInstance { ty, class } => {
+                write!(f, "`{ty}` has no instance of `{class}`")
+            }
+            Self::MissingOperation { name } => {
+                write!(f, "this instance needs a `{name}`")
+            }
+            Self::DefaultProblem { name, problem } => {
+                write!(
+                    f,
+                    "this instance needs its own `{name}`, since the default has a problem: \
+                     {problem}"
+                )
+            }
+            Self::NothingToInherit { ty } => {
+                write!(
+                    f,
+                    "`{ty}` isn't a `type`, so it has no contents to take this from"
+                )
+            }
+            Self::FixedOperator { name } => {
+                write!(
+                    f,
+                    "no class can have `{name}`: {}",
+                    match name.as_str() {
+                        "(&&)" | "(||)" => "it only works on `Bool`",
+                        "(!=)" => "it is always the opposite of `==`",
+                        _ => "it always follows from `<=`",
+                    }
+                )
+            }
+            Self::UnknownOperation { name } => {
+                write!(f, "the class has no `{name}`")
+            }
+            Self::AmbiguousMember { classes } => {
+                write!(f, "{classes} both have this, so the class must be named")
+            }
+            _ => Ok(()),
+        }
     }
 }
 
@@ -265,13 +320,6 @@ impl Display for DiagnosticKind {
             Self::NotConvertible { ty } => {
                 write!(f, "only integers can be converted, not `{ty}`")
             }
-            Self::MustInherit { class, required } => {
-                write!(
-                    f,
-                    "`{class}` has laws that can be about `{required}`, so this type must take over \
-                     that too"
-                )
-            }
             Self::MightNotEnd { name } => {
                 write!(f, "`{name}` might never end, so a proof can't use it")
             }
@@ -290,35 +338,6 @@ impl Display for DiagnosticKind {
             Self::UnsupportedOperand { ty } => {
                 write!(f, "this operator can't be used on `{ty}`")
             }
-            Self::NoInstance { ty, class } => {
-                write!(f, "`{ty}` has no instance of `{class}`")
-            }
-            Self::MissingOperation { name } => {
-                write!(f, "this instance needs a `{name}`")
-            }
-            Self::NothingToInherit { ty } => {
-                write!(
-                    f,
-                    "`{ty}` isn't a `type`, so it has no contents to take this from"
-                )
-            }
-            Self::FixedOperator { name } => {
-                write!(
-                    f,
-                    "no class can have `{name}`: {}",
-                    match name.as_str() {
-                        "(&&)" | "(||)" => "it only works on `Bool`",
-                        "(!=)" => "it is always the opposite of `==`",
-                        _ => "it always follows from `<=`",
-                    }
-                )
-            }
-            Self::UnknownOperation { name } => {
-                write!(f, "the class has no `{name}`")
-            }
-            Self::AmbiguousMember { classes } => {
-                write!(f, "{classes} both have this, so the class must be named")
-            }
             Self::NoSuchMember { ty, member } => {
                 write!(f, "`{ty}` has no `{member}`")
             }
@@ -332,7 +351,10 @@ impl Display for DiagnosticKind {
                 )
             }
             Self::Lint(lint) => lint.fmt(f),
-            _ => f.write_str(self.fixed_message().unwrap_or_default()),
+            _ => match self.fixed_message() {
+                Some(message) => f.write_str(message),
+                None => self.write_about_classes(f),
+            },
         }
     }
 }

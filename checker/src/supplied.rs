@@ -220,15 +220,21 @@ impl Checker<'_> {
     }
     /// Where a part of a class is, or the whole class if that is written in another way.
     fn class_part(&self, class: ExprId, index: usize) -> Span {
-        let mut at = self.inside(self.at(class));
+        let parts = self.class_parts(self.at(class));
+        let named = parts.get(index).and_then(|part| self.named_type(*part));
+        self.span(named.map_or(class, |(name, _)| name.id))
+    }
+    /// The parts that a class writes one by one.
+    pub(crate) fn class_parts(&self, class: Location) -> Vec<Location> {
+        let mut at = self.inside(class);
         while let ExprKind::Closure { body, .. } = self.kind(at) {
             at = self.inside(at.sibling(*body));
         }
-        let part = match self.kind(at) {
-            ExprKind::Compound { parts, .. } => parts.get(index).map(|part| at.sibling(*part)),
-            _ => Some(at),
-        };
-        let named = part.and_then(|part| self.named_type(part));
-        self.span(named.map_or(class, |(name, _)| name.id))
+        match self.kind(at) {
+            ExprKind::Compound { parts, .. } => {
+                parts.iter().map(|part| at.sibling(*part)).collect()
+            }
+            _ => vec![at],
+        }
     }
 }

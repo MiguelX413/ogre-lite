@@ -187,6 +187,18 @@ that product. After `instance` comes the class applied to the type, without a ty
 With `∀`, an instance covers several types: `instance ∀A where A is Num. Num(Option(A)) := ...;`.
 Without a value, as in `instance Eq(Meters);`, it uses the instance of what the `type` contains.
 
+A part of a class can have a default after its type, for instances that leave it out:
+
+```ogre
+class Compare: $ -> $ := T =>
+    (same: T -> T -> Bool)
+    × (differ: T -> T -> Bool := a => b => !same(a)(b));
+
+instance Compare(U8) := (same := a => b => a == b);
+```
+
+Nothing else can have a default, such as the parts of a `type` or the argument of a function.
+
 `(+)` is the function behind `+`, so `(+)(2)(3)` is `2 + 3`. This works for every operator with
 two sides, and it can also be the name of a part, as above. Not every operator can be [part of a
 class](type-checking.md#classes-and-instances).

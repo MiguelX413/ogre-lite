@@ -51,11 +51,21 @@ impl Printer<'_, '_> {
             }
             ExprKind::Match { closures, .. } => self.match_function(closures),
             ExprKind::Closure { .. } => self.closure(id),
-            ExprKind::Typed { expression, ty, .. } => {
+            ExprKind::Typed {
+                expression,
+                ty,
+                default,
+                ..
+            } => {
                 self.expression(*expression);
                 self.token();
                 self.space();
                 self.expression(*ty);
+                if let Some(default) = default {
+                    self.space();
+                    self.token();
+                    self.body(default.value);
+                }
             }
             ExprKind::Named { name, value, .. } => {
                 self.expression(*name);
