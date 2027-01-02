@@ -148,7 +148,7 @@ fn types_without_bits_have_only_zero() {
     assert_problems(&format!("{generic} x + 0;"), &[]);
     assert_problems(
         &format!("{generic} x + 1;"),
-        &[("the types here aren't checked yet", "1")],
+        &[("this number might not fit in `U(n)`", "1")],
     );
 }
 
@@ -415,6 +415,72 @@ fn unsupported_declarations_are_reported_once() {
         const f: (n: Nat) -> U(n) := _ => 0; const g: ∀T where T is Size. T -> U(T::size) := _ => f(T::size);
         const a: U8 := g(U8::from(1)); const h: ∀T where T is Size. T -> U8 := _ => f(T::size);",
         &[(message, "g(U8::from(1))"), ("expected `U8`, found `U(T::size)`", "f(T::size)")],
+    );
+}
+
+#[test]
+fn numbers_must_fit_in_every_width() {
+    // Each is accepted exactly if the smallest width has the number.
+    for (letter, number, needed) in [
+        ("U", "0", 0_u32),
+        ("U", "1", 1),
+        ("U", "200", 8),
+        ("U", "256", 9),
+        ("I", "0", 0),
+        ("I", "-1", 1),
+        ("I", "1", 2),
+        ("I", "127", 8),
+        ("I", "-128", 8),
+        ("I", "128", 9),
+        ("I", "-129", 9),
+    ] {
+        let problem = format!("this number might not fit in `{letter}(n)`");
+        for least in 0..12_u32 {
+            for source in [
+                format!(
+                    "const f: ∀(n: Nat) where n >= {least}. {letter}(n) -> {letter}(n) := x => x + {number};"
+                ),
+                format!(
+                    "const f: ∀(n: Nat) where n >= {least}. {letter}(n) -> U8 := match {{ {number} => 1, _ => 0 }};"
+                ),
+            ] {
+                let expected = if least >= needed {
+                    vec![]
+                } else {
+                    vec![(problem.as_str(), number)]
+                };
+                assert_problems(&source, &expected);
+            }
+        }
+    }
+    for source in [
+        "const f: (n: Nat) -> U(n) := n => if n > 0 then 1 else 0;",
+        "const f: (n: Nat) -> U(2 * n + 1) := _ => 1;",
+        "const f: (n: Nat) where n > 0 -> (x: U(n)) where x != 1 -> Nat := n => _ => n;",
+        "class One: $ -> $ := T => (only: T); instance ∀(n: Nat) where n > 0. One(U(n)) := (only := 1);
+        const a: U8 := U8::only;",
+        // A default only has to fit for the instances that use it.
+        "class Size: $ -> $ := T => (size: Nat) × (mark: U(size) := 1); instance Size(U8) := (size := 8);",
+    ] {
+        assert_problems(source, &[]);
+    }
+    assert_problems(
+        "const f: (n: Nat) -> U(n) := n => if n > 0 then 0 else 1;",
+        &[("this number might not fit in `U(n)`", "1")],
+    );
+    // No width is enough for this one.
+    assert_problems(
+        "const f: ∀(n: Nat) where n > 99. U(n) -> U(n) := x => x + -1;",
+        &[("this number doesn't fit in `U(n)`", "-1")],
+    );
+    let instance = "instance Size(U8) := (size := 0);";
+    assert_problems(
+        &format!("class Size: $ -> $ := T => (size: Nat) × (mark: U(size) := 1); {instance}"),
+        &[(
+            "this instance needs its own `mark`, since the default has a problem: \
+            this number doesn't fit in `U0`",
+            "Size(U8)",
+        )],
     );
 }
 

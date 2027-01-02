@@ -5,12 +5,12 @@ use crate::diagnostics::DiagnosticKind;
 use crate::evaluate::Stop;
 use crate::infer::function;
 use crate::members::Target;
-use crate::numbers::{ObligationKind, fits};
+use crate::numbers::ObligationKind;
 use crate::proofs::Claim;
 use crate::stuck::Step;
 use crate::value::{Environment, Location, Value, ValueRef};
 use ast::{Binding, Declaration, ExprId, ExprKind};
-use num_bigint::{BigInt, Sign};
+use num_bigint::Sign;
 use std::rc::Rc;
 use syntax::Span;
 
@@ -130,18 +130,6 @@ impl Checker<'_> {
                 let ty = self.show(&ty);
                 self.report(DiagnosticKind::NotConvertible { ty }, span);
             }
-        }
-    }
-    /// Whether an integer type has a number, if its width is known.
-    pub(crate) fn holds(&self, ty: &ValueRef, number: &BigInt) -> Option<bool> {
-        match &*self.force(ty) {
-            Value::Int => Some(true),
-            Value::Integer { signed, width } => match &*self.force(width) {
-                Value::Number(width) => Some(fits(number, *signed, width)),
-                // Every type has 0, but the width could be 0 as well.
-                _ => (number.sign() == Sign::NoSign).then_some(true),
-            },
-            _ => None,
         }
     }
     /// Whether an integer type has every number of another one.

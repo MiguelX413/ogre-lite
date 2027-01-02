@@ -6,6 +6,7 @@ use crate::erased::Role;
 use crate::evaluate::variable;
 use crate::numbers::{ObligationKind, parse};
 use crate::operators::boolean_type;
+use crate::proofs::Claim;
 use crate::value::{Lazy, Location, Value, ValueRef};
 use ast::{BinaryOp, CompoundOp, Declaration, ExprId, ExprKind, Name, Operator};
 use resolver::{Builtin, Definition};
@@ -158,6 +159,7 @@ impl Checker<'_> {
             } => {
                 let ty = self.number_type(span);
                 self.require(&ty, span, ObligationKind::Holds(parse(text, *base)));
+                self.claim(&ty, span, Claim::Holds(id));
                 ty
             }
             ExprKind::Closure { .. }

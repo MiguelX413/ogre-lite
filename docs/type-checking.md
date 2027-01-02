@@ -69,6 +69,13 @@ It gives up after a fixed number of steps, which is an error.
 - Within one constant, any use can decide the type of a name.
 - A number takes its type from its surroundings and must fit in it. If nothing decides, a
   number inside a constant is an `Int`.
+- If the width isn't known, a number needs a [proof](#proofs) that it fits:
+
+  ```ogre
+  const increase: ∀(n: Nat) where n > 0. U(n) -> U(n) := x => x + 1;
+  const one_or_zero: (n: Nat) -> U(n) := n => if n > 0 then 1 else 0;
+  const wrong: ∀(n: Nat). U(n) -> U(n) := x => x + 1;    # error: `U0` has no 1
+  ```
 - Any other type that nothing decides must be stated, as in `const same := x => x;`. Nothing
   is made generic automatically.
 - A constant's value can't depend on itself, as in `const a: U24 := b; const b: U24 := a;`.
@@ -518,6 +525,10 @@ The compiler never runs actions, so their results can't be used in types.
 
 ## Not checked yet
 
-Numbers with a fraction, strings and characters aren't supported yet. A declaration that uses one of
-them gets the warning `not-checked` at the first such place. The rest of it is still checked, unless
-its stated type is what isn't supported.
+- Numbers with a fraction, strings and characters.
+- Computed numbers with more than 100,000 bits, where a type or a proof needs them.
+- Some widths that come from a class, such as the `U(T::size)` that a function returns, if the type of
+  an argument decides `T` too late.
+
+A declaration that uses one of these gets the warning `not-checked` at the first such place. The
+rest of it is still checked, unless its stated type is what isn't supported.

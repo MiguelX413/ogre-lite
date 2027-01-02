@@ -26,6 +26,8 @@ pub(crate) enum Claim {
     /// The result of this conversion is in its type. If nothing is converted here, that must be
     /// so for every argument.
     Fits(ExprId),
+    /// The type of this number, which is an expression or a pattern, has it.
+    Holds(ExprId),
     /// The condition of a `claim` is true.
     Stated(ExprId),
     /// The condition of a `trust` isn't known to be false.
@@ -180,6 +182,11 @@ impl Checker<'_> {
         match claim {
             Claim::Stated(condition) => self.prove_stated(span, condition, environment),
             Claim::Trusted(condition) => self.check_trusted(span, condition, environment),
+            Claim::Holds(id) => {
+                if let Some(number) = self.number_in(self.at(id)) {
+                    self.prove_holds(&ty, span, &number, environment);
+                }
+            }
             Claim::Meets(_) | Claim::Nonzero(..) | Claim::Fits(_) => {}
         }
     }

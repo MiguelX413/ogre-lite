@@ -5,7 +5,7 @@ use crate::diagnostics::DiagnosticKind;
 use crate::proofs::Claim;
 use crate::value::{Environment, Lazy, Value, ValueRef};
 use ast::{ExprId, Operator};
-use num_bigint::{BigInt, Sign};
+use num_bigint::BigInt;
 use std::rc::Rc;
 use syntax::{Base, Span};
 
@@ -75,18 +75,6 @@ pub(crate) fn parse(text: &str, base: Base) -> BigInt {
     let digits = digits.replace('_', "");
     let number = BigInt::parse_bytes(digits.as_bytes(), base.radix()).unwrap_or_default();
     if is_negative { -number } else { number }
-}
-
-/// Whether an integer type with this many bits has the number. Without any, it only has 0.
-pub(crate) fn fits(number: &BigInt, signed: bool, width: &BigInt) -> bool {
-    match (number.sign(), signed) {
-        (Sign::NoSign, _) => true,
-        (Sign::Minus, false) => false,
-        // An `I8` goes from -128 to 127.
-        (Sign::Minus, true) => BigInt::from((number + 1_u32).bits()) < *width,
-        (_, false) => BigInt::from(number.bits()) <= *width,
-        (_, true) => BigInt::from(number.bits()) < *width,
-    }
 }
 
 impl Checker<'_> {
@@ -196,11 +184,8 @@ impl Checker<'_> {
             self.report(DiagnosticKind::Mismatch { expected, found }, span);
             return;
         }
-        let holds = self.holds(&ty, number);
-        if holds.is_none() && matches!(*ty, Value::Integer { .. }) {
-            self.note_later(span);
-        }
-        if holds == Some(false) {
+        // Where this depends on the width, it has to be proven.
+        if self.holds(&ty, number) == Some(false) {
             let ty = self.show(&ty);
             self.report(DiagnosticKind::NumberOutOfRange { ty }, span);
         }

@@ -55,6 +55,7 @@ mod stuck;
 mod supplied;
 mod unify;
 mod value;
+mod widths;
 
 use ast::ExprId;
 pub use diagnostics::{Diagnostic, DiagnosticKind, Spelling};

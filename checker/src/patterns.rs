@@ -8,6 +8,7 @@ use crate::evaluate::{Stop, variable};
 use crate::infer::unit;
 use crate::members::Target;
 use crate::numbers::{ObligationKind, parse};
+use crate::proofs::Claim;
 use crate::stuck::Step;
 use crate::value::{Environment, Lazy, Location, Part, Value, ValueRef};
 use ast::{ExprId, ExprKind};
@@ -48,6 +49,7 @@ impl Checker<'_> {
         if self.number_in(at).is_some() {
             let number = self.number_in(at).unwrap_or_default();
             self.require(ty, span, ObligationKind::Holds(number));
+            self.claim(ty, span, Claim::Holds(id));
             return;
         }
         let whole = self.normal(ty);
