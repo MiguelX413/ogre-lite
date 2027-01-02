@@ -4,7 +4,7 @@ use crate::constraints::Constrained;
 use crate::dependent::Dependent;
 use crate::layouts::PartBody;
 use crate::stuck::Stuck;
-use ast::ExprId;
+use ast::{Calls, ExprId};
 use num_bigint::BigInt;
 use resolver::Builtin;
 use std::cell::RefCell;
@@ -40,7 +40,10 @@ pub(crate) enum Value {
     Io(ValueRef),
     /// `&T`, which only looks at a value that something else has.
     Borrow(ValueRef),
+    /// How often a function can be called. This is part of its type.
+    Calls(Calls),
     Function {
+        calls: ValueRef,
         parameter: ValueRef,
         result: ValueRef,
     },
@@ -189,6 +192,18 @@ pub(crate) enum Lazy {
 }
 
 impl Value {
+    /// How often a function of this type can be called, and the type of its argument.
+    pub(crate) fn parameter(&self) -> Option<(&ValueRef, &ValueRef)> {
+        match self {
+            Self::Function {
+                calls, parameter, ..
+            }
+            | Self::Dependent(Dependent {
+                calls, parameter, ..
+            }) => Some((calls, parameter)),
+            _ => None,
+        }
+    }
     /// Whether this can't be used as a type yet.
     pub(crate) fn is_later(&self) -> bool {
         matches!(self, Self::Later | Self::Stuck(_))

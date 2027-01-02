@@ -11,7 +11,7 @@ use crate::operators::boolean;
 use crate::patterns::Fit;
 use crate::stuck::Step;
 use crate::value::{Environment, Lazy, Location, NewType, Part, Value, ValueRef, Variable};
-use ast::{CompoundOp, Declaration, ExprId, ExprKind, MemberName};
+use ast::{Calls, CompoundOp, Declaration, ExprId, ExprKind, MemberName};
 use num_bigint::Sign;
 use resolver::{Builtin, Definition};
 use std::rc::Rc;
@@ -103,8 +103,14 @@ impl Checker<'_> {
                 return Ok(self.with_promise(at, result, environment));
             }
             ExprKind::Arrow {
-                parameter, result, ..
-            } => return self.evaluate_arrow(inner(*parameter), inner(*result), environment),
+                calls,
+                parameter,
+                result,
+                ..
+            } => {
+                let (parameter, result) = (inner(*parameter), inner(*result));
+                return self.evaluate_arrow(*calls, parameter, result, environment);
+            }
             ExprKind::Where {
                 base, condition, ..
             } => return self.evaluate_where(inner(*base), inner(*condition), environment),
@@ -169,6 +175,7 @@ impl Checker<'_> {
     }
     fn evaluate_arrow(
         &mut self,
+        calls: Calls,
         parameter: Location,
         result: Location,
         environment: &Environment,
@@ -177,6 +184,7 @@ impl Checker<'_> {
         let ty = self.evaluate(result, &binder.environment)?;
         Ok(Rc::new(if !self.depends_on(result, &ty, &binder.names) {
             Value::Function {
+                calls: Rc::new(Value::Calls(calls)),
                 parameter: binder.ty,
                 result: ty,
             }
@@ -184,6 +192,7 @@ impl Checker<'_> {
             Value::Later
         } else {
             Value::Dependent(Dependent {
+                calls: Rc::new(Value::Calls(calls)),
                 parameter: binder.ty,
                 binder: parameter,
                 names: binder.names,

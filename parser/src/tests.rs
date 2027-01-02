@@ -1,5 +1,5 @@
 use super::*;
-use ast::{ExprId, ExprKind, IfForm};
+use ast::{Calls, ExprId, ExprKind, IfForm};
 use syntax::{
     Base, Delimiter, LineColumn, Lint, LintLevel, LintLevels, Literal, NumericIssues, Punct,
     Severity, TokenType,
@@ -29,6 +29,12 @@ fn conditional_shape(ast: &ast::Ast<'_>, id: ExprId) -> String {
     let else_branch =
         else_branch.map_or_else(String::new, |b| format!(", {}", child(b.expression)));
     format!("{form}({condition}, {then_branch}{else_branch})")
+}
+const fn arrow_name(calls: Calls) -> &'static str {
+    match calls {
+        Calls::Many => "arrow",
+        Calls::Once => "once",
+    }
 }
 fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
     let child = |id| shape_in(ast, id);
@@ -61,10 +67,11 @@ fn shape_in(ast: &ast::Ast<'_>, id: ExprId) -> String {
             list("typed", &parts)
         }
         ExprKind::Arrow {
-            parameter, result, ..
-        } => {
-            format!("arrow({}, {})", child(*parameter), child(*result))
-        }
+            calls,
+            parameter,
+            result,
+            ..
+        } => list(arrow_name(*calls), &[*parameter, *result]),
         ExprKind::Named { name, value, .. } => {
             format!("named({}, {})", child(*name), child(*value))
         }
@@ -1887,6 +1894,7 @@ fn types_are_ordinary_expressions() {
         clean(source, expected);
     }
     clean("a < b | c -> d", "arrow(Or(chain(a, Lt b), c), d)");
+    clean("A ~> B -> C ~> D", "once(A, arrow(B, once(C, D)))");
     let source = "$Wrapper -> $$";
     let parsed = parse_expression(source);
     let ExprKind::Arrow {

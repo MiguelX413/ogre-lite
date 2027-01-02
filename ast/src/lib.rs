@@ -152,6 +152,15 @@ pub struct ElseBranch {
     pub expression: ExprId,
 }
 
+/// How often a function can be called.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Calls {
+    /// `A -> B`
+    Many,
+    /// `A ~> B`
+    Once,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ExprKind<'src> {
     Error,
@@ -205,8 +214,9 @@ pub enum ExprKind<'src> {
         parts: Vec<ExprId>,
         op_spans: Vec<Span>,
     },
-    /// The function type `parameter -> result`.
+    /// The function type `parameter -> result` or `parameter ~> result`.
     Arrow {
+        calls: Calls,
         parameter: ExprId,
         arrow: Span,
         result: ExprId,

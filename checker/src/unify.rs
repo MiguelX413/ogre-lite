@@ -2,8 +2,8 @@
 
 use crate::constraints::Constrained;
 use crate::declarations::Checker;
-use crate::dependent::Dependent;
 use crate::value::{Location, Part, Value, ValueRef};
+use ast::Calls;
 use resolver::{Builtin, Definition};
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -22,6 +22,15 @@ impl Checker<'_> {
         self.metas.push(None);
         self.ranks.push(index);
         Rc::new(Value::Meta(index))
+    }
+    /// The type of a function, where how often it can be called is to be worked out.
+    pub(crate) fn open_function(&mut self, parameter: ValueRef, result: ValueRef) -> ValueRef {
+        self.context.open_calls.push(self.metas.len());
+        Rc::new(Value::Function {
+            calls: self.unlisted_type(),
+            parameter,
+            result,
+        })
     }
     /// The type of a number, to be worked out.
     pub(crate) fn number_type(&mut self, span: Span) -> ValueRef {
@@ -67,10 +76,40 @@ impl Checker<'_> {
     pub(crate) fn unify(&mut self, left: &ValueRef, right: &ValueRef) -> bool {
         crate::grow(|| self.unify_inner(left, right))
     }
+    /// Like `unify`, but a function that can be called many times also fits where one that
+    /// can be called once is expected.
+    pub(crate) fn fits(&mut self, expected: &ValueRef, found: &ValueRef) -> bool {
+        crate::grow(|| self.fits_inner(expected, found))
+    }
+    fn fits_inner(&mut self, expected: &ValueRef, found: &ValueRef) -> bool {
+        let (expected, found) = (self.normal(expected), self.normal(found));
+        if Rc::ptr_eq(&expected, &found) || !self.step() {
+            return true;
+        }
+        let (Some((calls, parameter)), Some((found_calls, found_parameter))) =
+            (expected.parameter(), found.parameter())
+        else {
+            return self.unify(&expected, &found);
+        };
+        (matches!(*self.force(calls), Value::Calls(Calls::Once)) || self.unify(calls, found_calls))
+            && self.fits(found_parameter, parameter)
+            && self
+                .results_of(&expected, &found)
+                .is_some_and(|(expected, found)| self.fits(&expected, &found))
+    }
     fn unify_inner(&mut self, left: &ValueRef, right: &ValueRef) -> bool {
         let (left, right) = (self.normal(left), self.normal(right));
         if Rc::ptr_eq(&left, &right) || !self.step() {
             return true;
+        }
+        if let (Some((calls, parameter)), Some((other_calls, other))) =
+            (left.parameter(), right.parameter())
+        {
+            return self.unify(calls, other_calls)
+                && self.unify(parameter, other)
+                && self
+                    .results_of(&left, &right)
+                    .is_some_and(|(left, right)| self.unify(&left, &right));
         }
         match (&*left, &*right) {
             (Value::Later, _) | (_, Value::Later) => {
@@ -93,22 +132,6 @@ impl Checker<'_> {
             (Value::Io(left), Value::Io(right)) | (Value::Borrow(left), Value::Borrow(right)) => {
                 self.unify(left, right)
             }
-            (
-                Value::Function { parameter, result },
-                Value::Function {
-                    parameter: other_parameter,
-                    result: other_result,
-                },
-            ) => self.unify(parameter, other_parameter) && self.unify(result, other_result),
-            (
-                Value::Dependent(Dependent { parameter, .. }) | Value::Function { parameter, .. },
-                Value::Dependent(Dependent {
-                    parameter: other, ..
-                })
-                | Value::Function {
-                    parameter: other, ..
-                },
-            ) => self.unify(parameter, other) && self.unify_results(&left, &right),
             (Value::Product(left), Value::Product(right)) => self.unify_products(left, right),
             (Value::Sum(left), Value::Sum(right)) => self.unify_parts(left, right),
             (
@@ -143,6 +166,7 @@ impl Checker<'_> {
             (Value::Where(first), Value::Where(second)) => {
                 self.unify(&first.base, &second.base) && self.have_same_conditions(&left, &right)
             }
+            (Value::Calls(left), Value::Calls(right)) => left == right,
             (Value::Number(left), Value::Number(right)) => left == right,
             (Value::Tuple(left), Value::Tuple(right)) => self.unify_all(left, right),
             (
@@ -313,6 +337,7 @@ impl Checker<'_> {
                 Value::Function {
                     parameter: first,
                     result: second,
+                    ..
                 }
                 | Value::Apply {
                     function: first,

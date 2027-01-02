@@ -268,6 +268,11 @@ const hundredth: U24 -> U24 := n => 100 / at_least_one(n);
 - Inside another type, nothing is converted by itself. `Option::some(5)` can be an
   `Option(NonZero)`, but an `Option(NonZero)` isn't an `Option(U24)`, and a `NonZero -> U24` isn't
   a `U24 -> U24`.
+- An `A -> B` can be used as an `A ~> B`, but not the other way around. This also works for the
+  arguments and results of functions: a `U8 -> U8 -> U8` can be a `U8 ~> U8 ~> U8`, and a
+  `(U8 ~> U8) -> U8` can be a `(U8 -> U8) -> U8`.
+- The arrow of a closure without a stated type depends on how it is used, so
+  `Option::some(x => x)` can be an `Option(U8 ~> U8)`. It is `->` if nothing decides it.
 
 ## Products, sums and new types
 
@@ -545,7 +550,7 @@ The compiler never runs actions, so their results can't be used in types.
 ## Not checked yet
 
 - Borrowing: that a `&x` isn't used for longer than `x` exists, and that a value isn't used again
-  after it was given away.
+  after it was given away, such as an `A ~> B` that is called twice.
 - Numbers with a fraction, strings and characters.
 - What `clone` gives for a product or sum, if an instance of `Clone` in one of its parts was written
   by hand and a type or a proof needs it.

@@ -5,7 +5,7 @@ use crate::dependent::Dependent;
 use crate::stuck::Step;
 use crate::supplied::operator_name;
 use crate::value::{ForAll, Location, Part, Value, ValueRef};
-use ast::{Declaration, ExprKind};
+use ast::{Calls, Declaration, ExprKind};
 use resolver::Builtin;
 use std::fmt::Write;
 use std::rc::Rc;
@@ -52,7 +52,7 @@ impl Checker<'_> {
         }
         crate::grow(|| match &*self.force(value) {
             Value::Stuck(stuck) => self.write_step(&stuck.step, place, text),
-            Value::Unknown | Value::Later | Value::Meta(_) => text.push('_'),
+            Value::Unknown | Value::Later | Value::Meta(_) | Value::Calls(_) => text.push('_'),
             Value::Universe(level) => text.extend(std::iter::repeat_n('$', *level)),
             Value::Integer { signed, width } => self.write_integer(*signed, width, text),
             Value::Int => text.push_str("Int"),
@@ -62,19 +62,21 @@ impl Checker<'_> {
                 text.push(')');
             }
             Value::Borrow(inner) => self.write_borrowed(inner, text),
-            Value::Function { parameter, result } => {
+            Value::Function {
+                calls,
+                parameter,
+                result,
+            } => {
                 parenthesized(place > Place::Whole, text, |text| {
                     self.write(parameter, Place::Parameter, text);
-                    text.push_str(" -> ");
+                    text.push_str(self.arrow(calls));
                     self.write(result, Place::Whole, text);
                 });
             }
             Value::Dependent(dependent) => self.write_dependent(dependent, place, text),
-            Value::ForAll(for_all) => {
-                parenthesized(place > Place::Whole, text, |text| {
-                    self.write_for_all(for_all, text);
-                });
-            }
+            Value::ForAll(for_all) => parenthesized(place > Place::Whole, text, |text| {
+                self.write_for_all(for_all, text);
+            }),
             Value::Where(constrained) => {
                 if let Some(name) = self.constant_name(constrained) {
                     return text.push_str(name);
@@ -180,6 +182,14 @@ impl Checker<'_> {
             _ => text.push('_'),
         }
     }
+    /// An arrow with its spaces. One that is still open becomes `->` unless something needs `~>`.
+    fn arrow(&self, calls: &ValueRef) -> &'static str {
+        if matches!(*self.force(calls), Value::Calls(Calls::Once)) {
+            " ~> "
+        } else {
+            " -> "
+        }
+    }
     fn write_dependent(&self, dependent: &Dependent, place: Place, text: &mut String) {
         parenthesized(place > Place::Whole, text, |text| {
             match (self.named_type(dependent.binder), &*dependent.parameter) {
@@ -192,7 +202,7 @@ impl Checker<'_> {
                 (None, Value::Where(constrained)) => self.write_constrained(constrained, text),
                 _ => self.write(&dependent.parameter, Place::Parameter, text),
             }
-            text.push_str(" -> ");
+            text.push_str(self.arrow(&dependent.calls));
             self.write(&dependent.shown, Place::Whole, text);
         });
     }

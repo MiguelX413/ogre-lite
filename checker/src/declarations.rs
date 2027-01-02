@@ -56,6 +56,8 @@ pub(crate) struct Context {
     pub(crate) assumptions: Rc<Vec<Constraint>>,
     /// Types to be worked out, with where to state them.
     pub(crate) open: Vec<(usize, Span)>,
+    /// Arrows to be worked out, which are `->` if nothing needs another one.
+    pub(crate) open_calls: Vec<usize>,
     /// Whether this works out the type of a constant that doesn't state it.
     pub(crate) is_unstated: bool,
     /// Names whose spelling depends on their type.

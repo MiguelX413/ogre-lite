@@ -11,7 +11,7 @@ use crate::{
     ParsedExpression, ParsedFile,
 };
 use ast::{
-    Annotation, AstBuilder, AstComment, BinaryOp, Binding, ComparisonLink, ComparisonOp,
+    Annotation, AstBuilder, AstComment, BinaryOp, Binding, Calls, ComparisonLink, ComparisonOp,
     CompoundOp, Declaration, ElseBranch, ExprId, ExprKind, IfForm, Inherited, MemberKind,
     MemberName, Name, NameKind, PartDefault, StmtId, StmtKind, UnaryOp,
 };
@@ -29,7 +29,7 @@ const ARROW: u8 = 3;
 const TRAILING_IF: u8 = 1;
 
 enum Infix {
-    Arrow,
+    Arrow(Calls),
     Where,
     Is,
     Compound(CompoundOp, u8),
@@ -44,7 +44,8 @@ fn infix(kind: TokenType) -> Option<Infix> {
         _ => return None,
     };
     Some(match p {
-        Punct::RArrow => Infix::Arrow,
+        Punct::RArrow => Infix::Arrow(Calls::Many),
+        Punct::TildeArrow => Infix::Arrow(Calls::Once),
         Punct::Coproduct => Infix::Compound(CompoundOp::Coproduct, COPRODUCT),
         Punct::Product => Infix::Compound(CompoundOp::Product, PRODUCT),
         Punct::StarStar => Infix::Binary(BinaryOp::Power, 31, true),
@@ -878,12 +879,13 @@ impl<'src> Parser<'src> {
                 break;
             }
             match infix(token.token_type) {
-                Some(Infix::Arrow) if ARROW >= min_bp => {
+                Some(Infix::Arrow(calls)) if ARROW >= min_bp => {
                     self.take();
                     self.check_named_value(left);
                     let result = self.expression(ARROW, depth + 1)?;
                     left = self.alloc(
                         ExprKind::Arrow {
+                            calls,
                             parameter: left,
                             arrow: token.span,
                             result,

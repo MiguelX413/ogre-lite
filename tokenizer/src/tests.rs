@@ -161,6 +161,7 @@ fn punctuation_preserves_longest_matches() {
         Punct::Colon,
         Punct::ColonColon,
         Punct::RArrow,
+        Punct::TildeArrow,
         Punct::FatArrow,
         Punct::Tilde,
         Punct::ForAll,

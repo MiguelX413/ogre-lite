@@ -6,7 +6,7 @@ endif
 
 " Later rules win where two of them start at the same place, so the general ones come first.
 syntax match ogreOperator "[-+*/%^!&|<>=~×⨿≠≥≤∨∧¬不]"
-syntax match ogreArrow "->\|=>\|:=\|≔\|<-\ze\s"
+syntax match ogreArrow "[-~]>\|=>\|:=\|≔\|<-\ze\s"
 syntax match ogreAction "@"
 
 syntax match ogreCall "\<[a-z_][A-Za-z0-9_]*\ze("

@@ -2873,6 +2873,60 @@ fn parts_of_classes_can_depend_on_earlier_ones() {
 }
 
 #[test]
+fn functions_that_can_be_called_once() {
+    for source in [
+        "const a: (U8 ~> U8) -> U8 := f => f(1); const b: U8 -> U8 := x => x; const c: U8 := a(b) + a(x => x);",
+        "const a: (U8 ~> U8) -> U8 := f => f(1); const b: (U8 -> U8) -> U8 := a;",
+        "const a: U8 -> U8 -> U8 := x => _ => x; const b: U8 ~> U8 ~> U8 := a; const c: U8 ~> U8 -> U8 := a;",
+        "const a: (n: Nat) -> U(n) := _ => 0; const b: (n: Nat) ~> U(n) := a;",
+        "const a: ∀A. ∀B. A -> (A ~> B) ~> B := x => f => f(x); const b: Bool := a(())(y => y == ());",
+        // The arrow of a function without a stated type can be decided later.
+        "const a: Option(U8 ~> U8) := Option::some(x => x); const b: Option(U8 -> U8) := Option::some(x => x);",
+        "const a: U8 := { let f := x => x; let g: U8 ~> U8 := f; let h: U8 -> U8 := f; g(1) + h(2) };",
+        "const a: (U8 ~> U8) -> U8 := f => { let g := h => h(1); g(f) };",
+    ] {
+        assert_problems(source, &[]);
+    }
+    for (source, found, message) in [
+        (
+            "const a: (U8 ~> U8) -> U8 -> U8 := f => f;",
+            "f",
+            "expected `U8 -> U8`, found `U8 ~> U8`",
+        ),
+        (
+            "const a: U8 ~> U8 -> U8 := x => _ => x; const b: U8 -> U8 -> U8 := a;",
+            "a",
+            "expected `U8 -> U8 -> U8`, found `U8 ~> U8 -> U8`",
+        ),
+        (
+            "const a: (U8 -> U8) -> U8 := f => f(1); const b: (U8 ~> U8) -> U8 := a;",
+            "a",
+            "expected `(U8 ~> U8) -> U8`, found `(U8 -> U8) -> U8`",
+        ),
+        (
+            "const a: (n: Nat) ~> U(n) := _ => 0; const b: (n: Nat) -> U(n) := a;",
+            "a",
+            "expected `(n: Nat) -> U(n)`, found `(n: Nat) ~> U(n)`",
+        ),
+        // Nothing is converted inside another type.
+        (
+            "const a: Option(U8 -> U8) -> Option(U8 ~> U8) := b => b;",
+            "b",
+            "expected `Option(U8 ~> U8)`, found `Option(U8 -> U8)`",
+        ),
+    ] {
+        assert_problems(source, &[(message, found)]);
+    }
+    assert_problems(
+        "class X: $ ~> $ := T => (x: T);",
+        &[(
+            "a class takes a type, so it needs a kind such as `$ -> $`",
+            "X",
+        )],
+    );
+}
+
+#[test]
 fn borrowed_values_have_their_own_type() {
     let point = "type Point := (x: U8) × (y: U8);";
     let list = "type List: $ -> $ := T => (empty: Unit) ⨿ (more: T × Box(List(T)));

@@ -8,7 +8,7 @@ use crate::infer::function;
 use crate::numbers::ObligationKind;
 use crate::operators::boolean_type;
 use crate::value::{Environment, Lazy, Location, Part, Value, ValueRef};
-use ast::{Binding, ExprId, ExprKind};
+use ast::{Binding, Calls, ExprId, ExprKind};
 use std::collections::HashSet;
 use std::rc::Rc;
 use syntax::Span;
@@ -75,7 +75,10 @@ impl<'a> Checker<'a> {
         let mut at = binding.annotation.as_ref().map(|annotation| annotation.ty);
         while let Some(ty) = at
             && let ExprKind::Arrow {
-                parameter, result, ..
+                calls: Calls::Many,
+                parameter,
+                result,
+                ..
             } = self.kind(self.at(ty))
         {
             let parameter = self.class_parameter(*parameter);

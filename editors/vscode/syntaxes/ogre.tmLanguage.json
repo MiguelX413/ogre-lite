@@ -290,7 +290,7 @@
       "patterns": [
         {
           "name": "storage.type.function.ogre",
-          "match": "->|=>"
+          "match": "[-~]>|=>"
         },
         {
           "name": "keyword.operator.assignment.ogre",

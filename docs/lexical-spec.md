@@ -152,7 +152,7 @@ The longest one that fits is used, and `//` and `/*` start comments. These are a
 
 ```text
 := ++ -- + - * / ** % ^ ! & | && || << >> = == != > < >= <=
-@ _ . , ; : :: -> => ~ +% +| -% -| *% *| <<| >>= ∀ ∃ × ⨿
+@ _ . , ; : :: -> ~> => ~ +% +| -% -| *% *| <<| >>= ∀ ∃ × ⨿
 ```
 
 `×` can also be written `><`, and `⨿` can be written `<+>`.

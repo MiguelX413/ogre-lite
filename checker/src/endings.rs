@@ -454,6 +454,7 @@ impl<'a> Checker<'a> {
                 while let Value::Function {
                     result: inner,
                     parameter,
+                    ..
                 }
                 | Value::Dependent(Dependent {
                     shown: inner,

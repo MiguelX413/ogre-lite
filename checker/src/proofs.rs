@@ -7,7 +7,6 @@ use crate::dependent::Dependent;
 use crate::diagnostics::DiagnosticKind;
 use crate::evaluate::{Stop, variable};
 use crate::facts::Proof;
-use crate::infer::function;
 use crate::members::Target;
 use crate::numbers::ObligationKind;
 use crate::operators::truth;
@@ -101,8 +100,12 @@ impl Checker<'_> {
         let mut environment = self.context.environment.clone();
         let mut result = self.normal(ty);
         for index in 0..count {
-            let (parameter, inner) = match &*result {
-                Value::Function { parameter, result } => (Rc::clone(parameter), Rc::clone(result)),
+            let (calls, parameter, inner) = match &*result {
+                Value::Function {
+                    calls,
+                    parameter,
+                    result,
+                } => (Rc::clone(calls), Rc::clone(parameter), Rc::clone(result)),
                 Value::Dependent(dependent) => {
                     if let [name] = dependent.names[..]
                         && index + 1 < count
@@ -114,19 +117,27 @@ impl Checker<'_> {
                     }
                     names.extend(dependent.names.iter().copied());
                     let parameter = Rc::clone(&dependent.parameter);
-                    (parameter, Rc::clone(&dependent.shown))
+                    (
+                        Rc::clone(&dependent.calls),
+                        parameter,
+                        Rc::clone(&dependent.shown),
+                    )
                 }
                 _ => return None,
             };
-            parameters.push(parameter);
+            parameters.push((calls, parameter));
             result = self.normal(&inner);
         }
-        let last = Rc::clone(parameters.last()?);
+        let last = Rc::clone(&parameters.last()?.1);
         let mut has_conditions = false;
         let mut plain = result;
-        for parameter in parameters.iter().rev() {
+        for (calls, parameter) in parameters.iter().rev() {
             has_conditions |= matches!(*self.normal(parameter), Value::Where(_));
-            plain = function(self.unconstrained(parameter), plain);
+            plain = Rc::new(Value::Function {
+                calls: Rc::clone(calls),
+                parameter: self.unconstrained(parameter),
+                result: plain,
+            });
         }
         let is_possible = has_conditions && !self.mentions(&plain, &names);
         is_possible.then_some((plain, last, environment))

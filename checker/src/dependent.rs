@@ -15,8 +15,9 @@ use syntax::Span;
 
 #[derive(Debug)]
 pub(crate) struct Dependent {
+    pub(crate) calls: ValueRef,
     pub(crate) parameter: ValueRef,
-    /// The type before `->` as it was written, which names the argument or its parts.
+    /// The type before the arrow as it was written, which names the argument or its parts.
     pub(crate) binder: Location,
     pub(crate) names: Vec<Location>,
     /// The type of the result, where those names are only variables.
@@ -42,22 +43,24 @@ impl Checker<'_> {
             _ => None,
         }
     }
-    /// Whether two functions have the same results for every argument.
-    pub(crate) fn unify_results(&mut self, left: &Value, right: &Value) -> bool {
-        let mut functions = [left, right].into_iter();
-        let name = functions.find_map(|function| match function {
-            Value::Dependent(dependent) => dependent.names.first(),
-            _ => None,
-        });
-        let Some(name) = name.copied() else {
-            return false;
-        };
-        let argument = self.fixed(name);
-        let results = (
-            self.result_of(left, &argument),
-            self.result_of(right, &argument),
-        );
-        matches!(results, (Some(left), Some(right)) if self.unify(&left, &right))
+    /// The types of the results of two functions for the same argument.
+    pub(crate) fn results_of(
+        &mut self,
+        left: &Value,
+        right: &Value,
+    ) -> Option<(ValueRef, ValueRef)> {
+        let name = [left, right]
+            .into_iter()
+            .find_map(|function| match function {
+                Value::Dependent(dependent) => dependent.names.first().copied(),
+                _ => None,
+            });
+        // Without a name, neither result depends on the argument.
+        let argument = name.map_or_else(|| Rc::new(Value::Unknown), |name| self.fixed(name));
+        Some((
+            self.result_of(left, &argument)?,
+            self.result_of(right, &argument)?,
+        ))
     }
     /// Whether two values are equal, where one is something like `n + 1`. Numbers need a proof.
     pub(crate) fn unify_stuck(&mut self, left: &ValueRef, right: &ValueRef) -> bool {
@@ -293,7 +296,9 @@ impl Checker<'_> {
 /// The types directly inside another one.
 fn parts_of_type(ty: &Value) -> Vec<ValueRef> {
     match ty {
-        Value::Function { parameter, result } => vec![Rc::clone(parameter), Rc::clone(result)],
+        Value::Function {
+            parameter, result, ..
+        } => vec![Rc::clone(parameter), Rc::clone(result)],
         Value::Dependent(dependent) => {
             vec![Rc::clone(&dependent.parameter), Rc::clone(&dependent.shown)]
         }

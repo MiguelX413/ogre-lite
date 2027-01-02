@@ -152,7 +152,9 @@ impl Checker<'_> {
                 Value::Meta(meta) => {
                     self.decide(*meta, &universe(1));
                 }
-                Value::Function { parameter, result } => {
+                Value::Function {
+                    parameter, result, ..
+                } => {
                     pending.extend([Rc::clone(parameter), Rc::clone(result)]);
                 }
                 _ => {}

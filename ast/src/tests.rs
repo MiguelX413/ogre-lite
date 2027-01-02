@@ -323,6 +323,7 @@ fn function_types_and_declared_types_check_their_parts() {
     let parameter = builder.alloc(ExprKind::Error, span(0, 1)).unwrap();
     let result = builder.alloc(ExprKind::Error, span(5, 6)).unwrap();
     let function = |arrow, result| ExprKind::Arrow {
+        calls: Calls::Many,
         parameter,
         arrow,
         result,

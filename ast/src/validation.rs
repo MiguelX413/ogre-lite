@@ -269,6 +269,7 @@ impl<'src> AstBuilder<'src> {
                 parameter,
                 arrow,
                 result,
+                ..
             } => {
                 self.check_expression(span, *parameter)?;
                 self.check_span(span, *arrow)?;

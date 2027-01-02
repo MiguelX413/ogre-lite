@@ -261,6 +261,7 @@ pub enum Punct {
     Colon,
     ColonColon,
     RArrow,
+    TildeArrow,
     FatArrow,
     Tilde,
     ForAll,

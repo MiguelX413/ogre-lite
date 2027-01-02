@@ -8,13 +8,21 @@ use crate::numbers::{ObligationKind, parse};
 use crate::operators::boolean_type;
 use crate::proofs::Claim;
 use crate::value::{Lazy, Location, Value, ValueRef};
-use ast::{BinaryOp, CompoundOp, Declaration, ExprId, ExprKind, Name, Operator, UnaryOp};
+use ast::{BinaryOp, Calls, CompoundOp, Declaration, ExprId, ExprKind, Name, Operator, UnaryOp};
 use resolver::{Builtin, Definition};
 use std::rc::Rc;
 use syntax::{Literal, Span};
 
+/// `parameter -> result`
 pub(crate) fn function(parameter: ValueRef, result: ValueRef) -> ValueRef {
-    Rc::new(Value::Function { parameter, result })
+    function_called(Calls::Many, parameter, result)
+}
+pub(crate) fn function_called(calls: Calls, parameter: ValueRef, result: ValueRef) -> ValueRef {
+    Rc::new(Value::Function {
+        calls: Rc::new(Value::Calls(calls)),
+        parameter,
+        result,
+    })
 }
 pub(crate) fn universe(level: usize) -> ValueRef {
     Rc::new(Value::Universe(level))
@@ -116,7 +124,7 @@ impl Checker<'_> {
     /// Reports a type that isn't the expected one, and returns whether it is.
     pub(crate) fn expect(&mut self, expected: &ValueRef, found: &ValueRef, span: Span) -> bool {
         self.saw_later = false;
-        let is_expected = self.unify(expected, found);
+        let is_expected = self.fits(expected, found);
         if !is_expected {
             let kind = DiagnosticKind::Mismatch {
                 expected: self.show(expected),
@@ -339,7 +347,7 @@ impl Checker<'_> {
     fn match_value(&mut self, callee: ExprId, argument: ExprId, result: &ValueRef) {
         let ty = self.infer_whole(argument);
         self.require_layout(&ty, argument);
-        self.check(callee, &function(ty, Rc::clone(result)));
+        self.check(callee, &function_called(Calls::Once, ty, Rc::clone(result)));
     }
     /// The type of an expression with its conditions.
     pub(crate) fn infer_whole(&mut self, id: ExprId) -> ValueRef {
@@ -353,7 +361,9 @@ impl Checker<'_> {
         let ty = self.infer(callee);
         let ty = self.look(&ty, self.span(callee));
         match &*ty {
-            Value::Function { parameter, result } => {
+            Value::Function {
+                parameter, result, ..
+            } => {
                 // `Option::some(5)` has to know that it makes an `Option(NonZero)`.
                 if let Some(expected) = expected
                     && self.any(expected, &|value| matches!(value, Value::Where(_)))
@@ -381,7 +391,8 @@ impl Checker<'_> {
             Value::Meta(meta) if !self.numeric.contains(meta) => {
                 let parameter = self.infer(argument);
                 let result = self.open_type(self.span(callee));
-                self.decide(*meta, &function(parameter, Rc::clone(&result)));
+                let function = self.open_function(parameter, Rc::clone(&result));
+                self.decide(*meta, &function);
                 result
             }
             _ => {

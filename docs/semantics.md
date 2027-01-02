@@ -29,6 +29,8 @@ checking](type-checking.md) lists what the compiler checks so far.
 
 - `A -> B` is the type of a function from `A` to `B`, and `x => body` makes one. A
   function takes one argument.
+- `A ~> B` is the type of a function that can only be called once. One that can be called any number
+  of times, an `A -> B`, also works where an `A ~> B` is expected.
 - `f(a)` calls `f`. If `f` has type `(a: A) -> B`, then `B` can mention `a`.
 - `∀T. B` and `∀(n: A). B` also take an argument, but the compiler works it out instead
   of the caller passing it.

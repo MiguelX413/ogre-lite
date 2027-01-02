@@ -37,6 +37,7 @@ impl Display for Punct {
             Self::Colon => write!(f, ":"),
             Self::ColonColon => write!(f, "::"),
             Self::RArrow => write!(f, "->"),
+            Self::TildeArrow => write!(f, "~>"),
             Self::FatArrow => write!(f, "=>"),
             Self::Tilde => write!(f, "~"),
             Self::ForAll => write!(f, "∀"),

@@ -119,6 +119,7 @@ Types are parsed by the same rules as values. That's why type arguments are call
 | Type | Values |
 | --- | --- |
 | `A -> B` | Functions from `A` to `B` |
+| `A ~> B` | Functions from `A` to `B` that can be called once |
 | `A × B` | Tuples such as `(a, b)` |
 | `A ⨿ B` | A value of either type |
 | `∀T. body` | Values that have the type `body` for every `T` |
@@ -129,7 +130,7 @@ Types are parsed by the same rules as values. That's why type arguments are call
 
 `×`, `⨿` and `∀` can be typed as `><`, `<+>` and `forall`.
 
-- `A -> B -> C` is `A -> (B -> C)`. `->` binds more loosely than the other operators.
+- `A -> B -> C` is `A -> (B -> C)`. `->` and `~>` bind more loosely than the other operators.
 - `×` binds tighter than `⨿`, and both bind tighter than `where`. They don't nest on their own:
   `A × B × C` has three parts, and `(A × B) × C` has two.
 - Parts can have names, each in its own parentheses: `(x: U24) × (y: U24)`, or

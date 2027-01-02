@@ -372,6 +372,7 @@ impl<'a> Iterator for SplitTokens<'a> {
             sp!('∃') => st!('∃', TokenType::Punct(Punct::Exists)),
             sp!('∀') => st!('∀', TokenType::Punct(Punct::ForAll)),
             sp!('¬') => st!('¬', TokenType::Punct(Punct::Not)),
+            sp!('~', '>') => st!('~', '>', TokenType::Punct(Punct::TildeArrow)),
             sp!('~') => st!('~', TokenType::Punct(Punct::Tilde)),
             sp!('|', '|') => st!('|', '|', TokenType::Punct(Punct::OrOr)),
             sp!('|') => st!('|', TokenType::Punct(Punct::Or)),

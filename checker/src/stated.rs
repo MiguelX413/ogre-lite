@@ -36,7 +36,9 @@ impl Checker<'_> {
                         pending.extend(self.metas[*meta].clone().map(|ty| (ty, in_parameter)));
                     }
                 }
-                Value::Function { parameter, result } => {
+                Value::Function {
+                    parameter, result, ..
+                } => {
                     pending.push((Rc::clone(result), in_parameter));
                     pending.push((Rc::clone(parameter), true));
                 }

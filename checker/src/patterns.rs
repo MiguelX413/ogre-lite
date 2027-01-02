@@ -112,7 +112,10 @@ impl Checker<'_> {
                 {
                     self.report(DiagnosticKind::NotAConstructor, self.span(*callee));
                 }
-                let contents = if let Value::Function { parameter, result } = &*constructor {
+                let contents = if let Value::Function {
+                    parameter, result, ..
+                } = &*constructor
+                {
                     self.expect(ty, result, span);
                     Rc::clone(parameter)
                 } else {

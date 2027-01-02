@@ -95,7 +95,7 @@ impl Checker<'_> {
             Value::Meta(meta) if !self.numeric.contains(meta) => {
                 let parameter = self.open_type(self.span(parameter));
                 let result = self.open_type(self.span(id));
-                let found = function(Rc::clone(&parameter), result);
+                let found = self.open_function(Rc::clone(&parameter), result);
                 self.decide(*meta, &found);
                 (parameter, found)
             }

@@ -121,7 +121,12 @@ impl Checker<'_> {
             },
             Value::Io(result) => Value::Io(self.replace(result, environment)?),
             Value::Borrow(inner) => Value::Borrow(self.replace(inner, environment)?),
-            Value::Function { parameter, result } => Value::Function {
+            Value::Function {
+                calls,
+                parameter,
+                result,
+            } => Value::Function {
+                calls: Rc::clone(calls),
                 parameter: self.replace(parameter, environment)?,
                 result: self.replace(result, environment)?,
             },
@@ -164,6 +169,7 @@ impl Checker<'_> {
     ) -> Result<ValueRef, Stop> {
         Ok(Rc::new(match &**ty {
             Value::Dependent(dependent) => Value::Dependent(Dependent {
+                calls: Rc::clone(&dependent.calls),
                 parameter: self.replace(&dependent.parameter, environment)?,
                 binder: dependent.binder,
                 names: dependent.names.clone(),

@@ -124,7 +124,7 @@ From tightest to loosest:
 | `×` | Flat list |
 | `⨿` | Flat list |
 | `where` | Left |
-| `->` | Right |
+| `->`, `~>` | Right |
 | Trailing `if … else` | Right |
 
 So `-a ** 2` is `-(a ** 2)`, `2 ** 3 ** 2` is `2 ** (3 ** 2)`, and `a + b << c` is
