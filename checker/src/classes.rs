@@ -111,8 +111,7 @@ impl<'a> Checker<'a> {
             && let Some(kind) = quantified.kind
         {
             let (_, kind) = self.type_value(kind.id);
-            self.introduce(quantified.name, &kind, variable(quantified.name));
-            self.check_conditions(&quantified.conditions);
+            let kind = self.introduce_limited(&quantified, &kind);
             return Parameter {
                 name: Some(quantified.name),
                 kind,

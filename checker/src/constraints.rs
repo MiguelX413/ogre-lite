@@ -153,16 +153,22 @@ impl Checker<'_> {
         self.require_proof(proof, DiagnosticKind::MaybeUnmetCondition { ty }, span);
     }
     /// Checks what a name in `∀` stands for, once that is decided.
-    pub(crate) fn check_choice(&mut self, ty: &ValueRef, span: Span, choice: &ValueRef) {
+    pub(crate) fn check_choice(
+        &mut self,
+        ty: &ValueRef,
+        span: Span,
+        choice: &ValueRef,
+        environment: &Environment,
+    ) {
         let choice = self.force(choice);
         // Something generic would treat all values of the type as if they had one layout.
-        if matches!(*self.normal(ty), Value::Universe(_)) && self.has_open_layout(&choice) {
+        if matches!(*self.unconstrained(ty), Value::Universe(_)) && self.has_open_layout(&choice) {
             self.note_later(span);
         }
         if matches!(*self.normal(ty), Value::Where(_))
             && !matches!(*choice, Value::Meta(_) | Value::Unknown)
         {
-            self.prove_meets(ty, span, Some(choice), &Environment::default());
+            self.prove_meets(ty, span, Some(choice), environment);
         }
     }
     /// Whether a value meets the conditions of its type, without reporting anything.
@@ -224,7 +230,7 @@ impl Checker<'_> {
             self.given_by(ty, &value);
         }
     }
-    fn given_by(&mut self, ty: &ValueRef, value: &ValueRef) {
+    pub(crate) fn given_by(&mut self, ty: &ValueRef, value: &ValueRef) {
         for condition in self.conditions_for(ty, value) {
             self.context.environment = self.context.environment.given(condition, true);
         }

@@ -192,7 +192,11 @@ impl Checker<'_> {
                 .find(*name)
                 .map(|choice| choice.borrow().clone());
             if let Some(Lazy::Ready(choice)) = choice {
-                match self.can_choose(kind, &choice) {
+                // It can depend on the names before it.
+                let Ok(kind) = self.replace(kind, environment) else {
+                    return Answer::TooDeep;
+                };
+                match self.can_choose(&kind, &choice) {
                     Answer::No => return Answer::No,
                     unclear => answer = answer.max(unclear),
                 }

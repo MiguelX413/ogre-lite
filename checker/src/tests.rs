@@ -401,10 +401,10 @@ fn names_show_what_they_stand_for() {
 fn unsupported_declarations_are_reported_once() {
     let message = "the types here aren't checked yet";
     assert_problems(
-        "const same: ∀(n: Nat) where n != 0. U(n) -> U24 := _ => 1; const a: U24 := same(U8::from(1));
+        "const same: ∀T where !(T is Eq). T -> U24 := _ => 1; const a: U24 := same(1);
         const b: U24 := ();",
         &[
-            (message, "n != 0"),
+            (message, "!(T is Eq)"),
             (message, "same"),
             ("expected `U24`, found `Unit`", "()"),
         ],

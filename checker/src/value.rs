@@ -109,7 +109,7 @@ pub(crate) struct ForAll {
     pub(crate) name: Location,
     /// The type of the name.
     pub(crate) kind: ValueRef,
-    /// The conditions before the dot, all of them about classes.
+    /// The conditions before the dot that are about classes. Others are in the type of the name.
     pub(crate) conditions: Vec<Location>,
     /// What the conditions ask for, where the name is only a variable.
     pub(crate) constraints: Vec<Constraint>,

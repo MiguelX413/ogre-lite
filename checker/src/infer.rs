@@ -383,7 +383,9 @@ impl Checker<'_> {
         } else if !self.is_type_level(result) {
             let choice = self.value_or_later(argument);
             let span = self.span(argument);
-            self.require(parameter, span, ObligationKind::Chosen(choice));
+            let environment = self.context.environment.clone();
+            let kind = ObligationKind::Chosen(choice, environment);
+            self.require(parameter, span, kind);
         }
     }
     pub(crate) fn introduce(&mut self, name: Location, ty: &ValueRef, value: Lazy) {

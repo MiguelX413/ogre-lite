@@ -314,8 +314,16 @@ type Range := (low: U8) × (high: (high: U8) where high >= low);
 - An argument can be generic if its type is stated: `(f: ∀T. T -> T) => (f(5), f(()))`.
 - The type after `∀T where T is Ord.` can use the operations of `Ord` too, as in
   `(a: T) -> (b: T) -> (m: T) where b <= m`.
-- What `n` is decided to be must meet the conditions of its type, so a `∀(n: Wide). U(n) -> U(n)`
-  with `const Wide := (n: Nat) where n > 4;` can't be used with a `U3`.
+- `∀` can have conditions on values, which every use must meet and the function can rely on:
+
+  ```ogre
+  const share: ∀(n: Nat) where n != 0. U(n) -> Nat := _ => 100 / n;
+  const a: Nat := share(U8::from(1));    # `n` is 8
+  const gap: ∀(n: Nat). ∀(m: Nat) where m < n. U(n) -> U(m) -> Nat := _ => _ => n - m;
+  ```
+
+  The name needs a type there, so `∀n where n != 0.` is an error. `∀(n: Wide).` means the same as
+  `∀(n: Nat) where n > 4.` if `Wide` is `(n: Nat) where n > 4`.
 - Something must be able to decide `T`. `∀T. U8` is an error, and so is
   `const same := identity;`, which has to state a type, generic or not.
 - Two `∀` types are equal when only their names differ.
@@ -485,7 +493,7 @@ The compiler never runs actions, so their results can't be used in types.
 
 ## Not checked yet
 
-- Conditions about values in `∀`, as in `∀(n: Nat) where n != 0.`
+- Conditions in `∀` that are about classes but don't only ask for some, as in `∀T where !(T is Eq).`
 - Generic code used with a type such as `(n: Nat) × U(n)`, whose values have different layouts.
 - `(/)`, `(%)` and `U8::from` as functions, unless `from` always fits. They need a proof for every
   argument.

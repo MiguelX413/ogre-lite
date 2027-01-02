@@ -34,7 +34,7 @@ pub(crate) enum ObligationKind {
     /// The type must have an instance, given what is known where it is needed.
     HasInstance(Constraint, Rc<Vec<Constraint>>),
     /// What a name in `∀` stands for must meet the conditions of the type.
-    Chosen(ValueRef),
+    Chosen(ValueRef, Environment),
     /// The type of the result of a function with this pattern, and whether it is stated to
     /// depend on the argument.
     Returned(ExprId, bool),
@@ -139,7 +139,9 @@ impl Checker<'_> {
                 ObligationKind::Returned(..) | ObligationKind::Taken(_) => {}
                 ObligationKind::Layout(value) => layouts.push((ty, span, value)),
                 ObligationKind::Known => self.check_known(&ty, span),
-                ObligationKind::Chosen(choice) => self.check_choice(&ty, span, &choice),
+                ObligationKind::Chosen(choice, environment) => {
+                    self.check_choice(&ty, span, &choice, &environment);
+                }
                 ObligationKind::Defaulted(constraint, default) => {
                     defaults.push((span, constraint, default));
                 }

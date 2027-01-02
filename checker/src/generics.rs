@@ -2,14 +2,17 @@
 
 use crate::choices::Choices;
 use crate::classes::Constraint;
+use crate::constraints::Constrained;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
 use crate::entailment::Answer;
+use crate::erased::Role;
 use crate::evaluate::{Stop, variable};
 use crate::infer::universe;
 use crate::numbers::ObligationKind;
+use crate::operators::boolean_type;
 use crate::value::{Environment, ForAll, Lazy, Location, Value, ValueRef, Variable};
-use ast::{ExprId, ExprKind};
+use ast::{BinaryOp, ExprId, ExprKind};
 use std::rc::Rc;
 
 /// What comes between `∀` and the dot.
@@ -17,7 +20,26 @@ pub(crate) struct Quantified {
     pub(crate) name: Location,
     /// The type after the name, as in `∀(n: Nat).`
     pub(crate) kind: Option<Location>,
+    /// The conditions about classes.
     pub(crate) conditions: Vec<Location>,
+    /// The name with its type, which the other conditions are about.
+    subject: Location,
+    /// The conditions about values, as in `∀(n: Nat) where n != 0.`
+    limits: Vec<Location>,
+}
+
+impl Quantified {
+    /// The type of the name with the conditions about its value.
+    fn limited(&self, kind: ValueRef, environment: &Environment) -> ValueRef {
+        self.limits.iter().fold(kind, |base, condition| {
+            Rc::new(Value::Where(Constrained {
+                base,
+                subject: self.subject,
+                condition: *condition,
+                environment: environment.clone(),
+            }))
+        })
+    }
 }
 
 impl Checker<'_> {
@@ -32,7 +54,21 @@ impl Checker<'_> {
             conditions.push(at.sibling(*condition));
             at = at.sibling(*base);
         }
-        conditions.reverse();
+        let subject = at;
+        let (mut classes, mut limits) = (Vec::new(), Vec::new());
+        while let Some(at) = conditions.pop() {
+            match self.kind(at) {
+                ExprKind::Group { expression, .. } => conditions.push(at.sibling(*expression)),
+                ExprKind::Binary {
+                    op: BinaryOp::AndAnd,
+                    left,
+                    right,
+                    ..
+                } => conditions.extend([at.sibling(*right), at.sibling(*left)]),
+                _ if self.mentions_class(at) => classes.push(at),
+                _ => limits.push(at),
+            }
+        }
         let (name, kind) = match self.named_type(at) {
             Some((name, kind)) => (name, Some(kind)),
             None => (at, None),
@@ -40,8 +76,35 @@ impl Checker<'_> {
         matches!(self.kind(name), ExprKind::Name(_)).then_some(Quantified {
             name,
             kind,
-            conditions,
+            conditions: classes,
+            subject,
+            limits,
         })
+    }
+    fn mentions_class(&self, at: Location) -> bool {
+        let ast = self.sources[at.file].ast;
+        let mut inside = ast.within(at.id);
+        inside.any(|(_, expression)| matches!(expression.kind, ExprKind::Is { .. }))
+    }
+    /// Checks a name after `∀` or in the kind of a class, and leaves it in scope. Returns its
+    /// type.
+    pub(crate) fn introduce_limited(
+        &mut self,
+        quantified: &Quantified,
+        kind: &ValueRef,
+    ) -> ValueRef {
+        let name = quantified.name;
+        let outer = self.context.environment.clone();
+        self.introduce(name, kind, variable(name));
+        for limit in &quantified.limits {
+            self.condition(limit.id);
+            self.note_erased(limit.id, Role::Condition, &boolean_type());
+            self.given(limit.id, true);
+        }
+        let limited = quantified.limited(Rc::clone(kind), &outer);
+        self.locals.insert(name, Rc::clone(&limited));
+        self.check_conditions(&quantified.conditions);
+        limited
     }
     /// Checks a `∀` type and returns the level of its universe.
     pub(crate) fn for_all(&mut self, binder: ExprId, body: ExprId) -> ValueRef {
@@ -72,10 +135,13 @@ impl Checker<'_> {
         let kind = if let Some(kind) = quantified.kind {
             self.type_value(kind.id).1
         } else {
+            if !quantified.limits.is_empty() {
+                self.report(DiagnosticKind::TypeNeeded, self.span(name.id));
+                return None;
+            }
             self.open_type(self.span(name.id))
         };
-        self.introduce(name, &kind, variable(name));
-        self.check_conditions(&quantified.conditions);
+        let kind = self.introduce_limited(&quantified, &kind);
         Some((quantified, kind))
     }
     /// Makes whatever a kind leaves open a type, as for the `A` in `∀M. ∀A. M(A)`.
@@ -112,13 +178,19 @@ impl Checker<'_> {
         body: Location,
         environment: &Environment,
     ) -> Result<ValueRef, Stop> {
-        let Some(Quantified {
-            name, conditions, ..
-        }) = self.quantified(binder)
-        else {
+        let Some(quantified) = self.quantified(binder) else {
             return Ok(Rc::new(Value::Unknown));
         };
-        let kind = self.locals.get(&name).cloned();
+        let name = quantified.name;
+        // The type of the name can use the names before it.
+        let kind = match quantified.kind {
+            Some(kind) => {
+                let kind = self.evaluate(kind, environment)?;
+                Some(quantified.limited(kind, environment))
+            }
+            None => self.locals.get(&name).cloned(),
+        };
+        let conditions = quantified.conditions;
         let inner = environment.with(name, variable(name));
         let mut constraints = Vec::new();
         for condition in &conditions {
@@ -163,7 +235,7 @@ impl Checker<'_> {
             self.require(
                 &for_all.kind,
                 span,
-                ObligationKind::Chosen(Rc::clone(&choice)),
+                ObligationKind::Chosen(Rc::clone(&choice), self.context.environment.clone()),
             );
             self.choices_at(id).chosen.push(Rc::clone(&choice));
             let (body, constraints) = self.choose(for_all, &choice);
@@ -190,7 +262,9 @@ impl Checker<'_> {
         self.assume(constraints);
         // The value can use the name too.
         self.locals.insert(for_all.name, Rc::clone(&for_all.kind));
-        self.context.environment = outer.with(for_all.name, Lazy::Ready(choice));
+        self.context.environment = outer.with(for_all.name, Lazy::Ready(Rc::clone(&choice)));
+        // Its conditions can be about the names before it too.
+        self.given_by(&for_all.kind, &choice);
         self.check(id, &ty);
         self.context.environment = outer;
         self.context.assumptions = assumptions;

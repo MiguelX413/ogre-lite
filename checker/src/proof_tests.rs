@@ -1557,3 +1557,71 @@ fn code_that_runs_can_go_on_forever() {
         assert_eq!(problems(&source), [], "{source}");
     }
 }
+
+/// Functions and instances for some numbers only.
+const LIMITED: &str = "
+    const f: ∀(n: Nat) where n != 0. U(n) -> U(n) := x => x;
+    const ok: U8 := f(3);
+    const size: ∀(n: Nat) where n > 2. U(n) -> Nat := _ => 100 / n;
+    const pass: ∀(n: Nat) where n > 5. U(n) -> Nat := x => size(x);
+    const less: ∀(n: Nat). ∀(m: Nat) where m < n. U(n) -> U(m) -> Nat := _ => _ => 10 / (n - m);
+    const use_less: Nat := less(U8::from(3))(U4::from(3));
+    type Bits: Nat -> $ := n => U(n);
+    instance ∀(n: Nat) where n > 2. Eq(Bits(n));
+    const eq: Bits(3) -> Bool := b => b == b;
+    class Sized: (n: Nat) where n > 1 -> $ -> $ := n => T => (get: T -> U(n));
+    instance Sized(4)(U8) := (get := x => U4::wrapping_from(x));
+    const two: ∀(n: Nat) where n > 2 where n < 9. U(n) -> U(n) := x => x;
+    const t: U4 := two(1);
+    const gen: ∀(n: Nat) where n > 2 && n < 9. U(n) -> U(n) := x => two(x);
+    const many: ∀(n: Nat) where n > 0. ∀(T: $) where T is Eq && n < 9. T -> U(n) -> Bool := x => _ => x == x;
+    const few: ∀(n: Nat). ∀(T: $) where T is Eq && 0 < n && n < 9. T -> U(n) -> Bool := many;
+    const here: ∀(n: Nat). U(n) -> Nat := x => if n > 2 then size(x) else 0;";
+
+#[test]
+fn conditions_after_forall_can_be_about_values() {
+    assert_eq!(problems(LIMITED), []);
+    let direct = |ty: &str| format!("this doesn't meet the condition of `{ty}`");
+    let unsure = |ty: &str| format!("this might not meet the condition of `{ty}`");
+    for (source, message) in [
+        ("const a: U0 := f(0);", direct("(n: Nat) where n != 0")),
+        (
+            "const a: ∀(n: Nat) where n > 1. U(n) -> Nat := x => size(x);",
+            unsure("(n: Nat) where n > 2"),
+        ),
+        (
+            "const a: Nat := less(U8::from(3))(U8::from(3));",
+            direct("(m: Nat) where m < n"),
+        ),
+        (
+            "const a: Bool := many(())(U9::from(1));",
+            direct("(T: $) where n < 9"),
+        ),
+        (
+            "const a: Bits(2) -> Bool := b => b == b;",
+            "`Bits(2)` has no instance of `Eq`".to_owned(),
+        ),
+        (
+            "instance Sized(1)(U8) := (get := x => U1::wrapping_from(x));",
+            direct("(n: Nat) where n > 1"),
+        ),
+        // A function for some numbers isn't one for all of them.
+        (
+            "const a: (∀(n: Nat). U(n) -> Nat) -> Nat := h => h(U2::from(1)); const b: Nat := a(size);",
+            unsure("(n: Nat) where n > 2"),
+        ),
+        (
+            "const a: ∀(n: Nat) where n. U(n) -> U8 := _ => 1;",
+            "expected `Bool`, found `Int`".to_owned(),
+        ),
+        (
+            "const a: ∀n where n != 0. U(n) -> U8 := _ => 1;",
+            "nothing decides the type of this, so it must be stated".to_owned(),
+        ),
+    ] {
+        let source = format!("{LIMITED} {source}");
+        let found = problems(&source);
+        let found: Vec<_> = found.iter().map(|(message, _)| message).collect();
+        assert_eq!(found, [&message], "{source}");
+    }
+}
