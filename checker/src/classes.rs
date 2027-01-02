@@ -299,9 +299,6 @@ impl<'a> Checker<'a> {
         }
         let is_named = match &*self.normal(&contents) {
             Value::Product(parts) => {
-                if self.has_open_layout(&contents) {
-                    self.note_later(self.span(initializer));
-                }
                 if let Some(subject) = arguments.last() {
                     self.check_class_operators(initializer, parts, subject);
                 }

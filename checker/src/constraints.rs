@@ -161,9 +161,10 @@ impl Checker<'_> {
         environment: &Environment,
     ) {
         let choice = self.force(choice);
-        // Something generic would treat all values of the type as if they had one layout.
+        // Something generic treats all values of the type as if they had one layout.
         if matches!(*self.unconstrained(ty), Value::Universe(_)) && self.has_open_layout(&choice) {
-            self.note_later(span);
+            let ty = self.show(&choice);
+            return self.report(DiagnosticKind::OpenLayout { ty }, span);
         }
         if matches!(*self.normal(ty), Value::Where(_))
             && !matches!(*choice, Value::Meta(_) | Value::Unknown)

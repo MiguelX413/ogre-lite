@@ -161,6 +161,10 @@ pub enum DiagnosticKind {
     RunTimeValue {
         name: String,
     },
+    /// Something generic is used with a type whose values can have different sizes.
+    OpenLayout {
+        ty: String,
+    },
     /// Computing something at compile time needs its own result.
     DependsOnItself,
     /// Computing something at compile time takes too long.
@@ -235,6 +239,7 @@ impl DiagnosticKind {
             | Self::AmbiguousMember { .. }
             | Self::NoSuchMember { .. }
             | Self::RunTimeValue { .. }
+            | Self::OpenLayout { .. }
             | Self::Lint(_) => return None,
         };
         Some(message)
@@ -354,6 +359,12 @@ impl Display for DiagnosticKind {
                 write!(
                     f,
                     "this type needs the value of `{name}`, which is only known at run time"
+                )
+            }
+            Self::OpenLayout { ty } => {
+                write!(
+                    f,
+                    "the values of `{ty}` have different sizes, so generic code can't use them"
                 )
             }
             Self::Lint(lint) => lint.fmt(f),

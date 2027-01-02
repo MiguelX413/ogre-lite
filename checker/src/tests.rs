@@ -534,13 +534,19 @@ fn parts_can_depend_on_earlier_ones() {
         // Something generic would use one layout for every `T`.
         (
             "const same: ∀T. T -> T := x => x; const v := same(three);",
-            "the types here aren't checked yet".to_owned(),
+            "the values of `Vec` have different sizes, so generic code can't use them".to_owned(),
             "same",
         ),
         (
             "const same: (T: $) -> T -> T := T => x => x; const v := same(Vec)(three);",
-            "the types here aren't checked yet".to_owned(),
+            "the values of `Vec` have different sizes, so generic code can't use them".to_owned(),
             "(Vec)",
+        ),
+        (
+            "const same: ∀T. T -> T := x => x; const v: Option(Vec) -> Option(Vec) := same;",
+            "the values of `Option(Vec)` have different sizes, so generic code can't use them"
+                .to_owned(),
+            "same",
         ),
     ] {
         let source = format!("{vec} {source}");
@@ -2486,4 +2492,20 @@ fn values_that_a_plain_block_discards_are_a_lint() {
     assert!(check_with_lints(&file, &resolution, error).has_errors());
     let off = LintLevels::default().with(syntax::Lint::DiscardedValue, syntax::LintLevel::Off);
     assert_eq!(check_with_lints(&file, &resolution, off).diagnostics(), []);
+}
+
+#[test]
+fn parts_of_classes_can_depend_on_earlier_ones() {
+    let class = "class Sized: $ -> $ := T => (size: Nat) × (get: T -> U(size));
+        instance Sized(U8) := (size := 3, get := _ => 7);";
+    for source in [
+        "const a: U3 := U8::get(1);",
+        "const a: ∀T where T is Sized. T -> U(T::size) := T::get;",
+    ] {
+        assert_problems(&format!("{class} {source}"), &[]);
+    }
+    assert_problems(
+        &format!("{class} instance Sized(Bool) := (size := 2, get := _ => 7);"),
+        &[("this number doesn't fit in `U2`", "7")],
+    );
 }

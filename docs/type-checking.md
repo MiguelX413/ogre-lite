@@ -338,6 +338,9 @@ type Range := (low: U8) × (high: (high: U8) where high >= low);
 - Something must be able to decide `T`. `∀T. U8` is an error, and so is
   `const same := identity;`, which has to state a type, generic or not.
 - Two `∀` types are equal when only their names differ.
+- Generic code treats all values of `T` alike, so `T` can't be a type whose values have different
+  sizes, such as `(n: Nat) × U(n)`. A function can still take such a value, or an `Option` of it, if
+  its type says so.
 
 Inside a generic function, proofs know nothing about `a + b` on a width that isn't known. A call
 with a known width can be computed.
@@ -505,7 +508,6 @@ The compiler never runs actions, so their results can't be used in types.
 ## Not checked yet
 
 - Conditions in `∀` that are about classes but don't only ask for some, as in `∀T where !(T is Eq).`
-- Generic code used with a type such as `(n: Nat) × U(n)`, whose values have different layouts.
 - `(/)` and `(%)` in a class.
 - Numbers with a fraction, strings and characters.
 
