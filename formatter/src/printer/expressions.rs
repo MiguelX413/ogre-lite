@@ -101,12 +101,14 @@ impl Printer<'_, '_> {
                 let sign = self.next_code().lexeme;
                 self.token();
                 let next = self.next_code();
-                // `- -a` isn't `--a`, and `- 1` isn't `-1`.
+                // `- -a` isn't `--a`, `& &a` isn't `&&a`, and `- 1` isn't `-1`.
                 let is_number = matches!(
                     next.token_type,
                     TokenType::Literal(Literal::Int { .. } | Literal::Float { .. })
                 );
-                if matches!(sign, "+" | "-") && next.lexeme == sign || sign == "-" && is_number {
+                if matches!(sign, "+" | "-" | "&") && next.lexeme == sign
+                    || sign == "-" && is_number
+                {
                     self.space();
                 }
                 self.expression(*operand);

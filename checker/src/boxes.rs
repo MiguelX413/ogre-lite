@@ -6,7 +6,7 @@ use crate::conversions::type_binding;
 use crate::declarations::{Checker, PRELUDE};
 use crate::diagnostics::DiagnosticKind;
 use crate::value::Location;
-use ast::{Declaration, ExprId, ExprKind};
+use ast::{Declaration, ExprId, ExprKind, UnaryOp};
 use resolver::{Builtin, Definition};
 use std::collections::HashSet;
 
@@ -55,8 +55,12 @@ impl Checker<'_> {
     /// Whether values of a type have the target inside them, other than in a `Box`.
     fn stores(&self, at: Location, target: Target, search: &mut Search) -> bool {
         let inner: Vec<ExprId> = match self.kind(at) {
-            // Functions and actions are stored like a `Box`.
-            ExprKind::Arrow { .. }
+            // Functions, actions and borrowed values are stored like a `Box`.
+            ExprKind::Unary {
+                op: UnaryOp::Borrow,
+                ..
+            }
+            | ExprKind::Arrow { .. }
             | ExprKind::ForAll { .. }
             | ExprKind::Is { .. }
             | ExprKind::Associated { .. } => Vec::new(),

@@ -542,6 +542,8 @@ The compiler never runs actions, so their results can't be used in types.
 
 ## Not checked yet
 
+- Borrowing: that a `&x` isn't used for longer than `x` exists, and that a value isn't used again
+  after it was given away.
 - Numbers with a fraction, strings and characters.
 - Computed numbers with more than 100,000 bits, where a type or a proof needs them.
 - Some widths that come from a class: the `U(T::size)` that a function returns, if the type of an

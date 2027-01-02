@@ -230,7 +230,7 @@ impl<'a> Checker<'a> {
                     }
                     Target::Case(index) => {
                         // `Option::none()` is short for `Option::new` around the case.
-                        let mut sum = self.unconstrained(ty);
+                        let mut sum = self.unborrowed(ty);
                         let mut wrappers = 0_usize;
                         while matches!(*sum, Value::New { .. }) && wrappers < 100 {
                             sum = self.opened(&sum)?;
@@ -255,7 +255,7 @@ impl<'a> Checker<'a> {
         elements: &[ExprId],
         ty: &ValueRef,
     ) -> Option<Shape> {
-        let product = self.unconstrained(ty);
+        let product = self.unborrowed(ty);
         let Value::Product(parts) = &*product else {
             return None;
         };
@@ -271,7 +271,7 @@ impl<'a> Checker<'a> {
     }
     /// What a `type` contains.
     fn opened(&mut self, ty: &ValueRef) -> Option<ValueRef> {
-        let ty = self.unconstrained(ty);
+        let ty = self.unborrowed(ty);
         let Value::New {
             definition,
             arguments,
@@ -339,7 +339,7 @@ impl<'a> Checker<'a> {
         let ty = if let Shape::Any = first {
             self.numbers_of(whole)
         } else {
-            self.unconstrained(whole)
+            self.unborrowed(whole)
         };
         let kinds = self.kinds(rows, first, &ty);
         // The rows for values that aren't listed.
@@ -462,7 +462,7 @@ impl<'a> Checker<'a> {
     /// What a type is under any conditions. If its width isn't known, this has the largest one that
     /// is possible here, so that the patterns can list all of its numbers.
     fn numbers_of(&mut self, ty: &ValueRef) -> ValueRef {
-        let ty = self.unconstrained(ty);
+        let ty = self.unborrowed(ty);
         self.widest(&ty, MAX_LISTED_WIDTH).unwrap_or(ty)
     }
     /// How many numbers an integer type has, if patterns could list them all.
@@ -480,6 +480,7 @@ impl<'a> Checker<'a> {
     }
     /// Whether the conditions of a type can't be true for the values of this shape.
     fn is_ruled_out(&mut self, shape: &Shape, ty: &ValueRef, budget: &mut usize) -> bool {
+        let ty = &self.behind(ty);
         let at = match &*self.normal(ty) {
             Value::Where(Constrained { condition, .. }) => Some(*condition),
             // The type of a part can have a condition about earlier ones.
@@ -529,6 +530,7 @@ impl<'a> Checker<'a> {
     }
     /// A value of this shape, with an unknown one for each part that can be anything.
     fn value_of(&mut self, shape: &Shape, whole: &ValueRef, known: &mut Known) -> ValueRef {
+        let whole = &self.behind(whole);
         let ty = self.numbers_of(whole);
         let value = match (shape, &*ty) {
             (Shape::Number(number), _) => Rc::new(Value::Number(number.clone())),
@@ -594,7 +596,7 @@ impl<'a> Checker<'a> {
         if self.is_ruled_out(shape, ty, budget) {
             return true;
         }
-        let ty = self.unconstrained(ty);
+        let ty = self.unborrowed(ty);
         match (shape, &*ty) {
             (Shape::Parts(shapes), Value::Product(parts)) => shapes
                 .iter()
@@ -653,7 +655,7 @@ impl<'a> Checker<'a> {
             text.push('…');
             return;
         }
-        let ty = self.unconstrained(ty);
+        let ty = self.unborrowed(ty);
         match (shape, &*ty) {
             (Shape::Any, Value::Product(parts)) if parts.is_empty() => {
                 text.push_str(if alone { "()" } else { "" });

@@ -8,7 +8,7 @@ use crate::numbers::{ObligationKind, parse};
 use crate::operators::boolean_type;
 use crate::proofs::Claim;
 use crate::value::{Lazy, Location, Value, ValueRef};
-use ast::{BinaryOp, CompoundOp, Declaration, ExprId, ExprKind, Name, Operator};
+use ast::{BinaryOp, CompoundOp, Declaration, ExprId, ExprKind, Name, Operator, UnaryOp};
 use resolver::{Builtin, Definition};
 use std::rc::Rc;
 use syntax::{Literal, Span};
@@ -88,6 +88,11 @@ impl Checker<'_> {
                 self.require_layout(&found, id);
                 self.expect(expected, &found, self.span(id));
             }
+            ExprKind::Unary {
+                op: UnaryOp::Borrow,
+                operand,
+                ..
+            } if let Value::Borrow(inner) = &**expected => self.check(*operand, inner),
             ExprKind::Operator { .. } | ExprKind::Associated { .. } => {
                 self.check_as_closure(id, expected);
             }
@@ -228,8 +233,9 @@ impl Checker<'_> {
             } => self.binary(id, *op, *left, *right),
             ExprKind::CompareChain { first, links } => {
                 let ty = self.infer(*first);
+                let ty = self.unborrowed(&ty);
                 for link in links {
-                    self.check(link.next, &ty);
+                    self.check_compared(link.next, &ty);
                 }
                 // A chain has either `==` and `!=`, or the others, so they share an operation.
                 if let Some(link) = links.first() {

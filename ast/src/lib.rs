@@ -63,6 +63,8 @@ pub enum UnaryOp {
     Minus,
     Not,
     Tilde,
+    /// `&x`, or the type `&T`.
+    Borrow,
 }
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]

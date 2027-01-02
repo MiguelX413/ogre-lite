@@ -5,7 +5,7 @@ use crate::declarations::{Checker, Context};
 use crate::facts::Proof;
 use crate::members::Target;
 use crate::value::{Environment, Location};
-use ast::{ExprId, ExprKind, StmtKind};
+use ast::{ExprId, ExprKind, StmtKind, UnaryOp};
 use resolver::Definition;
 use std::collections::{HashMap, HashSet};
 
@@ -256,9 +256,12 @@ impl Checker<'_> {
                 Some(Definition::Local(name)) => relations.get(&name).cloned().unwrap_or_default(),
                 _ => Vec::new(),
             },
-            ExprKind::Group { expression, .. } => {
-                self.relations_of(at.sibling(*expression), relations)
-            }
+            ExprKind::Group { expression, .. }
+            | ExprKind::Unary {
+                op: UnaryOp::Borrow,
+                operand: expression,
+                ..
+            } => self.relations_of(at.sibling(*expression), relations),
             ExprKind::Member { base, .. } => match self.members.get(&at) {
                 Some(Target::Part(index)) => {
                     part_of_each(&self.relations_of(at.sibling(*base), relations), *index)

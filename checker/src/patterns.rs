@@ -1,5 +1,6 @@
 //! Checks patterns, and matches values against them.
 
+use crate::borrows::borrowed_if;
 use crate::constraints::part_of;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
@@ -31,7 +32,7 @@ impl Checker<'_> {
     pub(crate) fn pattern(&mut self, id: ExprId, ty: &ValueRef, value: Option<&ValueRef>) {
         crate::grow(|| self.pattern_inner(id, ty, value));
         // The pattern inside parentheses has the whole type already.
-        let whole = self.normal(ty);
+        let whole = self.behind(ty);
         if matches!(*whole, Value::Where(_)) && self.inner_pattern(id).is_none() {
             self.given_by_type(id, &whole);
         }
@@ -46,6 +47,19 @@ impl Checker<'_> {
     fn pattern_inner(&mut self, id: ExprId, ty: &ValueRef, value: Option<&ValueRef>) {
         let at = self.at(id);
         let span = self.span(id);
+        // What is taken out of a borrowed value is borrowed too.
+        let (ty, is_borrowed) = if matches!(
+            self.kind(at),
+            ExprKind::Name(_) | ExprKind::Discard | ExprKind::Typed { .. }
+        ) || self.inner_pattern(id).is_some()
+        {
+            (Rc::clone(ty), false)
+        } else {
+            let inner = self.behind(ty);
+            let is_borrowed = !Rc::ptr_eq(&inner, &self.normal(ty));
+            (inner, is_borrowed)
+        };
+        let ty = &ty;
         if self.number_in(at).is_some() {
             let number = self.number_in(at).unwrap_or_default();
             self.require(ty, span, ObligationKind::Holds(number));
@@ -72,12 +86,14 @@ impl Checker<'_> {
             }
             ExprKind::Group { expression, .. } => {
                 if self.is_named(*expression) {
-                    self.tuple_pattern(id, &[*expression], ty, value);
+                    self.tuple_pattern(id, &[*expression], ty, value, is_borrowed);
                 } else {
                     self.pattern(*expression, ty, value);
                 }
             }
-            ExprKind::Tuple { elements, .. } => self.tuple_pattern(id, elements, ty, value),
+            ExprKind::Tuple { elements, .. } => {
+                self.tuple_pattern(id, elements, ty, value, is_borrowed);
+            }
             ExprKind::Typed {
                 expression,
                 ty: stated,
@@ -123,6 +139,7 @@ impl Checker<'_> {
                     _ if is_case => None,
                     _ => value,
                 };
+                let contents = borrowed_if(is_borrowed, contents);
                 self.pattern(*argument, &contents, value.as_ref());
             }
             ExprKind::Error => self.note_unknown(),
@@ -136,6 +153,7 @@ impl Checker<'_> {
         elements: &[ExprId],
         ty: &ValueRef,
         value: Option<&ValueRef>,
+        is_borrowed: bool,
     ) {
         let span = self.span(id);
         let ty = self.look(ty, span);
@@ -156,7 +174,7 @@ impl Checker<'_> {
         for (index, element) in elements.iter().enumerate() {
             let (name, pattern) = self.element(*element);
             let whole = value.map_or_else(|| self.pattern_value(self.at(id)), Rc::clone);
-            let ty = self.part_type(&parts, index, &whole);
+            let ty = borrowed_if(is_borrowed, self.part_type(&parts, index, &whole));
             if let Some(name) = name {
                 self.note_type(name, &ty);
             }

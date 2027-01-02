@@ -120,6 +120,7 @@ impl Checker<'_> {
                 width: self.replace(width, environment)?,
             },
             Value::Io(result) => Value::Io(self.replace(result, environment)?),
+            Value::Borrow(inner) => Value::Borrow(self.replace(inner, environment)?),
             Value::Function { parameter, result } => Value::Function {
                 parameter: self.replace(parameter, environment)?,
                 result: self.replace(result, environment)?,

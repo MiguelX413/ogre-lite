@@ -503,7 +503,9 @@ impl<'a> Checker<'a> {
         }
         match &*ty {
             Value::Int | Value::Integer { .. } | Value::Io(_) | Value::Universe(_) => true,
-            Value::Function { result, .. } => self.has_values(result, given, opened),
+            Value::Borrow(result) | Value::Function { result, .. } => {
+                self.has_values(result, given, opened)
+            }
             Value::Product(parts) => {
                 let mut parts = parts.iter();
                 parts.all(|part| self.has_values(&part.ty, given, opened))

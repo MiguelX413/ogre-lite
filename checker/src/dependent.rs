@@ -298,7 +298,7 @@ fn parts_of_type(ty: &Value) -> Vec<ValueRef> {
             vec![Rc::clone(&dependent.parameter), Rc::clone(&dependent.shown)]
         }
         Value::ForAll(for_all) => vec![Rc::clone(&for_all.kind), Rc::clone(&for_all.shown)],
-        Value::Io(inner) => vec![Rc::clone(inner)],
+        Value::Io(inner) | Value::Borrow(inner) => vec![Rc::clone(inner)],
         Value::Where(constrained) => vec![Rc::clone(&constrained.base)],
         Value::Product(parts) | Value::Sum(parts) => {
             parts.iter().map(|part| Rc::clone(&part.ty)).collect()

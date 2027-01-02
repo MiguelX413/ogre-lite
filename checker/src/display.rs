@@ -35,6 +35,14 @@ impl Checker<'_> {
         self.write(value, Place::Whole, &mut text);
         text
     }
+    /// Writes `&T`. `& &T` has a space, since `&&` is something else.
+    fn write_borrowed(&self, inner: &ValueRef, text: &mut String) {
+        text.push('&');
+        if let Value::Borrow(_) = *self.force(inner) {
+            text.push(' ');
+        }
+        self.write(inner, Place::Callee, text);
+    }
     fn write(&self, value: &ValueRef, place: Place, text: &mut String) {
         if text.len() > MAX_LENGTH {
             if !text.ends_with('…') {
@@ -53,6 +61,7 @@ impl Checker<'_> {
                 self.write(result, Place::Whole, text);
                 text.push(')');
             }
+            Value::Borrow(inner) => self.write_borrowed(inner, text),
             Value::Function { parameter, result } => {
                 parenthesized(place > Place::Whole, text, |text| {
                     self.write(parameter, Place::Parameter, text);

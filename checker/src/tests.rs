@@ -2859,3 +2859,98 @@ fn parts_of_classes_can_depend_on_earlier_ones() {
         &[("this number doesn't fit in `U2`", "7")],
     );
 }
+
+#[test]
+fn borrowed_values_have_their_own_type() {
+    let point = "type Point := (x: U8) × (y: U8);";
+    let list = "type List: $ -> $ := T => (empty: Unit) ⨿ (more: T × Box(List(T)));
+        const length: ∀T. &List(T) -> Int := match {
+            List::empty() => 0, List::more(_, Box::new(rest)) => 1 + length(rest) };";
+    for (source, ty) in [
+        ("const f := (x: U8) => &x;", "U8 -> &U8"),
+        ("const R := &U8;", "$"),
+        (
+            "const f: &(U8 -> U8) -> &Option(U8 × U8) -> &(&U8) := missing;",
+            "&(U8 -> U8) -> &Option(U8 × U8) -> & &U8",
+        ),
+    ] {
+        assert_eq!(
+            last_type(&format!("const missing: ∀T. T := missing; {source}")),
+            ty
+        );
+    }
+    for source in [
+        &format!("{list} const f: List(U8) -> Int := l => length(&l);"),
+        &format!("{point} const f: &Point -> &U8 := p => p.x;"),
+        &format!("{point} const f: &Point -> Bool := p => p.x == p.y && p.0 < 9;"),
+        &format!("{point} const f: &Option(Point) -> Bool := match {{ Option::some(p) => p.x == 1, _ => false }};"),
+        "const f: U8 -> &U8 -> Bool := a => b => a == b && b == a && &a == b && b != 3;",
+        "const f: &(&U8) -> Bool := r => r == 1;",
+        "const f: &(U8 × Option(U8)) -> Bool := p => { let (a, b) := p; a == 1 && b == Option::none() };",
+        "const f: &(U8 × U8) -> Option(&U8) := (a, _) => Option::some(a);",
+        "const f: U8 -> U8 := n => n & 3 & n;",
+        // The type can be open at first.
+        "const f: ∀A. ∀B. (&A -> B) -> A -> B := g => x => g(&x); const a: Bool := f((n: &U8) => n == 1)(1);",
+        "const f: ∀M. ∀A. &M(A) -> &M(A) := x => x; const a := f(&Option::some(1)) == Option::some(3);",
+        "const f: U8 -> Bool := { let g := x => &x; y => g(y) == 3 };",
+        // The conditions of a type hold for borrowed values too.
+        "const f: &((n: U8) where n > 0) -> Unit := n => { claim n > 0; };",
+        "const f: &((n: U8) where n > 0) -> Unit := _ => (); const g: U8 -> Unit := n => if n > 0 then f(&n) else ();",
+        "const f: ((n: &U8) where n > 0) -> Unit := n => { claim n > 0; };",
+        // Proofs about them can use a smaller part.
+        "type N := (z: Unit) ⨿ (s: Box(N)); instance Eq(N);
+         const f: (n: &N) -> Unit where n == n := match { N::z() => (), N::s(Box::new(m)) => { f(m); } };",
+        // They are as good as others when compiling.
+        "const f: &(U8 × U8) -> Bool := p => p.0 == 1; const a: U(if f(&(1, 2)) then 3 else 9) := 7;",
+        "type A := Option(&A);",
+    ] {
+        assert_problems(source, &[]);
+    }
+}
+
+#[test]
+fn borrowed_values_are_not_the_values_themselves() {
+    for (source, problems) in [
+        (
+            "const f: &U8 -> U8 := x => x;",
+            &[("expected `U8`, found `&U8`", "x")][..],
+        ),
+        (
+            "const g: &U8 -> Unit := _ => (); const f: U8 -> Unit := x => g(x);",
+            &[("expected `&U8`, found `U8`", "x")],
+        ),
+        (
+            "const f: &(U8 × U8) -> U8 := p => p.0;",
+            &[("expected `U8`, found `&U8`", "p.0")],
+        ),
+        (
+            "const f: &(U8 × U8) -> U8 := (a, _) => a;",
+            &[("expected `U8`, found `&U8`", "a")],
+        ),
+        (
+            "const f: &U1 -> U8 := match { 0 => 1 };",
+            &[("nothing covers `1`", "match")],
+        ),
+        (
+            "const f: &(Option(U1) × U1) -> U8 := match { (Option::none(), _) => 1, (Option::some(0), 1) => 2 };",
+            &[("nothing covers `(Option::some(0), 0)`", "match")],
+        ),
+        (
+            "const f: &((n: U8) where n > 0) -> Unit := _ => (); const g: U8 -> Unit := n => f(&n);",
+            &[(
+                "this might not meet the condition of `(n: U8) where n > 0`",
+                "n",
+            )],
+        ),
+        (
+            "const r := &$;",
+            &[("this operator can't be used on `$$`", "&$")],
+        ),
+        (
+            "const r := &Option;",
+            &[("this operator can't be used on `$ -> $`", "&Option")],
+        ),
+    ] {
+        assert_problems(source, problems);
+    }
+}

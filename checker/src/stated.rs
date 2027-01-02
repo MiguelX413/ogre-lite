@@ -56,7 +56,9 @@ impl Checker<'_> {
                     pending.push((Rc::clone(argument), in_parameter));
                     pending.push((Rc::clone(function), in_parameter));
                 }
-                Value::Io(inner) | Value::Where(Constrained { base: inner, .. }) => {
+                Value::Io(inner)
+                | Value::Borrow(inner)
+                | Value::Where(Constrained { base: inner, .. }) => {
                     pending.push((Rc::clone(inner), in_parameter));
                 }
                 _ => {}

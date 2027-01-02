@@ -108,7 +108,7 @@ From tightest to loosest:
 | --- | --- |
 | Postfix calls, members, `::` names, indices | Left |
 | `**` | Right |
-| Unary `+ - ! ~` | Prefix |
+| Unary `+ - ! ~ &` | Prefix |
 | `* / %` | Left |
 | `+ -` | Left |
 | `<< >>` | Left |
@@ -128,7 +128,8 @@ From tightest to loosest:
 | Trailing `if … else` | Right |
 
 So `-a ** 2` is `-(a ** 2)`, `2 ** 3 ** 2` is `2 ** (3 ** 2)`, and `a + b << c` is
-`(a + b) << c`. `2 ** -a` is allowed.
+`(a + b) << c`. `2 ** -a` is allowed. A `&` borrows at the start
+of an operand, as in `&x` and `&T`, and combines bits after one.
 
 A `-` that touches the number after it is part of a negative Literal, wherever an operand can
 start. So `-2 ** 2` is `(-2) ** 2`, while `- 2 ** 2` and `-(2) ** 2` are `-(2 ** 2)`. After an

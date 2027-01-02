@@ -38,6 +38,8 @@ pub(crate) enum Value {
     },
     Int,
     Io(ValueRef),
+    /// `&T`, which only looks at a value that something else has.
+    Borrow(ValueRef),
     Function {
         parameter: ValueRef,
         result: ValueRef,
@@ -211,6 +213,7 @@ impl Value {
                 | Self::Integer { .. }
                 | Self::Int
                 | Self::Io(_)
+                | Self::Borrow(_)
                 | Self::Function { .. }
                 | Self::Dependent(_)
                 | Self::Product(_)

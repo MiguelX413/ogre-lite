@@ -59,6 +59,7 @@ impl Checker<'_> {
                     found.push(self.condition_for(constrained, value));
                     self.normal(&constrained.base)
                 }
+                Value::Borrow(inner) => self.normal(inner),
                 Value::New {
                     definition,
                     arguments,

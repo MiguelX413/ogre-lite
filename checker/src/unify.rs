@@ -90,7 +90,9 @@ impl Checker<'_> {
                     width: other_width,
                 },
             ) => signed == other_signed && self.unify(width, other_width),
-            (Value::Io(left), Value::Io(right)) => self.unify(left, right),
+            (Value::Io(left), Value::Io(right)) | (Value::Borrow(left), Value::Borrow(right)) => {
+                self.unify(left, right)
+            }
             (
                 Value::Function { parameter, result },
                 Value::Function {
@@ -301,6 +303,7 @@ impl Checker<'_> {
             match &*value {
                 Value::Integer { width: inner, .. }
                 | Value::Io(inner)
+                | Value::Borrow(inner)
                 | Value::Where(Constrained { base: inner, .. })
                 | Value::Case {
                     contents: inner, ..

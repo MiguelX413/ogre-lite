@@ -1,5 +1,6 @@
 //! Finds what the names and positions after `.` and `::` refer to.
 
+use crate::borrows::borrowed_if;
 use crate::classes::Constraint;
 use crate::conversions::Conversion;
 use crate::declarations::Checker;
@@ -85,7 +86,12 @@ impl Checker<'_> {
     ) -> ValueRef {
         let unknown = Rc::new(Value::Unknown);
         let ty = self.infer(base);
-        let product = self.unwrap(&ty, self.span(base));
+        let mut product = self.unwrap(&ty, self.span(base));
+        let mut is_borrowed = false;
+        while let Value::Borrow(inner) = &*product {
+            is_borrowed = true;
+            product = self.unwrap(inner, self.span(base));
+        }
         let Some(member) = member else {
             self.note_unknown();
             return unknown;
@@ -101,7 +107,8 @@ impl Checker<'_> {
                     self.members.insert(self.at(id), Target::Part(index));
                     self.refer(self.at(id), parts[index].origin);
                     self.require_layout(&ty, base);
-                    return self.type_of_member(id, base, parts, index);
+                    let part = self.type_of_member(id, base, parts, index);
+                    return borrowed_if(is_borrowed, part);
                 }
             }
             _ => {}

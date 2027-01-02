@@ -95,6 +95,23 @@ checking](type-checking.md) lists what the compiler checks so far.
   `new`, so a case can't have that name.
 - Parts and cases can be reached through the wrapper: `start.x`, `Option::some(5)`.
 
+## Borrowing
+
+- `&x` borrows `x`: whoever gets it can look at the value without taking it. Its type is `&T`, which
+  isn't the same as `T`. So `length(&list)` calls a function of type `&List(T) -> Nat`.
+- What is taken out of a borrowed value is borrowed as well. This goes for patterns, which are the same
+  as for other values, and for `.name`:
+
+  ```ogre
+  type List: $ -> $ := T => (empty: Unit) ⨿ (more: T × Box(List(T)));
+  const length: ∀T. &List(T) -> Int := match {
+      List::empty() => 0,
+      List::more(_, Box::new(rest)) => 1 + length(rest),    # `rest` is a `&List(T)`
+  };
+  ```
+- Comparisons only look at their sides, so either one can be borrowed. `a == b` works the same for a
+  `T` and a `&T`.
+
 ## Constraints
 
 - `A where condition` is the type of the values of `A` for which the condition is true.

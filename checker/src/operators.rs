@@ -66,11 +66,14 @@ impl Checker<'_> {
             self.check(operand, &boolean_type());
             return boolean_type();
         }
+        if op == UnaryOp::Borrow {
+            return self.borrow(id, operand);
+        }
         let ty = self.infer(operand);
         let operator = match op {
             UnaryOp::Minus => NumberOperator::Negate,
             UnaryOp::Tilde => NumberOperator::Invert,
-            UnaryOp::Plus | UnaryOp::Not => NumberOperator::Keep,
+            UnaryOp::Plus | UnaryOp::Not | UnaryOp::Borrow => NumberOperator::Keep,
         };
         self.operand(id, &ty, ObligationKind::Computed(operator));
         ty
@@ -138,6 +141,9 @@ impl Checker<'_> {
                     return Ok(operand);
                 }
                 let ty = self.operand_at(at, environment)?.ty;
+                if *op == UnaryOp::Borrow {
+                    return Ok(self.borrowed_value(ty.as_ref(), operand));
+                }
                 self.compute_unary(ty.as_ref(), *op, &operand)?
             }
             ExprKind::Binary {
@@ -260,7 +266,7 @@ impl Checker<'_> {
             });
         };
         match op {
-            UnaryOp::Plus => Ok(Value::Number(number.clone())),
+            UnaryOp::Plus | UnaryOp::Borrow => Ok(Value::Number(number.clone())),
             UnaryOp::Not => Ok(boolean(number.sign() == Sign::NoSign)),
             UnaryOp::Minus => self.wrap(ty, -number),
             // Every bit of `-n - 1` is the opposite of the one in `n`.
