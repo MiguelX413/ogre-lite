@@ -166,19 +166,27 @@ impl<'src> Parser<'src> {
             cover(keyword, end),
         )
     }
-    fn claim_statement(&mut self, depth: usize) -> Option<StmtId> {
-        let keyword = self.take().span;
+    /// Parses `claim condition;` or `trust condition;`.
+    fn condition_statement(&mut self, depth: usize) -> Option<StmtId> {
+        let token = self.take();
+        let keyword = token.span;
         let condition = self.expression(0, depth + 1)?;
         let semicolon = self.semicolon();
         let end = semicolon.unwrap_or(self.span(condition));
-        self.alloc_statement(
+        let kind = if token.token_type == TokenType::Keyword(Keyword::Trust) {
+            StmtKind::Trust {
+                keyword,
+                condition,
+                semicolon,
+            }
+        } else {
             StmtKind::Claim {
                 keyword,
                 condition,
                 semicolon,
-            },
-            cover(keyword, end),
-        )
+            }
+        };
+        self.alloc_statement(kind, cover(keyword, end))
     }
     pub(super) fn at_action_block(&mut self) -> bool {
         self.current().token_type == TokenType::Punct(Punct::At)
@@ -274,7 +282,9 @@ impl<'src> Parser<'src> {
             TokenType::Keyword(Keyword::Let) => self.let_statement(depth, scope)?,
             TokenType::Keyword(Keyword::Type) => self.type_statement(depth, scope)?,
             TokenType::Keyword(Keyword::Ret) => self.return_statement(depth + 1, scope)?,
-            TokenType::Keyword(Keyword::Claim) => self.claim_statement(depth + 1)?,
+            TokenType::Keyword(Keyword::Claim | Keyword::Trust) => {
+                self.condition_statement(depth + 1)?
+            }
             TokenType::Punct(Punct::Semi) => self.empty_statement()?,
             _ => return self.block_expression(depth),
         };

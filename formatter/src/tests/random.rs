@@ -175,7 +175,10 @@ impl Generator {
                     self.word("Local");
                     self.word(":=");
                 }
-                2 => self.word("claim"),
+                2 => {
+                    let keyword = self.pick(&["claim", "trust"]);
+                    self.word(keyword);
+                }
                 4 => {
                     self.word("let");
                     self.word("(b, _)");

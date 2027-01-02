@@ -29,7 +29,7 @@ syntax match ogreConstant "\%(\<const\s\+\)\@<=[a-z_][A-Za-z0-9_]*"
 syntax keyword ogreDeclaration const let type class instance
 syntax keyword ogreConditional if then else match
 syntax keyword ogreStatement ret loop
-syntax keyword ogreKeyword where is claim cardinality bytes bits forall
+syntax keyword ogreKeyword where is claim trust cardinality bytes bits forall
 syntax keyword ogreBoolean true false
 
 syntax match ogreEscape "\\." contained

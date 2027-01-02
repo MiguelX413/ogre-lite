@@ -1247,7 +1247,7 @@ fn returns_belong_directly_in_action_blocks() {
 }
 
 #[test]
-fn claims_are_statements() {
+fn claims_and_trusted_conditions_are_statements() {
     use DiagnosticKind::{ExpectedExpression, MissingSemicolon};
     for (source, conditions, diagnostics) in [
         ("{ claim a < b; a }", vec!["a < b"], vec![]),
@@ -1255,6 +1255,12 @@ fn claims_are_statements() {
         ("{ claim a }", vec!["a"], vec![MissingSemicolon]),
         ("{ let x := a claim b; }", vec!["b"], vec![MissingSemicolon]),
         ("{ claim ; a }", vec![""], vec![ExpectedExpression]),
+        ("{ trust a < b; a }", vec!["trust a < b"], vec![]),
+        (
+            "@{ trust a; claim b }",
+            vec!["trust a", "b"],
+            vec![MissingSemicolon],
+        ),
     ] {
         let parsed = parse_expression(source);
         assert_eq!(kinds(&parsed), diagnostics, "{source}");
@@ -1266,12 +1272,19 @@ fn claims_are_statements() {
                     let span = ast.get(condition).unwrap().span;
                     Some(&source[span.byte_start..span.byte_end])
                 }
+                ast::StmtKind::Trust {
+                    keyword, condition, ..
+                } => {
+                    let end = ast.get(condition).unwrap().span.byte_end;
+                    Some(&source[keyword.byte_start..end])
+                }
                 _ => None,
             })
             .collect();
         assert_eq!(found, conditions, "{source}");
     }
     assert_ne!(kinds(&parse_expression("(claim a)")), []);
+    assert_ne!(kinds(&parse_expression("(trust a)")), []);
 }
 
 #[test]

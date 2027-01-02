@@ -83,6 +83,7 @@ impl Display for Keyword {
             Self::Where => write!(f, "where"),
             Self::Is => write!(f, "is"),
             Self::Claim => write!(f, "claim"),
+            Self::Trust => write!(f, "trust"),
             Self::Cardinality => write!(f, "cardinality"),
             Self::Bytes => write!(f, "bytes"),
             Self::Bits => write!(f, "bits"),
@@ -101,6 +102,7 @@ impl Display for Lint {
             Self::DiscardedValue => "nothing uses this value",
             Self::DroppedResult => "nothing uses the result of this step",
             Self::UnreachableClosure => "earlier patterns already cover this one",
+            Self::TrustedCondition => "nothing proves this",
         })
     }
 }

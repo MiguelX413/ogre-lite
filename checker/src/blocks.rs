@@ -48,6 +48,13 @@ impl<'a> Checker<'a> {
                 self.claim(&boolean_type(), self.span(*condition), claim);
                 self.given(*condition, true);
             }
+            StmtKind::Trust { condition, .. } => {
+                self.condition(*condition);
+                let span = self.span(*condition);
+                self.claim(&boolean_type(), span, Claim::Trusted(*condition));
+                self.lint(Lint::TrustedCondition, span);
+                self.given(*condition, true);
+            }
             StmtKind::Empty { .. } => {}
             // The parser reports these outside `@{ }`.
             StmtKind::Bind(_) | StmtKind::Return { .. } | StmtKind::Error => self.note_unknown(),

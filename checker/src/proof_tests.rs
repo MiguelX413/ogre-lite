@@ -1071,6 +1071,63 @@ fn values_must_meet_the_conditions_of_their_type() {
     }
 }
 
+#[test]
+fn trusted_conditions_are_believed() {
+    assert_proven(&[
+        "(a: U8) => (b: U8) => { trust b != 0; a / b }",
+        "(a: Int) => (b: Int) => { trust a * b == b * a + 1; claim a * b > b * a; }",
+        "(f: U8 -> U8) => { trust f(0) > f(1); let n: (n: U8) where n > 0 := f(0); n }",
+        "(a: Option(U8)) => @{ let n <- a; trust n > 5; claim n > 4; ret 100 / n; }",
+        // Everything is true where the code can't be reached.
+        "(n: U8) => if n < 3 && n > 5 then { trust n == 1; trust n != 1; n } else n",
+    ]);
+    assert_unproven(&[
+        "(a: U8) => (b: U8) => { let c := { trust b != 0; a }; c / b }",
+        "(a: U8) => (b: U8) => { trust b != 1; a / b }",
+    ]);
+    for (function, condition) in [
+        ("(n: U8) => { trust n > 255; n }", "n > 255"),
+        (
+            "(n: U8) => if n > 3 then { trust n < 4; n } else n",
+            "n < 4",
+        ),
+        ("(n: U8) => { trust n == 3; trust n == 4; n }", "n == 4"),
+        ("(n: U8) => { trust false; n }", "false"),
+    ] {
+        let source = format!("const f := {function};");
+        let message = "this is false, so it can't be trusted".to_owned();
+        let at = source.find(condition).unwrap();
+        assert_eq!(problems(&source), [(message, at)], "{source}");
+    }
+    // A default can be trusted in general, and still be wrong for a certain instance.
+    let class = "class A: $ -> $ := T => (size: T -> U8)
+        × (law: (x: T) -> Unit where T::size(x) > 3 := x => { trust T::size(x) > 3; });";
+    let source = format!("{class} instance A(U8) := (size := x => x);");
+    assert_eq!(problems(&source), []);
+    let source = format!("{class} instance A(U8) := (size := _ => 3);");
+    let problems = problems(&source);
+    assert!(
+        problems.len() == 1 && problems[0].0.contains("can't be trusted"),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn trust_can_be_a_warning() {
+    let source = "const f := (n: U8) => { trust n > 3; n };";
+    let file = parse_file(source);
+    let names = resolve(&file);
+    assert_eq!(check(&file, &names).diagnostics(), []);
+    let levels = syntax::LintLevels::default()
+        .with(syntax::Lint::TrustedCondition, syntax::LintLevel::Warning);
+    let checked = check_with_lints(&file, &names, levels);
+    let [warning] = checked.diagnostics() else {
+        panic!("{:?}", checked.diagnostics());
+    };
+    assert_eq!(warning.severity, syntax::Severity::Warning);
+    assert_eq!(warning.span.byte_start, source.find("n > 3").unwrap());
+}
+
 const MATCHES: &str = "class Matches: $ -> $ := T =>
     (same: T -> T -> Bool)
     × (differ: T -> T -> Bool := a => b => !same(a)(b))

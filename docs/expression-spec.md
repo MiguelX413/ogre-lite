@@ -185,7 +185,8 @@ Diagnostics are in source order. At the same position, those about tokens come f
 ### Warnings
 
 Every diagnostic is an error except `DiagnosticKind::Lint`, whose severity comes from
-`ParseOptions::lints`. Each `Lint` has a level: `Off`, `Warning` (the default), or `Error`.
+`ParseOptions::lints`. Each `Lint` has a level: `Off`, `Warning`, or `Error`. They are
+all warnings by default, except for `TrustedCondition`, which is off.
 `has_errors` ignores warnings. The parser reports one lint itself, `StatementAfterReturn`, once
 for each action block with statements after a `ret`.
 

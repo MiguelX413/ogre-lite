@@ -121,6 +121,15 @@ const third := (n: U24) => {
 - The branches of an `if` know what its condition was. The right side of `&&` knows that the left
   one is true, and that of `||` that it's false. The patterns of a `match` say nothing.
 - `claim condition;` must be proven too. The rest of its block can use it.
+- `trust condition;` is for what the compiler can't prove. It's believed, unless it can be proven
+  false. Every warning is on by default except the one for this, `TrustedCondition`:
+
+  ```ogre
+  const ratio := (a: Int) => (b: (b: Int) where b > 0) => {
+      trust b * b > 0;
+      a / (b * b)
+  };
+  ```
 - After `f(x);` or `let y := f(x);`, the rest of the block can use what the type of `f(x)` promises:
 
   ```ogre

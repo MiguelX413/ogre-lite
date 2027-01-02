@@ -23,6 +23,8 @@ pub(crate) enum Claim {
     Fits(ExprId),
     /// The condition of a `claim` is true.
     Stated(ExprId),
+    /// The condition of a `trust` isn't known to be false.
+    Trusted(ExprId),
     /// A value meets the conditions of the type it is used as.
     Meets(ExprId),
 }
@@ -66,6 +68,7 @@ impl Checker<'_> {
             Claim::Nonzero(divisor) => self.prove_nonzero(&ty, span, divisor, environment),
             Claim::Fits(conversion) => self.prove_fits(&ty, span, conversion, environment),
             Claim::Stated(condition) => self.prove_stated(span, condition, environment),
+            Claim::Trusted(condition) => self.check_trusted(span, condition, environment),
             Claim::Meets(_) => {}
         }
     }
@@ -175,6 +178,21 @@ impl Checker<'_> {
             }
         }
         self.require_proof(proof, DiagnosticKind::UnprovenClaim, span);
+    }
+    /// Reports a condition that is believed, but that is certainly false.
+    fn check_trusted(&mut self, span: Span, condition: ExprId, environment: &Environment) {
+        let at = self.at(condition);
+        let [is_false, is_true] = [true, false].map(|opposite| {
+            let proof = self.find_proof(environment, |checker, terms| {
+                let value = checker.evaluate(at, environment);
+                checker.formula(terms, value, opposite)
+            });
+            proof == Proof::Found
+        });
+        // Where the code can't be reached, everything is proven.
+        if is_false && !is_true {
+            self.report(DiagnosticKind::FalseTrust, span);
+        }
     }
     pub(crate) fn require_proof(&mut self, proof: Proof, problem: DiagnosticKind, span: Span) {
         match proof {

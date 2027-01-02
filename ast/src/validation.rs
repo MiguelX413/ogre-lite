@@ -42,6 +42,11 @@ impl<'src> AstBuilder<'src> {
                 keyword,
                 condition,
                 semicolon,
+            }
+            | StmtKind::Trust {
+                keyword,
+                condition,
+                semicolon,
             } => {
                 self.check_span(span, *keyword)?;
                 self.check_expression(span, *condition)?;

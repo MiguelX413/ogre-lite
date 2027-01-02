@@ -128,7 +128,7 @@ impl<'src> Printer<'_, 'src> {
                 }
                 self.token();
             }
-            StmtKind::Claim { condition, .. } => {
+            StmtKind::Claim { condition, .. } | StmtKind::Trust { condition, .. } => {
                 self.token();
                 self.space();
                 self.expression(*condition);

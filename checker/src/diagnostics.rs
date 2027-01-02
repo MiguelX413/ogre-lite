@@ -124,6 +124,8 @@ pub enum DiagnosticKind {
     FalseClaim,
     /// Nothing shows that the condition of a `claim` is true.
     UnprovenClaim,
+    /// The condition of a `trust` is false.
+    FalseTrust,
     /// A type takes over a class with laws about another one, but not that one.
     MustInherit {
         class: String,
@@ -200,6 +202,7 @@ impl DiagnosticKind {
             Self::DivisionByZero => "this divides by zero",
             Self::MaybeDivisionByZero => "this could divide by zero",
             Self::FalseClaim => "this claim is false",
+            Self::FalseTrust => "this is false, so it can't be trusted",
             Self::UnprovenClaim => "this claim can't be proven",
             Self::EndlessProof => {
                 "this proof might never end, since nothing shows that an argument gets smaller"

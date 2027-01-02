@@ -90,6 +90,12 @@ pub enum StmtKind {
         condition: ExprId,
         semicolon: Option<Span>,
     },
+    /// `trust condition;`, which the compiler believes.
+    Trust {
+        keyword: Span,
+        condition: ExprId,
+        semicolon: Option<Span>,
+    },
     Expression {
         expression: ExprId,
         semicolon: Option<Span>,

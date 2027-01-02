@@ -23,23 +23,25 @@ pub enum Lint {
     DroppedResult,
     /// A closure in a `match` that is never called, since earlier ones cover its values.
     UnreachableClosure,
+    /// The condition of a `trust`. This is off by default.
+    TrustedCondition,
 }
 
 impl Lint {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::StatementAfterReturn,
         Self::UnusedName,
         Self::NotChecked,
         Self::DiscardedValue,
         Self::DroppedResult,
         Self::UnreachableClosure,
+        Self::TrustedCondition,
     ];
 }
 
-#[derive(Copy, Clone, Debug, Default, Eq, Hash, PartialEq)]
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub enum LintLevel {
     Off,
-    #[default]
     Warning,
     Error,
 }
@@ -56,9 +58,16 @@ impl LintLevel {
     }
 }
 
-/// The level of every lint. All of them are warnings by default.
-#[derive(Copy, Clone, Debug, Default, Eq, Hash, PartialEq)]
+/// The level of every lint. All of them are warnings by default, except for `TrustedCondition`,
+/// which is off.
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
 pub struct LintLevels([LintLevel; Lint::ALL.len()]);
+
+impl Default for LintLevels {
+    fn default() -> Self {
+        Self([LintLevel::Warning; Lint::ALL.len()]).with(Lint::TrustedCondition, LintLevel::Off)
+    }
+}
 
 impl LintLevels {
     #[must_use]
