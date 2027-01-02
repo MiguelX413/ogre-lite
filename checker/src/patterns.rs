@@ -28,12 +28,9 @@ impl Checker<'_> {
     /// value that it takes apart, if there is one already.
     pub(crate) fn pattern(&mut self, id: ExprId, ty: &ValueRef, value: Option<&ValueRef>) {
         crate::grow(|| self.pattern_inner(id, ty, value));
-        // A name keeps the whole type, and so does the pattern inside parentheses.
+        // The pattern inside parentheses has the whole type already.
         let whole = self.normal(ty);
-        if matches!(*whole, Value::Where(_))
-            && !matches!(self.kind(self.at(id)), ExprKind::Name(_))
-            && self.inner_pattern(id).is_none()
-        {
+        if matches!(*whole, Value::Where(_)) && self.inner_pattern(id).is_none() {
             self.given_by_type(id, &whole);
         }
     }

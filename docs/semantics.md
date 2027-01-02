@@ -130,6 +130,9 @@ checking](type-checking.md) lists what the compiler checks so far.
 - Products and sums have `Eq` and `Ord` if all their parts do, and can't have other instances of
   them. Products are compared part by part, and the first part that differs decides. In a sum,
   earlier cases come first. `Option` takes over both, so `none` comes before `some`.
+- `==` must be reflexive, symmetric and transitive, and `<=` must be a total order in which `a == b`
+  means the same as `a <= b && b <= a`. Instances of `Eq` and `Ord` prove that with
+  [laws](type-checking.md#the-laws-of-eq-and-ord).
 - `a != b` means `!(a == b)`, `a > b` means `!(a <= b)`, `a >= b` means `b <= a`, and `a < b`
   means `!(b <= a)`, for every type.
 - A part of a class can be a law: a function whose type promises something about the others, as in

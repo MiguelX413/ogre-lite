@@ -408,8 +408,43 @@ const small: U(if twice(size) == 144 then 3 else 9) := 7;    # a `U3`
 - What each `∀` name stands for is known in every call, so `+` and `T::zero` use the right instance.
 - Proofs know that products are equal if all their parts are, and sums if they have the same case
   with equal contents. After `if p != (0, 0)`, `p.0` and `p.1` can't both be 0.
-- Nothing is known about `==` for a `T` that is only an argument, not even that `x == x`, unless a law
-  of its class says so.
+- Nothing is known about `==` for a `T` that is only an argument, not even that `x == x`, until the
+  code uses one of its [laws](#the-laws-of-eq-and-ord).
+
+### The laws of `Eq` and `Ord`
+
+| Law | What it promises |
+| --- | --- |
+| `Eq(T)::reflexive(x)` | `x == x` |
+| `Eq(T)::symmetric(x)(y)` | `y == x`, if `x == y` |
+| `Eq(T)::transitive(x)(y)(z)` | `x == z`, if `x == y` and `y == z` |
+| `Ord(T)::total(x)(y)` | `x <= y \|\| y <= x` |
+| `Ord(T)::transitive(x)(y)(z)` | `x <= z`, if `x <= y` and `y <= z` |
+| `Ord(T)::antisymmetric(x)(y)` | `(x == y) == (x <= y && y <= x)` |
+
+They all have defaults, so an instance only has to prove what the compiler can't:
+
+```ogre
+type Modulo := Int;
+instance Eq(Modulo) := (
+    (==) := Modulo::new(a) => Modulo::new(b) => a % 7 == b % 7
+);
+
+type Box: $ -> $ := T => (value: T);
+instance ∀T where T is Eq. Eq(Box(T)) := (
+    (==) := a => b => a.value == b.value,
+    reflexive := x => T::reflexive(x.value),
+    symmetric := x => y => T::symmetric(x.value)(y.value),
+    transitive := x => y => z => T::transitive(x.value)(y.value)(z.value),
+);
+```
+
+- Equal values can still be different in other ways, such as `Modulo::new(1)` and `Modulo::new(8)`.
+  So `f(a) == f(b)` doesn't follow from `a == b`.
+- The laws hold for products and sums too, and for an instance without a value, such as
+  `instance ∀T where T is Eq. Eq(Box(T));`.
+- Both classes have a `transitive`, so a type with an order needs `Eq(T)::transitive` or
+  `Ord(T)::transitive`.
 
 ## Actions
 

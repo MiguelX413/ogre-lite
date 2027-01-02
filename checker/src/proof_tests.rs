@@ -406,17 +406,17 @@ fn proofs_end_through_instances_too() {
             None,
         ),
         (
-            "instance Eq(Tree) := ((==) := a => b => match {
-                (Tree::leaf(x), Tree::leaf(y)) => x == y,
-                (Tree::node(x, y), Tree::node(z, w)) => x == z && y == w,
-                _ => false }(a, b));
-            const f: Tree -> Fact := t => if t == t then () else ();",
+            "instance Add(Tree) := ((+) := a => b => match {
+                (Tree::leaf(x), Tree::leaf(y)) => Tree::leaf(x + y),
+                (Tree::node(x, y), Tree::node(z, w)) => Tree::node(x + z, y + w),
+                _ => a }(a, b), zero := Tree::leaf(0));
+            const f: Tree -> Fact := t => lemma(Tree::size(t + t)); instance Good(Tree) := (size := _ => 1, proof := _ => ());",
             None,
         ),
         (
-            "instance Eq(Tree) := ((==) := a => b => b == a);
-            const f: Tree -> Fact := t => if t == t then () else ();",
-            Some("`(==)` might never end"),
+            "instance Add(Tree) := ((+) := a => b => b + a, zero := Tree::leaf(0));
+            const f: Tree -> Fact := t => lemma(Tree::size(t + t)); instance Good(Tree) := (size := _ => 1, proof := _ => ());",
+            Some("`(+)` might never end"),
         ),
     ] {
         let source = format!("{classes} {source}");
@@ -508,7 +508,7 @@ fn instances_prove_the_laws_of_their_class() {
         // A law can't rely on itself.
         (
             "instance Same(U8) := (same := a => b => a <= b, reflexive := _ => (),
-                symmetric := a => b => U8::symmetric(a)(b));"
+                symmetric := a => b => Same(U8)::symmetric(a)(b));"
                 .to_owned(),
             Some("this proof might never end"),
         ),
@@ -951,21 +951,19 @@ fn comparisons_follow_from_their_parts() {
             "const f: Option(U8) -> Option(U8) -> Unit := a => b => { if a <= b then { claim a < b; } else { }; };",
             "this claim can't be proven",
         ),
-        // An instance doesn't have to follow any laws yet.
+        // The laws of `T` are only used where something asks for them.
         (
-            "type M := U8; instance Eq(M) := ((==) := M::new(a) => M::new(b) => a < b);
-            const f: Option(M) -> Unit := o => { claim o == o; };",
+            "const f: ∀T where T is Eq. Option(T) -> Unit := o => { claim o == o; };",
             "this claim can't be proven",
         ),
         (
-            "type M := U8; instance Eq(M) := ((==) := M::new(a) => M::new(b) => a < b);
-            type List := (nil: Unit) ⨿ (cons: M × List); instance Eq(List);
-            const f: List -> Unit := l => { claim l == l; };",
+            "type List: $ -> $ := T => (nil: Unit) ⨿ (cons: T × List(T)); instance ∀T where T is Eq. Eq(List(T));
+            const f: ∀T where T is Eq. List(T) -> Unit := l => { claim l == l; };",
             "this claim can't be proven",
         ),
         (
-            "type M := U8; instance Eq(M) := ((==) := _ => _ => false); const f: M -> U8 := m => { claim m == m; 1 };",
-            "this claim is false",
+            "type M := U8; instance Eq(M) := ((==) := a => b => false, reflexive := x => { trust x == x; });",
+            "this is false, so it can't be trusted",
         ),
         (
             "const f: ∀T where T is Eq. T -> U8 := x => { claim x == x; 1 };",
@@ -1146,7 +1144,7 @@ fn instances_can_leave_out_parts_with_a_default() {
         // Operations can be used wherever they come from.
         (
             "instance Matches(U8) := (same := a => b => a == b);
-            const a: Unit := { claim U8::differ(1)(2); claim !U8::differ(1)(1); U8::reflexive(1); };",
+            const a: Unit := { claim U8::differ(1)(2); claim !U8::differ(1)(1); Matches(U8)::reflexive(1); };",
             None,
         ),
         (
@@ -1311,4 +1309,138 @@ fn proofs_in_defaults_end() {
         let found: Vec<_> = found.iter().map(|(message, _)| message.as_str()).collect();
         assert_eq!(found.first().copied(), problem, "{source}: {found:?}");
     }
+}
+
+/// Instances that prove the laws of `Eq` and `Ord` by themselves, and functions that use them.
+const LAWS: &str = r"
+    type Tree := (leaf: U8) ⨿ (node: Tree × Tree);
+    instance Eq(Tree) := (
+        (==) := a => b => match {
+            (Tree::leaf(x), Tree::leaf(y)) => x == y,
+            (Tree::node(x, y), Tree::node(z, w)) => x == z && y == w,
+            _ => false,
+        }(a, b),
+        reflexive := match {
+            Tree::leaf(_) => (),
+            Tree::node(a, b) => {
+                Tree::reflexive(a);
+                Tree::reflexive(b);
+            },
+        },
+        symmetric := match {
+            Tree::leaf(a) => match { Tree::leaf(b) => () },
+            Tree::node(a, b) => match {
+                Tree::node(c, d) => {
+                    Tree::symmetric(a)(c);
+                    Tree::symmetric(b)(d);
+                },
+            },
+        },
+        transitive := match {
+            Tree::leaf(_) => match { Tree::leaf(_) => match { Tree::leaf(_) => () } },
+            Tree::node(a, b) => match {
+                Tree::node(c, d) => match {
+                    Tree::node(e, f) => {
+                        Tree::transitive(a)(c)(e);
+                        Tree::transitive(b)(d)(f);
+                    },
+                },
+            },
+        },
+    );
+    type Box: $ -> $ := T => (value: T);
+    instance ∀T where T is Eq. Eq(Box(T)) := (
+        (==) := a => b => a.value == b.value,
+        reflexive := x => T::reflexive(x.value),
+        symmetric := x => y => T::symmetric(x.value)(y.value),
+        transitive := x => y => z => Eq(T)::transitive(x.value)(y.value)(z.value),
+    );
+    type Down: $ -> $ := T => (value: T);
+    instance ∀T where T is Eq. Eq(Down(T));
+    instance ∀T where T is Ord. Ord(Down(T)) := (
+        (<=) := x => y => y.value <= x.value,
+        total := x => y => T::total(y.value)(x.value),
+        transitive := x => y => z => Ord(T)::transitive(z.value)(y.value)(x.value),
+        antisymmetric := x => y => {
+            T::antisymmetric(x.value)(y.value);
+        },
+    );
+    const sorted: ∀T where T is Ord. (a: T) -> (b: T) where a <= b -> (c: T) where b <= c -> T := a => b => c => {
+        Ord(T)::transitive(a)(b)(c);
+        let d: (d: T) where a <= d := c;
+        d
+    };
+    const pairs: (p: U8 × Option(U3)) -> Unit := p => {
+        (U8 × Option(U3))::reflexive(p);
+        claim p == p;
+    };
+    const any: ∀T where T is Eq. Option(T) -> Unit := o => {
+        Option(T)::reflexive(o);
+        claim o == o;
+    };
+";
+
+#[test]
+fn the_laws_of_comparisons_can_be_proven() {
+    assert_eq!(problems(LAWS), []);
+    for source in [
+        "type Mod := Int; instance Eq(Mod) := ((==) := Mod::new(a) => Mod::new(b) => a % 7 == b % 7);",
+        "type Down := U8; instance Eq(Down);
+        instance Ord(Down) := ((<=) := Down::new(a) => Down::new(b) => b <= a);",
+        // Anything that only the compiler compares follows the laws.
+        "const f: (a: U8 × Option(I4)) -> (b: U8 × Option(I4)) where a == b -> Unit where b == a :=
+            a => b => (U8 × Option(I4))::symmetric(a)(b);",
+        "const f: ∀T where T is Ord. (a: T) -> (b: T) where a < b -> Unit where a <= b := a => b => { T::total(a)(b); };",
+        "const f: ∀(n: Nat). (a: U(n)) -> Unit where a == a := a => U(n)::reflexive(a);",
+    ] {
+        assert_eq!(problems(source), [], "{source}");
+    }
+}
+
+#[test]
+fn comparisons_must_follow_their_laws() {
+    let own = |name: &str| format!("this instance needs its own `{name}`");
+    for (source, expected) in [
+        (
+            "type M := U8; instance Eq(M) := ((==) := M::new(a) => M::new(b) => a < b);",
+            &["reflexive", "symmetric"][..],
+        ),
+        (
+            "type M := U8; instance Eq(M) := ((==) := M::new(a) => M::new(b) => a <= b + 1 && b <= a + 1);",
+            &["reflexive", "transitive"],
+        ),
+        (
+            "type M := U8; instance Eq(M); instance Ord(M) := ((<=) := _ => _ => true);",
+            &["antisymmetric"],
+        ),
+        (
+            "type M := U8; instance Eq(M); instance Ord(M) := ((<=) := M::new(a) => M::new(b) => a < b);",
+            &["total", "antisymmetric"],
+        ),
+        (
+            "type M: $ -> $ := T => (value: T); instance ∀T where T is Eq. Eq(M(T)) := ((==) := a => b => a.value == b.value);",
+            &["reflexive", "symmetric", "transitive"],
+        ),
+    ] {
+        let found = problems(source);
+        assert_eq!(found.len(), expected.len(), "{source}: {found:?}");
+        for ((message, _), name) in found.iter().zip(expected) {
+            assert!(message.starts_with(&own(name)), "{source}: {found:?}");
+        }
+    }
+    // The laws of an order are about `==` too.
+    let source = "type M := U8; instance Ord(M); instance Eq(M) := ((==) := _ => _ => true);";
+    let found = problems(source);
+    assert!(
+        found.len() == 1
+            && found[0]
+                .0
+                .starts_with("`Ord` has laws that can be about `Eq`"),
+        "{found:?}"
+    );
+    let source = "const f: ∀T where T is Ord. T -> Unit := x => { T::transitive(x)(x)(x); };";
+    assert_eq!(
+        problems(source)[0].0,
+        "`Eq` and `Ord` both have this, so the class must be named"
+    );
 }

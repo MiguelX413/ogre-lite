@@ -1751,7 +1751,10 @@ fn classes_supply_operators() {
         instance Same(Pair) := ((<=) := _ => _ => true); const a := p >= p;",
         "instance Mul(Meters); instance Sub(Meters); instance Num(Meters); const a := m * m - m;",
         "type Box: $ -> $ := T => (value: T); instance ∀T where T is Eq. Eq(Box(T)) := (
-            (==) := a => b => a.value == b.value
+            (==) := a => b => a.value == b.value,
+            reflexive := x => T::reflexive(x.value),
+            symmetric := x => y => T::symmetric(x.value)(y.value),
+            transitive := x => y => z => T::transitive(x.value)(y.value)(z.value),
         ); const a := Box::new(value := m) == Box::new(value := m);",
         "type Wrap: $ -> $ := T => T; instance ∀T where T is Eq. Eq(Wrap(T));
         const a := Wrap::new(m) == Wrap::new(m);",
@@ -1986,11 +1989,11 @@ fn instances_are_computed() {
         assert_computed(declarations, condition);
     }
     assert_problems(
-        "type M := U8; instance Eq(M) := ((==) := a => b => a == b);
-        const r: U(if M::new(1) == M::new(1) then 3 else 9) := 8;",
+        "type M := U8; instance Add(M) := ((+) := a => b => a + b, zero := M::new(0));
+        const r: U(if M::new(1) + M::new(1) == M::zero then 3 else 9) := 8; instance Eq(M);",
         &[(
             "computing this at compile time takes too many steps",
-            "U(if M::new(1) == M::new(1) then 3 else 9)",
+            "U(if M::new(1) + M::new(1) == M::zero then 3 else 9)",
         )],
     );
 }
