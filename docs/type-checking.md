@@ -532,8 +532,9 @@ The compiler never runs actions, so their results can't be used in types.
 
 - Numbers with a fraction, strings and characters.
 - Computed numbers with more than 100,000 bits, where a type or a proof needs them.
-- Some widths that come from a class, such as the `U(T::size)` that a function returns, if the type of
-  an argument decides `T` too late.
+- Some widths that come from a class: the `U(T::size)` that a function returns, if the type of an
+  argument decides `T` too late, and the one of a part that an instance defines. In a class, `U(size)`
+  works.
 
 A declaration that uses one of these gets the warning `not-checked` at the first such place. The
 rest of it is still checked, unless its stated type is what isn't supported.

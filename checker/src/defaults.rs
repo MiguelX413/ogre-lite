@@ -15,6 +15,9 @@ use ast::{Declaration, ExprId, ExprKind};
 use std::rc::Rc;
 use syntax::Span;
 
+/// The name of an operation, and where its class gives it.
+type PartName = (Option<Rc<str>>, Option<Location>);
+
 /// `(name: Type := value)` in a class.
 #[derive(Clone, Debug)]
 pub(crate) struct PartDefault {
@@ -162,6 +165,30 @@ impl Checker<'_> {
             self.require(&unit(), head, kind);
         }
     }
+    /// The names of the operations of a class, and where it gives them. Their types can depend on
+    /// the operations of an instance, so those are left alone if the class writes its parts one by
+    /// one.
+    fn names_of_operations(&mut self, constraint: &Constraint) -> Result<Vec<PartName>, Stop> {
+        let DeclarationId { file, index } = constraint.class;
+        // This is where the types of operators in defaults are found.
+        self.check_body(file, index);
+        if let Some(class) = self.classes.get(&constraint.class) {
+            let parts = self.class_parts(class.initializer).into_iter();
+            let names = parts.map(|part| {
+                let (origin, _) = self.named_type(part)?;
+                Some((Some(self.part_name(origin)), Some(origin)))
+            });
+            if let Some(names) = names.collect() {
+                return Ok(names);
+            }
+        }
+        let operations = self.operations(constraint)?;
+        let Value::Product(parts) = &*operations else {
+            return Ok(Vec::new());
+        };
+        let names = parts.iter().map(|part| (part.name.clone(), part.origin));
+        Ok(names.collect())
+    }
     /// Finds an operation among those that an instance defines, whose values these are, and the
     /// defaults of its class.
     pub(crate) fn find_operation(
@@ -171,11 +198,9 @@ impl Checker<'_> {
         values: &[ValueRef],
         name: &str,
     ) -> Result<Option<ValueRef>, Stop> {
-        let operations = self.operations(constraint)?;
-        let Value::Product(parts) = &*operations else {
-            return Ok(None);
-        };
-        let Some(position) = crate::operations::position(&operations, name) else {
+        let parts = self.names_of_operations(constraint)?;
+        let mut names = parts.iter();
+        let Some(position) = names.position(|(part, _)| part.as_deref() == Some(name)) else {
             return Ok(None);
         };
         if values.len() == parts.len() {
@@ -185,15 +210,15 @@ impl Checker<'_> {
         let mut environment = self.class_environment(constraint);
         let mut values = values.iter();
         let mut found = None;
-        for part in &parts[..=position] {
+        for (name, origin) in &parts[..=position] {
             let mut defaults = defaults.iter();
-            let default = defaults.find(|default| part.name.as_ref() == Some(&default.name));
+            let default = defaults.find(|default| name.as_ref() == Some(&default.name));
             // A default can use a later part as well, so the others have to wait.
             found = match default {
                 Some(default) => Some(Lazy::Waiting(default.value, environment.clone())),
                 None => values.next().cloned().map(Lazy::Ready),
             };
-            if let (Some(origin), Some(value)) = (part.origin, &found) {
+            if let (Some(origin), Some(value)) = (*origin, &found) {
                 environment = environment.with(origin, value.clone());
             }
         }

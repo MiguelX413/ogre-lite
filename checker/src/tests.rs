@@ -580,6 +580,42 @@ fn operators_on_unknown_widths_are_not_computed() {
 }
 
 #[test]
+fn types_in_classes_can_use_their_operations() {
+    let class = "class Size: $ -> $ := T => (size: Nat) × (mark: U(T::size)";
+    for source in [
+        format!("{class}); instance Size(U8) := (size := 8, mark := 0); const a: U8 := U8::mark;"),
+        format!("{class} := 1); instance Size(U8) := (size := 8); const a: U8 := U8::mark;"),
+        format!(
+            "{class} := 1); instance ∀(n: Nat) where n > 0. Size(U(n)) := (size := n);
+            const a: U8 := U8::mark; const b: U3 := U3::mark;"
+        ),
+        format!(
+            "{class} := 1); type Byte := U8; instance Size(U8) := (size := 3); instance Size(Byte);
+            const a: U3 := Byte::mark;"
+        ),
+        // The class doesn't write its parts one by one.
+        "const Parts: $ -> $ := T => (size: Nat) × (mark: T); class Size: $ -> $ := Parts;
+        instance Size(U8) := (size := 8, mark := 9); const a: U(U8::size) := U8::mark;"
+            .to_owned(),
+    ] {
+        assert_problems(&source, &[]);
+    }
+    // The type of this number needs the instance that it is in.
+    assert_problems(
+        &format!("{class}); instance Size(U8) := (size := 8, mark := 200);"),
+        &[("the types here aren't checked yet", "200")],
+    );
+    assert_problems(
+        &format!("{class} := 1); instance Size(U8) := (size := 0);"),
+        &[(
+            "this instance needs its own `mark`, since the default has a problem: \
+            this number doesn't fit in `U0`",
+            "Size(U8)",
+        )],
+    );
+}
+
+#[test]
 fn conditions_can_only_ask_for_classes() {
     let message = "a condition about classes can only ask for them, as in `T is Eq && T is Num`";
     for condition in [
