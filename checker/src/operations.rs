@@ -22,7 +22,7 @@ enum Source {
 }
 
 /// The position of an operation in a class.
-fn position(operations: &Value, name: &str) -> Option<usize> {
+pub(crate) fn position(operations: &Value, name: &str) -> Option<usize> {
     let Value::Product(parts) = operations else {
         return None;
     };

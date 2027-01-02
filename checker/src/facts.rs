@@ -204,7 +204,9 @@ impl Checker<'_> {
                     let compared = (operand, *operator);
                     if let Some(formula) = self.compare_cases(terms, compared, [left, right], holds)
                     {
-                        return formula;
+                        // The same comparison can be known without looking at the cases.
+                        let same = self.as_number(terms, Some(value), holds);
+                        return Formula::All(vec![same, formula]);
                     }
                 }
                 Step::Short {
@@ -239,8 +241,12 @@ impl Checker<'_> {
                 _ => {}
             }
         }
+        self.as_number(terms, value.as_ref().ok(), holds)
+    }
+    /// The statement that a `Bool` is 1 or 0, without looking at how it was made.
+    fn as_number(&mut self, terms: &mut Terms, value: Option<&ValueRef>, holds: bool) -> Formula {
         let mut known = Vec::new();
-        let number = self.unknown(terms, value.as_ref().ok(), &boolean_type(), &mut known);
+        let number = self.unknown(terms, value, &boolean_type(), &mut known);
         let expected = Linear::from(BigInt::from(u32::from(holds)));
         known.push(Formula::equal(&number, &expected));
         Formula::All(known)

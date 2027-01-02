@@ -67,7 +67,7 @@ pub(crate) struct Instance {
 /// The names of the operations that a tuple defines, or `None` if some part has no name.
 type Operations = Option<Vec<(Rc<str>, Location)>>;
 
-impl Checker<'_> {
+impl<'a> Checker<'a> {
     /// Checks the kind of a class, which is `$` if it isn't stated.
     pub(crate) fn class_kind(&mut self, id: DeclarationId, binding: &Binding) -> ValueRef {
         let mut parameters = Vec::new();
@@ -465,13 +465,24 @@ impl Checker<'_> {
         }
         found
     }
+    /// The values of the operations of an instance, if they are written one by one.
+    pub(crate) fn operation_values(&self, initializer: Location) -> Vec<Location> {
+        let elements = self.operation_elements(initializer).unwrap_or_default();
+        let values = elements.iter();
+        values
+            .map(|element| self.element_value(initializer.sibling(*element)))
+            .collect()
+    }
+    fn operation_elements(&self, initializer: Location) -> Option<&'a [ExprId]> {
+        match self.kind(initializer) {
+            ExprKind::Unit { .. } => Some(&[]),
+            ExprKind::Group { expression, .. } => Some(std::slice::from_ref(expression)),
+            ExprKind::Tuple { elements, .. } => Some(elements),
+            _ => None,
+        }
+    }
     fn defined_operations(&self, initializer: ExprId) -> Operations {
-        let elements = match self.kind(self.at(initializer)) {
-            ExprKind::Unit { .. } => &[][..],
-            ExprKind::Group { expression, .. } => std::slice::from_ref(expression),
-            ExprKind::Tuple { elements, .. } => elements,
-            _ => return None,
-        };
+        let elements = self.operation_elements(self.at(initializer))?;
         let names = elements.iter().map(|element| {
             let (name, _) = self.element(*element);
             name.map(|name| (self.part_name(name), name))

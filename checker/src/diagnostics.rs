@@ -119,6 +119,16 @@ pub enum DiagnosticKind {
     FalseClaim,
     /// Nothing shows that the condition of a `claim` is true.
     UnprovenClaim,
+    /// A function that a proof uses might call itself forever.
+    MightNotEnd {
+        name: String,
+    },
+    /// A proof calls itself without making an argument smaller.
+    EndlessProof,
+    /// A proof uses a type with a function that takes the type itself.
+    TakesItself {
+        ty: String,
+    },
     /// Patterns don't cover every value, such as the one in the example.
     NotCovered {
         example: String,
@@ -181,6 +191,9 @@ impl DiagnosticKind {
             Self::MaybeDivisionByZero => "this could divide by zero",
             Self::FalseClaim => "this claim is false",
             Self::UnprovenClaim => "this claim can't be proven",
+            Self::EndlessProof => {
+                "this proof might never end, since nothing shows that an argument gets smaller"
+            }
             Self::CircularConstant => "the value of this constant depends on itself",
             Self::DependsOnItself => "computing this needs its own result",
             Self::TooManySteps => "computing this at compile time takes too many steps",
@@ -194,6 +207,8 @@ impl DiagnosticKind {
             | Self::NotConvertible { .. }
             | Self::UnmetCondition { .. }
             | Self::MaybeUnmetCondition { .. }
+            | Self::MightNotEnd { .. }
+            | Self::TakesItself { .. }
             | Self::NotCovered { .. }
             | Self::NoNegatives { .. }
             | Self::UnsupportedOperand { .. }
@@ -243,6 +258,15 @@ impl Display for DiagnosticKind {
             }
             Self::NotConvertible { ty } => {
                 write!(f, "only integers can be converted, not `{ty}`")
+            }
+            Self::MightNotEnd { name } => {
+                write!(f, "`{name}` might never end, so a proof can't use it")
+            }
+            Self::TakesItself { ty } => {
+                write!(
+                    f,
+                    "a function in `{ty}` takes a `{ty}`, so a proof can't use it"
+                )
             }
             Self::NotCovered { example } => {
                 write!(f, "nothing covers `{example}`")

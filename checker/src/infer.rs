@@ -25,6 +25,7 @@ impl Checker<'_> {
     /// Checks an expression whose type is known.
     pub(crate) fn check(&mut self, id: ExprId, expected: &ValueRef) {
         let expected = &self.normal(expected);
+        self.note_proof(id, expected);
         crate::grow(|| match self.kind(self.at(id)) {
             _ if let Value::ForAll(for_all) = &**expected => self.check_for_all(id, for_all),
             _ if matches!(**expected, Value::Where(_)) && !self.passes_type_on(id) => {
@@ -123,6 +124,7 @@ impl Checker<'_> {
     fn inferred(&mut self, id: ExprId, ty: ValueRef) -> ValueRef {
         let ty = self.instantiate(id, ty);
         self.note_member(self.at(id), &ty);
+        self.note_proof(id, &ty);
         if !matches!(*self.normal(&ty), Value::Where(_)) {
             return ty;
         }
@@ -324,6 +326,7 @@ impl Checker<'_> {
     }
     fn call(&mut self, callee: ExprId, argument: ExprId, expected: Option<&ValueRef>) -> ValueRef {
         self.note_argument(callee, argument);
+        self.note_recursion(callee, argument);
         let ty = self.infer(callee);
         let ty = self.look(&ty, self.span(callee));
         match &*ty {

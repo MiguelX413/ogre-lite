@@ -58,7 +58,7 @@ pub(crate) fn operator_name(operator: Operator) -> &'static str {
         .map_or("_", |(_, name)| name)
 }
 /// The operation that an operator uses. Every comparison comes from `==` or `<=`.
-fn operation(operator: Operator) -> &'static str {
+pub(crate) fn operation(operator: Operator) -> &'static str {
     operator_name(match operator {
         Operator::Comparison(ComparisonOp::Ne) => Operator::Comparison(ComparisonOp::Eq),
         Operator::Comparison(ComparisonOp::Lt | ComparisonOp::Gt | ComparisonOp::Ge) => {

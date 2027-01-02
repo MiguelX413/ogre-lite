@@ -4,6 +4,7 @@ use crate::classes::{Class, Constraint, DeclarationId, Instance};
 use crate::conversions::Converted;
 use crate::dependent::Dependent;
 use crate::diagnostics::{Diagnostic, DiagnosticKind, Spelling};
+use crate::endings::Routine;
 use crate::evaluate::Stop;
 use crate::members::Target;
 use crate::numbers::Obligation;
@@ -45,6 +46,8 @@ pub(crate) enum Progress<T> {
 #[derive(Default)]
 pub(crate) struct Context {
     pub(crate) file: usize,
+    /// This is `None` for an expression in an example.
+    pub(crate) declaration: Option<DeclarationId>,
     pub(crate) environment: Environment,
     pub(crate) obligations: Vec<Obligation>,
     /// The classes that types are known to have.
@@ -60,6 +63,16 @@ pub(crate) struct Context {
     /// Whether an error was found, here or in something this depends on.
     failed: bool,
     pub(crate) steps: usize,
+}
+
+impl Context {
+    pub(crate) fn new(file: usize, declaration: Option<DeclarationId>) -> Self {
+        Self {
+            file,
+            declaration,
+            ..Self::default()
+        }
+    }
 }
 
 pub(crate) struct Checker<'a> {
@@ -97,6 +110,18 @@ pub(crate) struct Checker<'a> {
     pub(crate) promised: HashMap<Location, ValueRef>,
     /// The types that conversions convert from, by the function.
     pub(crate) converted: HashMap<Location, Converted>,
+    /// The instances that an expression with `∀` in its type needs.
+    pub(crate) needed: HashMap<Location, Vec<Constraint>>,
+    /// The expressions in the main file that are proofs, and the declarations they are in.
+    pub(crate) proofs: Vec<(Option<DeclarationId>, ExprId)>,
+    /// What is known where a function calls itself, by the argument.
+    pub(crate) recursion: HashMap<Location, Environment>,
+    /// Whether routines are sure to end.
+    pub(crate) endings: HashMap<Routine, Progress<bool>>,
+    /// Whether no function in a type takes the type itself.
+    pub(crate) positive: HashMap<DeclarationId, bool>,
+    /// The declarations with an error.
+    pub(crate) failed: HashSet<Option<DeclarationId>>,
     /// What the functions after `::` are called with, by the function.
     pub(crate) arguments: HashMap<Location, ExprId>,
     signatures: Vec<Vec<Progress<ValueRef>>>,
@@ -148,6 +173,12 @@ impl<'a> Checker<'a> {
             choices: HashMap::new(),
             promised: HashMap::new(),
             converted: HashMap::new(),
+            needed: HashMap::new(),
+            proofs: Vec::new(),
+            recursion: HashMap::new(),
+            endings: HashMap::new(),
+            positive: HashMap::new(),
+            failed: HashSet::new(),
             arguments: HashMap::new(),
             signatures: counts
                 .iter()
@@ -175,7 +206,7 @@ impl<'a> Checker<'a> {
         }
     }
     pub(crate) fn finish_expression(mut self, root: ExprId) -> Checked {
-        self.isolated(MAIN, root, |checker| {
+        self.isolated(MAIN, None, root, |checker| {
             checker.infer(root);
         });
         self.finish()
@@ -191,6 +222,7 @@ impl<'a> Checker<'a> {
             })
             .collect();
         self.check_circles();
+        self.check_proofs();
         self.diagnostics
             .sort_by_key(|diagnostic| diagnostic.span.byte_start);
         Checked {
@@ -387,13 +419,11 @@ impl<'a> Checker<'a> {
     fn isolated<T>(
         &mut self,
         file: usize,
+        declaration: Option<DeclarationId>,
         name: ExprId,
         check: impl FnOnce(&mut Self) -> T,
     ) -> (T, bool) {
-        let context = Context {
-            file,
-            ..Context::default()
-        };
+        let context = Context::new(file, declaration);
         let outer = std::mem::replace(&mut self.context, context);
         let result = check(self);
         self.settle();
@@ -405,6 +435,9 @@ impl<'a> Checker<'a> {
         let later = self.context.later;
         if let Some(span) = later {
             self.lint(Lint::NotChecked, span);
+        }
+        if self.context.failed {
+            self.failed.insert(declaration);
         }
         self.context = outer;
         (result, later.is_some())
@@ -477,7 +510,7 @@ impl<'a> Checker<'a> {
         let id = DeclarationId { file, index };
         let problems = self.diagnostics.len();
         let (ty, later) = crate::grow(|| {
-            self.isolated(file, name, |checker| {
+            self.isolated(file, Some(id), name, |checker| {
                 let ty = match declaration {
                     Declaration::Const(binding) => checker.constant_type(binding),
                     Declaration::Type(binding) => checker.kind_of_type(binding),
@@ -558,20 +591,25 @@ impl<'a> Checker<'a> {
             let declaration = self.declaration(file, index);
             let id = DeclarationId { file, index };
             crate::grow(|| {
-                self.isolated(file, head(declaration), |checker| match declaration {
-                    Declaration::Const(binding) | Declaration::Type(binding) => {
-                        checker.check(binding.initializer, &ty);
-                    }
-                    Declaration::Class(binding) => {
-                        checker.check_class(id, binding.initializer, &ty);
-                    }
-                    Declaration::Instance(binding) => {
-                        checker.check_instance(id, binding.pattern, Some(binding.initializer));
-                    }
-                    Declaration::Inherited(inherited) => {
-                        checker.check_instance(id, inherited.head, None);
-                    }
-                })
+                self.isolated(
+                    file,
+                    Some(id),
+                    head(declaration),
+                    |checker| match declaration {
+                        Declaration::Const(binding) | Declaration::Type(binding) => {
+                            checker.check(binding.initializer, &ty);
+                        }
+                        Declaration::Class(binding) => {
+                            checker.check_class(id, binding.initializer, &ty);
+                        }
+                        Declaration::Instance(binding) => {
+                            checker.check_instance(id, binding.pattern, Some(binding.initializer));
+                        }
+                        Declaration::Inherited(inherited) => {
+                            checker.check_instance(id, inherited.head, None);
+                        }
+                    },
+                )
             });
         }
         self.bodies[file][index] = Progress::Done(());

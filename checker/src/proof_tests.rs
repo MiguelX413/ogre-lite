@@ -180,10 +180,10 @@ fn blocks_without_a_value_can_be_proofs() {
 
 #[test]
 fn conditions_in_generic_types_use_the_classes_of_their_names() {
-    let known = "
-        const same: ∀T where T is Eq. (x: T) -> Unit where x == x := x => same(x);
-        const zero: ∀T where T is Add && T is Eq. (x: T) -> Unit where x + T::zero == x := x => zero(x);
-        const first: ∀T where T is Ord. (x: T) -> Unit where x <= x := x => first(x);";
+    // `f` is given proofs that nothing here could find by itself.
+    let known = "const f: (same: ∀T where T is Eq. (x: T) -> Unit where x == x)
+        -> (zero: ∀T where T is Add && T is Eq. (x: T) -> Unit where x + T::zero == x)
+        -> (first: ∀T where T is Ord. (x: T) -> Unit where x <= x) ->";
     for (ty, body, problems_found) in [
         (
             "∀T where T is Eq. (x: T) -> Unit where x == x",
@@ -230,7 +230,7 @@ fn conditions_in_generic_types_use_the_classes_of_their_names() {
         ("(x: U8 × U8) -> Unit where x + x == x", "x => ()", 1),
         ("(x: U8) -> Unit where x + 0 == x", "zero", 0),
     ] {
-        let source = format!("{known} const f: {ty} := {body};");
+        let source = format!("{known} {ty} := same => zero => first => {body};");
         let found = problems(&source);
         assert_eq!(found.len(), problems_found, "{source}: {found:?}");
     }
@@ -241,6 +241,194 @@ fn conditions_in_generic_types_use_the_classes_of_their_names() {
     );
     let source = "const f: (∀T where T is Eq. (x: T) -> Unit where x == x) -> ∀T. (x: T) -> Unit where x == x := _ => _ => ();";
     assert_eq!(problems(source).len(), 1);
+}
+
+/// Proofs about these are in the tests below.
+const NUMBERS: &str = "
+    type Nats := (zero: Unit) ⨿ (next: Nats);
+    instance Eq(Nats);
+    const plus: Nats -> Nats -> Nats := match {
+        Nats::zero() => b => b,
+        Nats::next(a) => b => Nats::next(plus(a)(b)),
+    };
+    type Tree := (leaf: U8) ⨿ (node: Tree × Tree);
+    instance Eq(Tree);
+    const mirror: Tree -> Tree := match {
+        Tree::leaf(n) => Tree::leaf(n),
+        Tree::node(a, b) => Tree::node(mirror(b), mirror(a)),
+    };
+    const fine: U8 -> Unit where 1 == 1 := _ => ();
+    const Fact := Unit where 1 == 1;";
+
+#[test]
+fn proofs_can_call_themselves_with_something_smaller() {
+    for source in [
+        "const f: (a: Nats) -> Unit where plus(a)(Nats::zero()) == a := match {
+            Nats::zero() => (), Nats::next(a) => { f(a); } };",
+        "const f: (t: Tree) -> Unit where mirror(mirror(t)) == t := match {
+            Tree::leaf(_) => (), Tree::node(a, b) => { f(a); f(b); } };",
+        // Any argument will do, if it is the same one every time.
+        "const f: Nats -> Nats -> Fact := a => match {
+            Nats::zero() => (), Nats::next(b) => { f(Nats::next(a))(b); f(a)(b) } };",
+        "const f: Nats × Nats -> Fact := (a, b) => match { Nats::zero() => (), Nats::next(c) => f(b, c) }(b);",
+        "const f: Tree -> Fact := match {
+            Tree::leaf(_) => (), Tree::node(both) => { let (a, _) := both; f(a); f(both.1) } };",
+        "const f: Tree -> Tree -> Fact := a => b => match {
+            (Tree::node(c, _), Tree::node(d, _)) => f(c)(d), _ => () }(a, b);",
+        // Numbers need a proof.
+        "const f: Nat -> Fact := n => if n == 0 then () else f(Nat::from(n - 1));",
+        "const f: U8 -> U8 -> Fact := n => m => if n == 0 then () else f(n / 2)(m + 1);",
+        "const f: U8 × U8 -> Fact := (n, m) => if n > 9 then f(n - 9, m) else ();",
+        "const f: Int -> Fact := n => if n > 5 then f(n - 6) else ();",
+        // Other functions in the file, and those that are given, are fine if they end.
+        "const f: Nats -> Fact := a => { let b := plus(a)(a); fine(3) };",
+        "const f: (U8 -> Fact) -> (U8 -> U8) -> U8 -> Unit := p => g => x => { p(g(x)); };",
+        "const f: ∀T. (T -> T) -> (T -> Fact) -> T -> Unit := g => p => x => { p(g(x)); };",
+        // Only proofs have to end.
+        "const f: U8 -> U8 := x => { fine(x); f(x) };",
+    ] {
+        let source = format!("{NUMBERS} {source}");
+        assert_eq!(problems(&source), [], "{source}");
+    }
+}
+
+#[test]
+fn proofs_that_might_not_end_are_an_error() {
+    let own = "this proof might never end";
+    for (source, message) in [
+        ("const f: U8 -> Fact := x => f(x);", own),
+        ("const f: Nats -> Fact := a => f(Nats::next(a));", own),
+        (
+            "const f: U8 -> Fact := n => if n == 255 then () else f(n + 1);",
+            own,
+        ),
+        (
+            "const f: Int -> Fact := n => if n == 0 then () else f(n - 1);",
+            own,
+        ),
+        // A different argument gets smaller each time, so neither has to run out.
+        (
+            "const f: Nats -> Nats -> Fact := a => b => match {
+                (Nats::next(c), _) => f(c)(Nats::next(b)),
+                (_, Nats::next(c)) => f(Nats::next(a))(c),
+                _ => () }(a, b);",
+            own,
+        ),
+        (
+            "const f: U8 -> Fact := x => { let again := f; again(x) };",
+            own,
+        ),
+        (
+            "const f: U8 -> Fact := x => g(x); const g: U8 -> Fact := x => f(x);",
+            "`g` might never end",
+        ),
+        (
+            "const loops: U8 -> (n: U8) where n > 9 := x => loops(x);
+            const f: U8 -> U8 := x => { fine(loops(x)); x };",
+            "`loops` might never end",
+        ),
+        (
+            "const loops: U8 -> (n: U8) where n > 9 := x => loops(x);
+            const between: U8 -> U8 := x => loops(x);
+            const f: U8 -> Fact := x => { let y := between(x); fine(y) };",
+            "`between` might never end",
+        ),
+        // Whoever calls these could give them a function that never ends.
+        (
+            "const f: (U8 -> (n: U8) where n > 9) -> U8 -> Unit := g => x => { fine(g(x)); };",
+            "`g` might never end",
+        ),
+        (
+            "const f: ∀T. (U8 -> T) -> (T -> Fact) -> Unit := g => p => { p(g(1)); };",
+            "`g` might never end",
+        ),
+        (
+            "type Loop := (run: Loop -> Fact); const f: Loop -> Fact := l => l.run(l);",
+            "a function in `Loop` takes a `Loop`",
+        ),
+        (
+            "const To: $ -> $ := T => T -> Fact; type Loop := (run: To(Loop)); const f: Loop -> Unit := l => { l.run(l); };",
+            "`l` might never end",
+        ),
+    ] {
+        let source = format!("{NUMBERS} {source}");
+        let found = problems(&source);
+        assert!(
+            !found.is_empty() && found[0].0.contains(message),
+            "{source}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn proofs_end_through_instances_too() {
+    let classes = "
+        type Tree := (leaf: U8) ⨿ (node: Tree × Tree);
+        const Fact := Unit where 1 == 1;
+        class Good: $ -> $ := T => (size: T -> U8) × (proof: T -> Fact);
+        const lemma: ∀T where T is Good. T -> Fact := x => T::proof(x);
+        instance Good(U8) := (size := n => n, proof := _ => ());";
+    for (source, message) in [
+        (
+            "instance Good(Tree) := (size := _ => 1, proof := match {
+                Tree::leaf(n) => U8::proof(n), Tree::node(a, b) => { Tree::proof(a); Good(Tree)::proof(b) } });",
+            None,
+        ),
+        ("instance Good(Tree) := (size := t => Tree::size(t), proof := _ => ());", None),
+        ("const f: U8 -> Fact := lemma;", None),
+        (
+            "instance Good(Tree) := (size := _ => 1, proof := t => Tree::proof(t));",
+            Some("this proof might never end"),
+        ),
+        // The proof is an argument of its own proof.
+        (
+            "instance Good(Tree) := (size := _ => 1, proof := t => lemma(t));",
+            Some("`lemma` might never end"),
+        ),
+        (
+            "instance Good(Tree) := (size := t => Tree::size(t), proof := _ => ());
+            const f: Tree -> Unit := t => { lemma(t); };",
+            Some("`lemma` might never end"),
+        ),
+        // Nothing says that the `make` of every instance ends.
+        (
+            "class Made: $ -> $ := T => (make: U8 -> T) × (check: T -> Fact);
+            const f: ∀T where T is Made. T -> Unit := _ => { T::check(T::make(1)); };",
+            Some("`make` might never end"),
+        ),
+        (
+            "class Made: $ -> $ := T => (make: U8 -> T) × (check: T -> Fact);
+            const f: ∀T where T is Made. T -> Fact := _ => T::check(T::make(1));",
+            None,
+        ),
+        (
+            "const f: ∀T where T is Add && T is Good. T -> Unit := x => { T::proof(x + x); };",
+            None,
+        ),
+        (
+            "instance Eq(Tree) := ((==) := a => b => match {
+                (Tree::leaf(x), Tree::leaf(y)) => x == y,
+                (Tree::node(x, y), Tree::node(z, w)) => x == z && y == w,
+                _ => false }(a, b));
+            const f: Tree -> Fact := t => if t == t then () else ();",
+            None,
+        ),
+        (
+            "instance Eq(Tree) := ((==) := a => b => b == a);
+            const f: Tree -> Fact := t => if t == t then () else ();",
+            Some("`(==)` might never end"),
+        ),
+    ] {
+        let source = format!("{classes} {source}");
+        let found = problems(&source);
+        match message {
+            None => assert_eq!(found, [], "{source}"),
+            Some(message) => assert!(
+                found.len() == 1 && found[0].0.contains(message),
+                "{source}: {found:?}"
+            ),
+        }
+    }
 }
 
 #[test]

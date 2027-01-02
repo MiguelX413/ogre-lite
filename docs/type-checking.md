@@ -141,6 +141,38 @@ const third := (n: U24) => {
 - A proof that takes too much work counts as missing. Stating a step in between with `claim` can
   help.
 
+### Proofs must end
+
+A function that returns something like `Unit where a == b` is a proof. Proofs only matter to the
+compiler, and aren't part of the finished program.
+
+```ogre
+type Nats := (zero: Unit) ⨿ (next: Nats);
+instance Eq(Nats);
+const plus: Nats -> Nats -> Nats := match {
+    Nats::zero() => b => b,
+    Nats::next(a) => b => Nats::next(plus(a)(b)),
+};
+const plus_zero: (a: Nats) -> Unit where plus(a)(Nats::zero()) == a := match {
+    Nats::zero() => (),
+    Nats::next(a) => { plus_zero(a); },
+};
+```
+
+A proof that goes on forever could promise anything, so each one must be sure to end, and so must
+every function that it uses:
+
+- Each time such a function calls itself, one of its arguments must get smaller, and always the same
+  one. That can be a part that a pattern takes out of the argument, like `a` above, or a number that
+  is proven to be smaller and not negative.
+- Two functions that call each other can't be used in a proof.
+- Neither can a function that is an argument of an ordinary function, if nobody knows whether it
+  ends and its type promises something, as in `U8 -> (n: U8) where n > 9`.
+- A type such as `type Loop := (run: Loop -> U8);`, with a function that takes the type itself,
+  can't be used in a proof either.
+
+Other functions can go on forever.
+
 ## Constraints
 
 ```ogre

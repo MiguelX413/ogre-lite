@@ -341,6 +341,13 @@ impl Checker<'_> {
             _ => (None, id),
         }
     }
+    /// An element of a tuple without its name.
+    pub(crate) fn element_value(&self, element: Location) -> Location {
+        match self.kind(element) {
+            ExprKind::Named { value, .. } => element.sibling(*value),
+            _ => element,
+        }
+    }
     pub(crate) fn is_named(&self, id: ExprId) -> bool {
         self.is_named_in(self.at(id))
     }

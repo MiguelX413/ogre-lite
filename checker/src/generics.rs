@@ -58,7 +58,8 @@ impl Checker<'_> {
         universe(level)
     }
     /// Checks what comes between `∀` and the dot. This leaves the name in scope, with what the
-    /// conditions say about it, and possibly its kind open, since `∀M. M(U8)` only shows later that `M` is a function.
+    /// conditions say about it. Its kind can stay open, since `∀M. M(U8)` only shows later that
+    /// `M` is a function.
     pub(crate) fn introduce_quantified(
         &mut self,
         binder: ExprId,
@@ -167,6 +168,8 @@ impl Checker<'_> {
             self.choices_at(id).chosen.push(Rc::clone(&choice));
             let (body, constraints) = self.choose(for_all, &choice);
             for constraint in constraints {
+                let at = self.at(id);
+                self.needed.entry(at).or_default().push(constraint.clone());
                 self.require_instance(constraint, span);
             }
             ty = body;
