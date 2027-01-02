@@ -121,6 +121,17 @@ const try_byte := (n: U24) => U8::checked_from(n);    # an `Option(U8)`
 The right side of `/` and `%` needs a proof that it isn't zero. `/` rounds toward zero, so
 `-7 / 2` is -3, and `%` gives what is left, so `-7 % 2` is -1.
 
+`(/)`, `(%)` and `U8::from` are functions too. They mean the same as `a => b => a / b` and
+`n => U8::from(n)`, so the type that they are used as must leave out the arguments that don't work:
+
+```ogre
+const NonZero := (d: U8) where d != 0;
+const divide: U8 -> NonZero -> U8 := (/);
+const share: NonZero -> U8 := (/)(100);
+const shorten: (n: U24) where n < 200 -> U8 := U8::from;
+const wrong: U8 -> U8 -> U8 := (/);    # error: this could divide by zero
+```
+
 ## Proofs
 
 Whatever needs a proof must have one, or it's an error. Nothing is checked at run time. A proof
@@ -495,8 +506,7 @@ The compiler never runs actions, so their results can't be used in types.
 
 - Conditions in `∀` that are about classes but don't only ask for some, as in `∀T where !(T is Eq).`
 - Generic code used with a type such as `(n: Nat) × U(n)`, whose values have different layouts.
-- `(/)`, `(%)` and `U8::from` as functions, unless `from` always fits. They need a proof for every
-  argument.
+- `(/)` and `(%)` in a class.
 - Numbers with a fraction, strings and characters.
 
 A declaration that uses one of these gets the warning `not-checked` at the first such place. The

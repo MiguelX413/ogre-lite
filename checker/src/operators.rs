@@ -97,7 +97,7 @@ impl Checker<'_> {
     /// Requires a proof for the operators that don't always have an answer.
     fn claim_safe(&mut self, id: ExprId, op: BinaryOp, ty: &ValueRef, right: Option<ExprId>) {
         if let BinaryOp::Slash | BinaryOp::Percent = op {
-            self.claim(ty, self.span(id), Claim::Nonzero(right));
+            self.claim(ty, self.span(id), Claim::Nonzero(id, right));
         }
     }
     /// The type of `(+)`.

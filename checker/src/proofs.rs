@@ -4,11 +4,13 @@ use crate::arithmetic::{Formula, Linear};
 use crate::conversions::Conversion;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
+use crate::evaluate::{Stop, variable};
 use crate::facts::Proof;
+use crate::infer::function;
 use crate::members::Target;
 use crate::numbers::ObligationKind;
 use crate::operators::truth;
-use crate::value::{Environment, Value, ValueRef};
+use crate::value::{Environment, Lazy, Value, ValueRef};
 use ast::{ExprId, ExprKind};
 use num_bigint::{BigInt, Sign};
 use std::rc::Rc;
@@ -17,9 +19,10 @@ use syntax::Span;
 /// Something that must be proven about an operation.
 #[derive(Copy, Clone, Debug)]
 pub(crate) enum Claim {
-    /// The divisor isn't zero. There is none in `(/)`.
-    Nonzero(Option<ExprId>),
-    /// The result of this conversion is in its type.
+    /// The divisor of this operator isn't zero. `(/)` has to work for every one that it can get.
+    Nonzero(ExprId, Option<ExprId>),
+    /// The result of this conversion is in its type. If nothing is converted here, that must be
+    /// so for every argument.
     Fits(ExprId),
     /// The condition of a `claim` is true.
     Stated(ExprId),
@@ -35,13 +38,94 @@ impl Checker<'_> {
         let environment = self.context.environment.clone();
         self.require(ty, span, ObligationKind::Proven(claim, environment));
     }
-    /// Remembers what a conversion is called with, to check that it fits.
+    /// Remembers what a conversion or `(/)(a)` is called with, to check that it fits.
     pub(crate) fn note_argument(&mut self, callee: ExprId, argument: ExprId) {
         let callee = self.without_parentheses(callee);
         if let ExprKind::Associated { .. } = self.kind(self.at(callee)) {
             let argument = self.without_parentheses(argument);
             self.arguments.insert(self.at(callee), argument);
+        } else if let ExprKind::Call { callee, .. } = self.kind(self.at(callee)) {
+            let operator = self.at(self.without_parentheses(*callee));
+            if let ExprKind::Operator { .. } = self.kind(operator) {
+                let argument = self.without_parentheses(argument);
+                self.arguments.insert(operator, argument);
+            }
         }
+    }
+    /// Checks `(/)`, `(/)(a)` or `U8::from` as if it were `a => b => a / b`, `b => a / b` or
+    /// `n => U8::from(n)`. So it can be a function whose arguments have conditions, and a proof
+    /// can use those.
+    pub(crate) fn check_as_closure(&mut self, id: ExprId, expected: &ValueRef) {
+        let first = self.context.obligations.len();
+        let found = self.infer(id);
+        let operation = match self.kind(self.at(id)) {
+            ExprKind::Call { callee, .. } => self.without_parentheses(*callee),
+            _ => id,
+        };
+        let at = self.at(id);
+        let count = match (self.kind(at), self.members.get(&at)) {
+            (ExprKind::Operator { .. }, _) => 2,
+            (ExprKind::Call { .. }, _) | (_, Some(Target::Convert(_))) => 1,
+            _ => 0,
+        };
+        let Some((plain, last, environment)) = self.without_conditions(expected, count) else {
+            self.expect(expected, &found, self.span(id));
+            return;
+        };
+        self.expect(&plain, &found, self.span(id));
+        for obligation in &mut self.context.obligations[first..] {
+            // The arguments that are already there have their own.
+            if let ObligationKind::Proven(Claim::Nonzero(own, None) | Claim::Fits(own), known) =
+                &mut obligation.kind
+                && *own == operation
+            {
+                obligation.ty = Rc::clone(&last);
+                known.clone_from(&environment);
+            }
+        }
+    }
+    /// A function type without the conditions of its first arguments, with the type of the last
+    /// one of those, and what is known about the others. This is `None` if there are no
+    /// conditions, or if it can't be written like that.
+    fn without_conditions(
+        &mut self,
+        ty: &ValueRef,
+        count: usize,
+    ) -> Option<(ValueRef, ValueRef, Environment)> {
+        let mut parameters = Vec::new();
+        let mut names = Vec::new();
+        let mut environment = self.context.environment.clone();
+        let mut result = self.normal(ty);
+        for index in 0..count {
+            let (parameter, inner) = match &*result {
+                Value::Function { parameter, result } => (Rc::clone(parameter), Rc::clone(result)),
+                Value::Dependent(dependent) => {
+                    if let [name] = dependent.names[..]
+                        && index + 1 < count
+                        && let Lazy::Ready(value) = variable(name)
+                    {
+                        for condition in self.conditions_for(&dependent.parameter, &value) {
+                            environment = environment.given(condition, true);
+                        }
+                    }
+                    names.extend(dependent.names.iter().copied());
+                    let parameter = Rc::clone(&dependent.parameter);
+                    (parameter, Rc::clone(&dependent.shown))
+                }
+                _ => return None,
+            };
+            parameters.push(parameter);
+            result = self.normal(&inner);
+        }
+        let last = Rc::clone(parameters.last()?);
+        let mut has_conditions = false;
+        let mut plain = result;
+        for parameter in parameters.iter().rev() {
+            has_conditions |= matches!(*self.normal(parameter), Value::Where(_));
+            plain = function(self.unconstrained(parameter), plain);
+        }
+        let is_possible = has_conditions && !self.mentions(&plain, &names);
+        is_possible.then_some((plain, last, environment))
     }
     pub(crate) fn without_parentheses(&self, mut id: ExprId) -> ExprId {
         while let ExprKind::Group { expression, .. } = self.kind(self.at(id)) {
@@ -59,30 +143,72 @@ impl Checker<'_> {
         if let Claim::Meets(id) = claim {
             return self.prove_conditions(ty, span, id, environment);
         }
-        let ty = self.force(ty);
+        let given = ty;
+        let ty = self.unconstrained(given);
         // Other types can't be used here, which is checked separately.
         if !ty.has_numbers() {
             return;
         }
+        // Without an argument, this is about any that the type allows.
+        let argument = match claim {
+            Claim::Nonzero(operator, None) | Claim::Fits(operator) => {
+                let at = self.at(operator);
+                let argument = self.arguments.get(&at).copied();
+                if argument.is_none() {
+                    let value = self.fixed(at);
+                    let mut known = environment.clone();
+                    for condition in self.conditions_for(given, &value) {
+                        known = known.given(condition, true);
+                    }
+                    return self.prove_operation(&ty, span, claim, (None, Some(value)), &known);
+                }
+                argument
+            }
+            Claim::Nonzero(_, divisor) => divisor,
+            _ => None,
+        };
+        if let Some(argument) = argument {
+            let value = self.attempt(|checker| checker.evaluate(checker.at(argument), environment));
+            let argument = (Some(argument), value);
+            return self.prove_operation(&ty, span, claim, argument, environment);
+        }
         match claim {
-            Claim::Nonzero(divisor) => self.prove_nonzero(&ty, span, divisor, environment),
-            Claim::Fits(conversion) => self.prove_fits(&ty, span, conversion, environment),
             Claim::Stated(condition) => self.prove_stated(span, condition, environment),
             Claim::Trusted(condition) => self.check_trusted(span, condition, environment),
-            Claim::Meets(_) => {}
+            Claim::Meets(_) | Claim::Nonzero(..) | Claim::Fits(_) => {}
+        }
+    }
+    /// Proves that an operation works for an argument, which is written somewhere or can be any
+    /// that fits what is known. It has no value if that takes too long to compute.
+    fn prove_operation(
+        &mut self,
+        ty: &ValueRef,
+        span: Span,
+        claim: Claim,
+        (argument, value): (Option<ExprId>, Option<ValueRef>),
+        environment: &Environment,
+    ) {
+        if let Claim::Fits(conversion) = claim {
+            let span = argument.map_or(span, |argument| self.span(argument));
+            self.prove_fits(ty, span, conversion, value.as_ref(), environment);
+        } else {
+            self.prove_nonzero(ty, span, value.as_ref(), environment);
+        }
+    }
+    fn number_in_value(&self, value: Option<&ValueRef>) -> Option<BigInt> {
+        match &*self.force(value?) {
+            Value::Number(number) => Some(number.clone()),
+            _ => None,
         }
     }
     fn prove_nonzero(
         &mut self,
         ty: &ValueRef,
         span: Span,
-        divisor: Option<ExprId>,
+        divisor: Option<&ValueRef>,
         environment: &Environment,
     ) {
-        let Some(divisor) = divisor else {
-            return self.note_later(span);
-        };
-        if let Some(number) = self.known_number(divisor, environment) {
+        if let Some(number) = self.number_in_value(divisor) {
             if number.sign() == Sign::NoSign {
                 self.report(DiagnosticKind::DivisionByZero, span);
             }
@@ -90,7 +216,12 @@ impl Checker<'_> {
         }
         let proof = self.find_proof(environment, |checker, terms| {
             let mut all = Vec::new();
-            let divisor = checker.number_of(terms, divisor, ty, environment, &mut all);
+            let divisor = checker.number(
+                terms,
+                divisor.cloned().ok_or(Stop::TooManySteps),
+                ty,
+                &mut all,
+            );
             all.push(Formula::equal(&divisor, &Linear::default()));
             Formula::All(all)
         });
@@ -101,6 +232,7 @@ impl Checker<'_> {
         source: &ValueRef,
         span: Span,
         conversion: ExprId,
+        argument: Option<&ValueRef>,
         environment: &Environment,
     ) {
         let at = self.at(conversion);
@@ -113,27 +245,20 @@ impl Checker<'_> {
         let fits = kind != Conversion::Exact
             || self.holds_all(&target, source)
             || self.is_same(&[Rc::clone(&target)], &[Rc::clone(source)]);
-        let whole = self.converted.get(&at).map(|types| Rc::clone(&types.to));
-        let constrained = whole.filter(|whole| matches!(**whole, Value::Where(_)));
-        if fits && constrained.is_none() {
-            return;
-        }
-        let Some(argument) = self.arguments.get(&at).copied() else {
-            return self.note_later(span);
-        };
-        let span = self.span(argument);
         if !fits {
             self.prove_in_range(source, &target, span, argument, environment);
         }
-        if let Some(constrained) = constrained
+        let whole = self.converted.get(&at).map(|types| Rc::clone(&types.to));
+        if let Some(whole) = whole
+            && matches!(*whole, Value::Where(_))
             && !self.has_failed()
         {
             let value = self.attempt(|checker| {
-                let argument = checker.evaluate(checker.at(argument), environment)?;
-                let converted = checker.convert_at(at, environment, &argument);
+                let argument = argument.ok_or(Stop::TooManySteps)?;
+                let converted = checker.convert_at(at, environment, argument);
                 converted.map(Rc::new)
             });
-            self.prove_meets(&constrained, span, value, environment);
+            self.prove_meets(&whole, span, value, environment);
         }
     }
     fn prove_in_range(
@@ -141,11 +266,11 @@ impl Checker<'_> {
         source: &ValueRef,
         target: &ValueRef,
         span: Span,
-        argument: ExprId,
+        argument: Option<&ValueRef>,
         environment: &Environment,
     ) {
         let ty = self.show(target);
-        if let Some(number) = self.known_number(argument, environment)
+        if let Some(number) = self.number_in_value(argument)
             && let Some(holds) = self.holds(target, &number)
         {
             if !holds {
@@ -158,7 +283,12 @@ impl Checker<'_> {
         }
         let proof = self.find_proof(environment, |checker, terms| {
             let mut all = Vec::new();
-            let number = checker.number_of(terms, argument, source, environment, &mut all);
+            let number = checker.number(
+                terms,
+                argument.cloned().ok_or(Stop::TooManySteps),
+                source,
+                &mut all,
+            );
             all.push(checker.outside(&number, target, true));
             Formula::All(all)
         });
@@ -199,14 +329,6 @@ impl Checker<'_> {
             Proof::Found => {}
             Proof::NotFound => self.report(problem, span),
             Proof::Later => self.note_later(span),
-        }
-    }
-    /// The number that an expression always gives, if the compiler can compute it.
-    fn known_number(&mut self, id: ExprId, environment: &Environment) -> Option<BigInt> {
-        let value = self.attempt(|checker| checker.evaluate(checker.at(id), environment))?;
-        match &*self.force(&value) {
-            Value::Number(number) => Some(number.clone()),
-            _ => None,
         }
     }
 }

@@ -50,7 +50,7 @@ impl Checker<'_> {
     }
     /// The conditions that a type has for a certain value, including those of the `type`s
     /// and other constrained types in it.
-    fn conditions_for(&mut self, ty: &ValueRef, value: &ValueRef) -> Vec<Lazy> {
+    pub(crate) fn conditions_for(&mut self, ty: &ValueRef, value: &ValueRef) -> Vec<Lazy> {
         let mut found = Vec::new();
         let mut ty = self.normal(ty);
         while self.step() {

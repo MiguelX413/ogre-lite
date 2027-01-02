@@ -810,7 +810,6 @@ fn blocks_have_the_type_of_their_end() {
 
 #[test]
 fn divisors_must_not_be_zero() {
-    let later = "the types here aren't checked yet";
     let zero = "this divides by zero";
     let possible = "this could divide by zero";
     assert_eq!(
@@ -828,7 +827,9 @@ fn divisors_must_not_be_zero() {
         ("n => n / (128 + 128)", (zero, "n / (128 + 128)")),
         ("n => { let d := 0; n / d }", (zero, "n / d")),
         ("n => 100 / n", (possible, "100 / n")),
-        ("(/)(1)", (later, "(/)")),
+        ("(/)(1)", (possible, "(/)")),
+        ("n => (/)(1)(n)", (possible, "(/)")),
+        ("n => (/)(n)(0)", (zero, "(/)")),
         ("n => n / f(1)", (possible, "n / f(1)")),
         ("n => n / forever(1)", (possible, "n / forever(1)")),
     ] {
@@ -878,7 +879,7 @@ fn int_has_every_whole_number() {
         "const f: Int -> Nat := n => n; const g: Int -> U8 := U8::from; const h: Int -> Int := n => n / 0;",
         &[
             ("this might not meet the condition of `Nat`", "n"),
-            ("the types here aren't checked yet", "U8::from"),
+            ("this number might not fit in `U8`", "U8::from"),
             ("this divides by zero", "n / 0"),
         ],
     );
@@ -955,7 +956,6 @@ fn integers_can_be_converted() {
 
 #[test]
 fn conversions_must_fit() {
-    let later = "the types here aren't checked yet";
     let range = "this number doesn't fit in `U8`";
     let possible = "this number might not fit in `U8`";
     for (function, problem) in [
@@ -963,7 +963,10 @@ fn conversions_must_fit() {
         ("{ let n: I8 := -1; U8::from(n) }", (range, "n")),
         ("(n: U24) => U8::from(n)", (possible, "n")),
         ("(n: I8) => U8::from(n)", (possible, "n")),
-        ("{ let f: U24 -> U8 := U8::from; f }", (later, "U8::from")),
+        (
+            "{ let f: U24 -> U8 := U8::from; f }",
+            (possible, "U8::from"),
+        ),
         (
             "U8::from(())",
             ("only integers can be converted, not `Unit`", "U8::from"),

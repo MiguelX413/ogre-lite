@@ -1625,3 +1625,68 @@ fn conditions_after_forall_can_be_about_values() {
         assert_eq!(found, [&message], "{source}");
     }
 }
+
+#[test]
+fn operations_can_be_functions_if_they_always_work() {
+    let known = "const NonZero := (d: U8) where d != 0;
+        const fold: (U8 -> NonZero -> U8) -> U8 := f => f(1)(2);";
+    for (ty, value) in [
+        ("U8 -> NonZero -> U8", "(/)"),
+        ("U8 -> (d: U8) where d > 3 -> U8", "(%)"),
+        ("NonZero -> NonZero -> U8", "(+)"),
+        ("NonZero -> U8", "(/)(100)"),
+        ("U8 -> NonZero -> U8", "n => (/)(n)"),
+        ("U8 -> U8", "n => (/)(n)(2)"),
+        ("U8", "fold((/))"),
+        // The first argument can say something about the second one.
+        ("(a: U8) -> (b: U8) where b > a -> U8", "(/)"),
+        ("(a: U8) where a > 2 -> (b: U8) where b >= a -> U8", "(/)"),
+        ("(n: U24) where n < 200 -> U8", "U8::from"),
+        ("(n: U8) where n > 3 -> NonZero", "NonZero::from"),
+        ("U8 -> U24", "U24::from"),
+        (
+            "U24 -> U8",
+            "n => if n < 9 then { let c: U24 -> U8 := _ => U8::from(n); c(n) } else 0",
+        ),
+    ] {
+        let source = format!("{known} const a: {ty} := {value};");
+        assert_eq!(problems(&source), [], "{source}");
+    }
+    let zero = "this could divide by zero";
+    for (ty, value, message) in [
+        // The argument that is there needs its own proof.
+        (
+            "U24 -> NonZero -> U8",
+            "n => (/)(U8::from(n))",
+            "this number might not fit in `U8`",
+        ),
+        ("U8 -> U8 -> U8", "(/)", zero),
+        ("U8 -> U8", "(%)(1)", zero),
+        ("U8 -> (d: U8) where d < 3 -> U8", "(/)", zero),
+        ("(a: U8) -> (b: U8) where b >= a -> U8", "(/)", zero),
+        ("U8 -> U8", "x => { let f := (/); f(x)(2) }", zero),
+        ("U8", "(/)(1)(0)", "this divides by zero"),
+        (
+            "(n: U24) where n < 300 -> U8",
+            "U8::from",
+            "this number might not fit in `U8`",
+        ),
+        (
+            "U8 -> NonZero",
+            "NonZero::from",
+            "this might not meet the condition of `NonZero`",
+        ),
+        (
+            "U8 -> NonZero -> U16",
+            "(/)",
+            "expected `U8 -> U8 -> U16`, found `U8 -> U8 -> U8`",
+        ),
+    ] {
+        let source = format!("{known} const a: {ty} := {value};");
+        let found = problems(&source);
+        assert!(
+            found.len() == 1 && found[0].0 == message,
+            "{source}: {found:?}"
+        );
+    }
+}

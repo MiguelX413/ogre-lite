@@ -78,11 +78,17 @@ impl Checker<'_> {
                 self.match_value(*callee, *argument, expected);
                 self.require_layout(expected, id);
             }
+            ExprKind::Call { callee, .. } if self.is_operator(*callee) => {
+                self.check_as_closure(id, expected);
+            }
             ExprKind::Call { callee, argument } => {
                 let found = self.call(*callee, *argument, Some(expected));
                 let found = self.inferred(id, found);
                 self.require_layout(&found, id);
                 self.expect(expected, &found, self.span(id));
+            }
+            ExprKind::Operator { .. } | ExprKind::Associated { .. } => {
+                self.check_as_closure(id, expected);
             }
             _ => {
                 let found = self.infer(id);
@@ -315,6 +321,10 @@ impl Checker<'_> {
     fn is_match(&self, id: ExprId) -> bool {
         let id = self.without_parentheses(id);
         matches!(self.kind(self.at(id)), ExprKind::Match { .. })
+    }
+    fn is_operator(&self, id: ExprId) -> bool {
+        let id = self.without_parentheses(id);
+        matches!(self.kind(self.at(id)), ExprKind::Operator { .. })
     }
     /// Checks `match { ... }(value)`. The type of the value comes first, since its conditions
     /// can rule out some cases.
