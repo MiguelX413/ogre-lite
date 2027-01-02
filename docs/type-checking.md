@@ -325,7 +325,10 @@ type Range := (low: U8) × (high: (high: U8) where high >= low);
 - An argument can be generic if its type is stated: `(f: ∀T. T -> T) => (f(5), f(()))`.
 - The type after `∀T where T is Ord.` can use the operations of `Ord` too, as in
   `(a: T) -> (b: T) -> (m: T) where b <= m`.
-- `∀` can have conditions on values, which every use must meet and the function can rely on:
+- A condition about classes can only ask for them, alone or with `&&`. `∀T where !(T is Eq).` and
+  `∀T where T is Eq || T is Num.` are errors, so a new instance never makes a use wrong. The same goes
+  for classes and instances.
+- `∀` can also have conditions on values, which every use must meet and the function can rely on:
 
   ```ogre
   const share: ∀(n: Nat) where n != 0. U(n) -> Nat := _ => 100 / n;
@@ -515,8 +518,6 @@ The compiler never runs actions, so their results can't be used in types.
 
 ## Not checked yet
 
-- Conditions in `∀` that are about classes but don't only ask for some, as in `∀T where !(T is Eq).`
-- Numbers with a fraction, strings and characters.
-
-A declaration that uses one of these gets the warning `not-checked` at the first such place. The
-rest of it is still checked, unless its stated type is what isn't supported.
+Numbers with a fraction, strings and characters aren't supported yet. A declaration that uses one of
+them gets the warning `not-checked` at the first such place. The rest of it is still checked, unless
+its stated type is what isn't supported.

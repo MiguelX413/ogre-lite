@@ -401,10 +401,10 @@ fn names_show_what_they_stand_for() {
 fn unsupported_declarations_are_reported_once() {
     let message = "the types here aren't checked yet";
     assert_problems(
-        "const same: ∀T where !(T is Eq). T -> U24 := _ => 1; const a: U24 := same(1);
-        const b: U24 := ();",
+        r#"const same: U("a") -> U24 := _ => 1; const a: U24 := same(1);
+        const b: U24 := ();"#,
         &[
-            (message, "!(T is Eq)"),
+            (message, r#""a""#),
             (message, "same"),
             ("expected `U24`, found `Unit`", "()"),
         ],
@@ -416,6 +416,42 @@ fn unsupported_declarations_are_reported_once() {
         const a: U8 := g(U8::from(1)); const h: ∀T where T is Size. T -> U8 := _ => f(T::size);",
         &[(message, "g(U8::from(1))"), ("expected `U8`, found `U(T::size)`", "f(T::size)")],
     );
+}
+
+#[test]
+fn conditions_can_only_ask_for_classes() {
+    let message = "a condition about classes can only ask for them, as in `T is Eq && T is Num`";
+    for condition in [
+        "!(T is Eq)",
+        "T is Eq || T is Num",
+        "(T is Eq) == true",
+        "if T is Eq then true else false",
+    ] {
+        // Uses cause no further problems.
+        for source in [
+            "const f: ∀T where ({}). T -> U8 := _ => 1; const a: U8 := f(5);",
+            "const f: ∀T where T is Ord && ({}). T -> U8 := _ => 1; const a: U8 := f(());",
+            "class Size: (T: $) where ({}) -> $ := T => (size: T);
+            instance Size(U8) := (size := 1); const a: U8 := U8::size;",
+            "type Box: $ -> $ := T => (value: T);
+            instance ∀T where ({}). Eq(Box(T)) := ((==) := _ => _ => true);",
+        ] {
+            assert_problems(&source.replace("{}", condition), &[(message, condition)]);
+        }
+    }
+    assert_problems(
+        "const f: ∀(n: Nat) where n > 0 || U(n) is Eq. U(n) -> U8 := _ => 1;",
+        &[(message, "n > 0 || U(n) is Eq")],
+    );
+    for source in [
+        // The resolver reports the name.
+        "const f: ∀T where !(T is missing). T -> U8 := _ => 1;",
+        "const f: ∀T where (T is Eq && (T is Num)). T -> U8 := _ => 1;",
+        "const f: ∀(n: Nat) where n > 0 && U(n) is Eq. U(n) -> U8 := _ => 1;",
+        "const Byte := (n: U8) where !(U8 is Monoid) || n > 1; class Monoid: $ -> $ := T => (empty: T);",
+    ] {
+        assert_problems(source, &[]);
+    }
 }
 
 #[test]

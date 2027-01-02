@@ -196,7 +196,8 @@ impl Checker<'_> {
         for condition in &conditions {
             match self.constraints(*condition, &inner)? {
                 Some(found) => constraints.extend(found),
-                None => return Ok(Rc::new(Value::Later)),
+                // This was reported at the condition.
+                None => return Ok(Rc::new(Value::Unknown)),
             }
         }
         let shown = self.evaluate(body, &inner)?;

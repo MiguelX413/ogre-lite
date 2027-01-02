@@ -125,7 +125,8 @@ impl<'a> Checker<'a> {
             conditions: Vec::new(),
         }
     }
-    /// Checks the conditions after `where`, and assumes them. Only classes are supported yet.
+    /// Checks the conditions after `where` that mention classes, and assumes them. They can only
+    /// ask for classes, so that a new instance never makes a use wrong.
     pub(crate) fn check_conditions(&mut self, conditions: &[Location]) {
         for condition in conditions {
             self.check(condition.id, &boolean_type());
@@ -133,7 +134,12 @@ impl<'a> Checker<'a> {
             if let Ok(Some(constraints)) = self.constraints(*condition, &environment) {
                 self.assume(constraints);
             } else if !self.has_failed() {
-                self.note_later(self.span(condition.id));
+                let span = self.span(condition.id);
+                if matches!(self.kind(*condition), ExprKind::Is { .. }) {
+                    self.note_later(span);
+                } else {
+                    self.report(DiagnosticKind::ClassCondition, span);
+                }
             }
         }
     }

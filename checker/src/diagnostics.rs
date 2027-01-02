@@ -51,6 +51,8 @@ pub enum DiagnosticKind {
     ClassContents,
     /// Something other than a class after `is` or `instance`.
     NotAClass,
+    /// A condition after `∀` does something else with a class than asking for it.
+    ClassCondition,
     /// A type doesn't have an instance that it needs.
     NoInstance {
         ty: String,
@@ -187,6 +189,9 @@ impl DiagnosticKind {
             Self::CircularClass => "a class can't require itself, even through another class",
             Self::ClassContents => "a class must give a product whose parts all have names",
             Self::NotAClass => "this isn't a class that is only missing its type",
+            Self::ClassCondition => {
+                "a condition about classes can only ask for them, as in `T is Eq && T is Num`"
+            }
             Self::OverlappingInstance => {
                 "another instance could be for the same type, and there can only be one"
             }
