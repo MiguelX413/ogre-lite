@@ -140,7 +140,8 @@ const fits: U24 -> U24 -> Bool := n => size => n != 0 && size / n > 1;
 # An operator in parentheses is an ordinary function: (+)(2)(3) is 2 + 3.
 
 # A class is a function from a type to a product of operations. The standard file has
-# `Add` (`+` and `zero`), `Sub`, `Mul` (`*` and `one`), `Num` (all three), `Eq` and `Ord`.
+# `Add` (`+` and `zero`), `Sub`, `Mul` (`*` and `one`), `Num` (all three),
+# `Div` (`/` and `%`), `Eq` and `Ord`.
 class Default: $ -> $ := T => (default: T);
 instance Default(U24) := (
     default := 42

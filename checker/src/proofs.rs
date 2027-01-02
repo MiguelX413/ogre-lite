@@ -3,6 +3,7 @@
 use crate::arithmetic::{Formula, Linear};
 use crate::conversions::Conversion;
 use crate::declarations::Checker;
+use crate::dependent::Dependent;
 use crate::diagnostics::DiagnosticKind;
 use crate::evaluate::{Stop, variable};
 use crate::facts::Proof;
@@ -10,8 +11,9 @@ use crate::infer::function;
 use crate::members::Target;
 use crate::numbers::ObligationKind;
 use crate::operators::truth;
+use crate::supplied::operator_name;
 use crate::value::{Environment, Lazy, Value, ValueRef};
-use ast::{ExprId, ExprKind};
+use ast::{ExprId, ExprKind, Operator};
 use num_bigint::{BigInt, Sign};
 use std::rc::Rc;
 use syntax::Span;
@@ -87,7 +89,7 @@ impl Checker<'_> {
     /// A function type without the conditions of its first arguments, with the type of the last
     /// one of those, and what is known about the others. This is `None` if there are no
     /// conditions, or if it can't be written like that.
-    fn without_conditions(
+    pub(crate) fn without_conditions(
         &mut self,
         ty: &ValueRef,
         count: usize,
@@ -147,6 +149,9 @@ impl Checker<'_> {
         let ty = self.unconstrained(given);
         // Other types can't be used here, which is checked separately.
         if !ty.has_numbers() {
+            if let Claim::Nonzero(operator, right) = claim {
+                self.prove_division(given, span, operator, right, environment);
+            }
             return;
         }
         // Without an argument, this is about any that the type allows.
@@ -176,6 +181,65 @@ impl Checker<'_> {
             Claim::Stated(condition) => self.prove_stated(span, condition, environment),
             Claim::Trusted(condition) => self.check_trusted(span, condition, environment),
             Claim::Meets(_) | Claim::Nonzero(..) | Claim::Fits(_) => {}
+        }
+    }
+    /// Proves that the sides of an operator meet the conditions of the operation that a class
+    /// has for it. Those that aren't written can be anything that the type allows.
+    fn prove_division(
+        &mut self,
+        given: &ValueRef,
+        span: Span,
+        operator: ExprId,
+        right: Option<ExprId>,
+        environment: &Environment,
+    ) {
+        let at = self.at(operator);
+        let (left, name) = match self.kind(at) {
+            ExprKind::Binary { op, left, .. } => (Some(*left), Operator::Binary(*op)),
+            ExprKind::Operator { op, .. } => (None, *op),
+            _ => return,
+        };
+        let constraint = self.operand_at(at, environment).ok();
+        let operation = constraint
+            .and_then(|operand| operand.constraint)
+            .and_then(|constraint| self.operation(&constraint, operator_name(name), span));
+        let Some(operation) = operation else {
+            // Without a type, something else is reported.
+            if !matches!(*self.normal(given), Value::Unknown | Value::Meta(_)) {
+                self.note_later(span);
+            }
+            return;
+        };
+        let right = right.or_else(|| self.arguments.get(&at).copied());
+        let mut ty = self.normal(&operation.ty);
+        let mut known = environment.clone();
+        for (side, is_right) in [(left, false), (right, true)] {
+            let (value, span) = if let Some(side) = side {
+                let side = self.at(side);
+                let value = self.attempt(|checker| checker.evaluate(side, environment));
+                (value, self.span(side.id))
+            } else {
+                let value = self.fixed(at);
+                if is_right {
+                    for condition in self.conditions_for(given, &value) {
+                        known = known.given(condition, true);
+                    }
+                }
+                (Some(value), span)
+            };
+            let (Value::Function { parameter, .. } | Value::Dependent(Dependent { parameter, .. })) =
+                &*ty
+            else {
+                return;
+            };
+            if matches!(*self.normal(parameter), Value::Where(_)) {
+                self.prove_meets(parameter, span, value.clone(), &known);
+            }
+            let value = value.unwrap_or_else(|| Rc::new(Value::Later));
+            let Some(result) = self.result_of(&ty, &value) else {
+                return;
+            };
+            ty = self.normal(&result);
         }
     }
     /// Proves that an operation works for an argument, which is written somewhere or can be any

@@ -23,8 +23,8 @@ enum Role {
     Fixed,
     /// `>>=`, which always uses the standard `Monad`.
     Joins,
-    /// This isn't supported yet.
-    Later,
+    /// `T -> T -> T`, where the arguments can have conditions.
+    Divides,
 }
 
 const OPERATORS: [(Operator, &str); 20] = [
@@ -74,7 +74,7 @@ fn role(operator: Operator) -> Role {
         Operator::Comparison(_) | Operator::Binary(BinaryOp::AndAnd | BinaryOp::OrOr) => {
             Role::Fixed
         }
-        Operator::Binary(BinaryOp::Slash | BinaryOp::Percent) => Role::Later,
+        Operator::Binary(BinaryOp::Slash | BinaryOp::Percent) => Role::Divides,
         Operator::Binary(BinaryOp::Bind) => Role::Joins,
         Operator::Binary(_) => Role::Computes,
     }
@@ -194,8 +194,9 @@ impl Checker<'_> {
                 continue;
             };
             let span = self.class_part(class, index);
-            let result = match role(*operator) {
-                Role::Computes => Rc::clone(subject),
+            let role = role(*operator);
+            let result = match role {
+                Role::Computes | Role::Divides => Rc::clone(subject),
                 Role::Compares => boolean_type(),
                 Role::Fixed => {
                     let name = (*name).to_owned();
@@ -203,13 +204,13 @@ impl Checker<'_> {
                     continue;
                 }
                 Role::Joins => continue,
-                Role::Later => {
-                    self.note_later(span);
-                    continue;
-                }
             };
             let expected = function(Rc::clone(subject), function(Rc::clone(subject), result));
-            if !self.is_same(&[Rc::clone(&expected)], &[Rc::clone(&part.ty)]) {
+            let plain = (role == Role::Divides).then(|| self.without_conditions(&part.ty, 2));
+            let plain = plain
+                .flatten()
+                .map_or(Rc::clone(&part.ty), |(plain, ..)| plain);
+            if !self.is_same(&[Rc::clone(&expected)], &[plain]) {
                 let kind = DiagnosticKind::Mismatch {
                     expected: self.show(&expected),
                     found: self.show(&part.ty),

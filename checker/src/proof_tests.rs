@@ -1690,3 +1690,71 @@ fn operations_can_be_functions_if_they_always_work() {
         );
     }
 }
+
+/// Classes with `/` or `%`, where the divisor can have a condition or not.
+const DIVISION: &str = "
+    const halve: ∀T where T is Div. T -> (b: T) where b != T::zero -> T := a => b => a / b;
+    const safe: ∀T where T is Div. T -> T -> Option(T) := a => b =>
+        if b == T::zero then Option::none() else Option::some(a % b);
+    const fn: ∀T where T is Div. T -> (b: T) where b != T::zero -> T := (/);
+    const one: U8 := halve(8)(2);
+    const size: U(halve(8)(2)) := 7;
+    type Meters := U8;
+    instance Add(Meters); instance Sub(Meters); instance Mul(Meters); instance Num(Meters); instance Eq(Meters);
+    instance Div(Meters);
+    const m: Meters -> Meters := a => a / Meters::new(2);
+    class Over: $ -> $ := T => ((/): T -> T -> T);
+    type Path := U8;
+    instance Over(Path) := ((/) := a => b => a);
+    const join: Path -> Path -> Path := a => b => a / b;
+    class Cut: $ -> $ := T => (size: T -> Nat) × ((%): (a: T) -> (b: T) where T::size(b) < T::size(a) -> T);
+    const cut: ∀T where T is Cut. (a: T) -> (b: T) where T::size(b) < T::size(a) -> T := a => b => a % b;";
+
+#[test]
+fn classes_say_which_divisors_work() {
+    assert_eq!(problems(DIVISION), []);
+    let condition = |ty: &str| format!("(b: {ty}) where b != T::zero");
+    let unsure = |ty: &str| format!("this might not meet the condition of `{ty}`");
+    for (source, message) in [
+        (
+            "const a: ∀T where T is Div. T -> T -> T := a => b => a / b;",
+            unsure(&condition("T")),
+        ),
+        (
+            "const a: ∀T where T is Div. T -> T -> T := (%);",
+            unsure(&condition("T")),
+        ),
+        (
+            "const a: Meters -> Meters -> Meters := a => b => a / b;",
+            unsure(&condition("Meters")),
+        ),
+        (
+            "const a: Meters -> Meters := a => a / Meters::zero;",
+            format!("this doesn't meet the condition of `{}`", condition("Meters")),
+        ),
+        // The condition can be about both sides.
+        (
+            "const a: ∀T where T is Cut. T -> T -> T := a => b => a % b;",
+            unsure("(b: T) where T::size(b) < T::size(a)"),
+        ),
+        (
+            "const a: ∀T where T is Num. T -> T -> T := a => b => a / b;",
+            "`T` has no instance of `Div`".to_owned(),
+        ),
+        // An instance can't work for fewer divisors than its class says.
+        (
+            "type M := U8; instance Add(M); instance Sub(M); instance Mul(M); instance Num(M); instance Eq(M);
+            instance Div(M) := ((/) := M::new(a) => M::new(b) => M::new(a / (b - 1)), (%) := a => _ => a);",
+            "this could divide by zero".to_owned(),
+        ),
+        (
+            "class Wrong: $ -> $ := T => ((/): T -> U8 -> T);",
+            "expected `T -> T -> T`, found `T -> U8 -> T`".to_owned(),
+        ),
+    ] {
+        let source = format!("{DIVISION} {source}");
+        let found = problems(&source);
+        let found: Vec<_> = found.iter().map(|(message, _)| message).collect();
+        assert_eq!(found, [&message], "{source}");
+    }
+}

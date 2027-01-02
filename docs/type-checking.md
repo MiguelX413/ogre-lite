@@ -426,8 +426,16 @@ that the type has:
 - `+` uses the class with `(+)`, `==` and `!=` the one with `(==)`, and `<`, `<=`, `>` and `>=`
   the one with `(<=)`. If the type has several, it's an error.
 - In a class for `T`, `(==)` and `(<=)` have the type `T -> T -> Bool`, and other operators
-  `T -> T -> T`. A class can't have `(!=)`, `(<)`, `(>)`, `(>=)`, `(&&)` or `(||)`, and `(/)`
-  and `(%)` aren't checked yet.
+  `T -> T -> T`. A class can't have `(!=)`, `(<)`, `(>)`, `(>=)`, `(&&)` or `(||)`.
+- The sides of `/` and `%` can have conditions in the class. `a / b` then needs a proof of them, like
+  a call. In the standard file, `Div` has such a condition, and its instances include all integers:
+
+  ```ogre
+  const ratio: ∀T where T is Div. T -> (b: T) where b != T::zero -> T := a => b => a / b;
+  const rest: ∀T where T is Div. T -> T -> Option(T) :=
+      a => b => if b == T::zero then Option::none() else Option::some(a % b);
+  ```
+
 - Numbers always use the operators of the compiler. A type with conditions, such as `Nat`, has the
   instances of the type under them.
 - `-x`, `+x` and `~x` only work on numbers.
@@ -508,7 +516,6 @@ The compiler never runs actions, so their results can't be used in types.
 ## Not checked yet
 
 - Conditions in `∀` that are about classes but don't only ask for some, as in `∀T where !(T is Eq).`
-- `(/)` and `(%)` in a class.
 - Numbers with a fraction, strings and characters.
 
 A declaration that uses one of these gets the warning `not-checked` at the first such place. The

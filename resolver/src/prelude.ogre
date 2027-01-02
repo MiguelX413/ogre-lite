@@ -39,6 +39,10 @@ class Mul: $ -> $ := T => ((*): T -> T -> T) × (one: T);
 /// Types that work like numbers.
 class Num: (T: $) where T is Add && T is Sub && T is Mul -> $ := _ => Unit;
 
+/// Types with `/` and `%`. Neither works for a divisor that is `zero`.
+class Div: (T: $) where T is Num && T is Eq -> $ :=
+    T => ((/): T -> (b: T) where b != T::zero -> T) × ((%): T -> (b: T) where b != T::zero -> T);
+
 /// Types with `==`. `a != b` always means `!(a == b)`. Products and sums have it if all their
 /// parts do. They are equal if they have the same case and all their parts are equal.
 ///
@@ -89,6 +93,10 @@ instance ∀(n: Nat). Eq(U(n)) := (
 instance ∀(n: Nat). Ord(U(n)) := (
     (<=) := (<=)
 );
+instance ∀(n: Nat). Div(U(n)) := (
+    (/) := (/),
+    (%) := (%),
+);
 
 instance ∀(n: Nat). Add(I(n)) := (
     (+) := (+),
@@ -108,6 +116,10 @@ instance ∀(n: Nat). Eq(I(n)) := (
 instance ∀(n: Nat). Ord(I(n)) := (
     (<=) := (<=)
 );
+instance ∀(n: Nat). Div(I(n)) := (
+    (/) := (/),
+    (%) := (%),
+);
 
 instance Add(Int) := (
     (+) := (+),
@@ -126,6 +138,10 @@ instance Eq(Int) := (
 );
 instance Ord(Int) := (
     (<=) := (<=)
+);
+instance Div(Int) := (
+    (/) := (/),
+    (%) := (%),
 );
 
 instance Eq(Unit) := (

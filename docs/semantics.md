@@ -126,9 +126,9 @@ checking](type-checking.md) lists what the compiler checks so far.
   `∀T where T is Num. T -> T -> T`.
 - `T::zero` reaches a member. If several classes of `T` have one, name the class:
   `Add(T)::zero`.
-- The standard file has the classes `Add`, `Sub`, `Mul`, `Num`, `Eq` and `Ord`, with instances
-  for integers. `+` on any other type uses the instance of a class that has `(+)`, and so on
-  for the other operators. `&&`, `||` and `!` only work on `Bool`.
+- The standard file has the classes `Add`, `Sub`, `Mul`, `Num`, `Div`, `Eq` and `Ord`, with
+  instances for integers. `+` on any other type uses the instance of a class that has `(+)`, and so
+  on for the other operators. `&&`, `||` and `!` only work on `Bool`.
 - Products and sums have `Eq` and `Ord` if all their parts do, and can't have other instances of
   them. Products are compared part by part, and the first part that differs decides. In a sum,
   earlier cases come first. `Option` takes over both, so `none` comes before `some`.
