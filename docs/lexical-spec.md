@@ -36,7 +36,7 @@ These positions are byte offsets from the start of the token.
 The keywords are:
 
 ```text
-if then else match loop let const type class ret where is
+if then else match let const type class ret where is
 claim trust cardinality bytes bits instance
 ```
 

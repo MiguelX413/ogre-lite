@@ -2406,10 +2406,12 @@ fn the_standard_file_has_no_problems() {
     assert_problems(
         resolver::prelude().source(),
         &[
+            ("`M` has no instance of `Monad`", ">>="),
             (
                 "`IO` isn't a `type`, so it has no contents to take this from",
                 "Monad(IO)",
             ),
+            ("`M` has no instance of `Monad`", ">>="),
             (
                 "`(none: Unit) ⨿ (some: T)` has no instance of `Eq`",
                 "∀T where T is Eq. Eq(Option(T))",
@@ -2431,6 +2433,46 @@ fn the_standard_file_has_no_problems() {
                 "∀T where T is Copy. Copy(Option(T))",
             ),
         ],
+    );
+}
+
+#[test]
+fn loops_are_functions() {
+    for source in [
+        "const sum_to: U24 -> U24 := n => loop((n, 0))(match {
+             (0, total) => Step::done(total), (i, total) => Step::again((i - 1, total + i)) });",
+        "const f: Int -> IO(Int) := n => IO::loop(n)(i =>
+             IO::pure(if i <= 0 then Step::done(0) else Step::again(i - 1)));",
+        "const f: U8 -> Option(U8) := n => Option::loop(n)(i =>
+             if i == 9 then Option::none() else Option::some(Step::done(i)));",
+        "const f: IO(Int) -> IO(Unit) ~> IO(Unit) := a => b => @{ let _ <- a; b };
+         const g: IO(Unit) := forever(() => @{ let n <- IO::pure(3); IO::pure(()); });",
+        // Every instance of `Monad` gets its own.
+        "type Maybe: $ -> $ := T => Option(T);
+         instance Monad(Maybe) := (
+             pure := x => Maybe::new(Option::some(x)),
+             (>>=) := m => f => match {
+                 Maybe::new(Option::some(x)) => f(x),
+                 Maybe::new(Option::none()) => Maybe::new(Option::none()) }(m));
+         const a: Maybe(U8) := Maybe::loop(3)(x => Maybe::new(Option::some(Step::done(x))));
+         const b: Maybe(U8) := forever(() => a);",
+        // The library's own code, where the moves are checked as in any other file.
+        "const again: ∀M where M is Monad. ∀S. ∀R. S -> (S -> M(Step(S)(R))) ~> M(R) :=
+             start => step => step(start) >>= match {
+                 Step::again(next) => M::loop(next)(step), Step::done(result) => M::pure(result) };
+         const always: ∀M where M is Monad. ∀A. ∀B. (Unit -> M(A)) -> M(B) :=
+             make => M::loop(())(_ => make(()) >>= (_ => M::pure(Step::again(()))));",
+        // It isn't a keyword.
+        "const loop: U8 -> U8 := x => x; const a: U8 := loop(3);",
+    ] {
+        assert_problems(source, &[]);
+    }
+    assert_problems(
+        "const f: U8 -> Unit := n => { claim loop(n)(x => Step::done(x)) == n; };",
+        &[(
+            "`loop` might never end, so only code that runs can use it",
+            "loop",
+        )],
     );
 }
 

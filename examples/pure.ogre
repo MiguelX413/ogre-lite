@@ -233,6 +233,15 @@ const matched: U24 := match {
 }(5);
 
 
+# --- Loops are functions. ---
+# `loop` calls the function with the start value, and then with whatever follows `again`.
+
+const sum_to: U24 -> U24 := n => loop((n, 0))(match {
+    (0, total) => Step::done(total),
+    (i, total) => Step::again((i - 1, total + i)),
+});
+
+
 # --- Passing or returning a value gives it away. ---
 # After that, it can't be used again. `&x` lets a function look at `x` without taking it, and so
 # does a comparison. Types with `Copy`, such as U24 and Bool, are copied instead.

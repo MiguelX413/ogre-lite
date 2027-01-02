@@ -181,7 +181,7 @@
         },
         {
           "name": "keyword.control.ogre",
-          "match": "\\b(if|then|else|match|ret|loop)\\b"
+          "match": "\\b(if|then|else|match|ret)\\b"
         },
         {
           "name": "keyword.other.ogre",

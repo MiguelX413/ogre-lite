@@ -135,7 +135,6 @@ pub enum Keyword {
     Then,
     Else,
     Match,
-    Loop,
     Let,
     Type,
     Class,
@@ -152,12 +151,11 @@ pub enum Keyword {
 }
 
 impl Keyword {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 17] = [
         Self::If,
         Self::Then,
         Self::Else,
         Self::Match,
-        Self::Loop,
         Self::Let,
         Self::Type,
         Self::Class,

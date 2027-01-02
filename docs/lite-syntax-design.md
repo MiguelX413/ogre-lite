@@ -38,7 +38,7 @@ all share one namespace.
 ordinary name.
 
 The keywords are `const`, `type`, `class`, `instance`, `where`, `is`, `let`, `ret`, `if`,
-`then`, `else`, `match`, `claim` and `trust`. `loop`, `cardinality`, `bytes` and `bits` are reserved.
+`then`, `else`, `match`, `claim` and `trust`. `cardinality`, `bytes` and `bits` are reserved.
 `fun` and `fn` are ordinary names, and so is `Bool`, which comes from the
 [standard file](name-resolution.md#the-standard-file).
 

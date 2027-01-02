@@ -14,10 +14,29 @@ type Option: $ -> $ := T => (none: Unit) ⨿ (some: T);
 /// `type List: $ -> $ := T => (empty: Unit) ⨿ (more: T × Box(List(T)));`.
 type Box: $ -> $ := T => T;
 
+/// What a loop does next: start again with another value, or stop with a result.
+type Step: $ -> $ -> $ := S => R => (again: S) ⨿ (done: R);
+
+/// Calls `step` with `start`, and then with whatever follows `again`, until it returns `done`. However
+/// long that takes, it needs no more memory.
+const loop: ∀S. ∀R. S -> (S -> Step(S)(R)) ~> R := start => step => match {
+    Step::again(next) => loop(next)(step),
+    Step::done(result) => result,
+}(step(start));
+
 /// Types whose actions `@{ }` can join. `pure` gives a value without doing anything, and
 /// `>>=` passes the result of an action to a function that returns the next one.
-class Monad: ($ -> $) -> $ :=
-    M => (pure: ∀A. A -> M(A)) × ((>>=): ∀A. ∀B. M(A) -> (A ~> M(B)) ~> M(B));
+///
+/// `loop` is the same as the function with that name, for a `step` that returns an action.
+class Monad: ($ -> $) -> $ := M =>
+    (pure: ∀A. A -> M(A))
+    × ((>>=): ∀A. ∀B. M(A) -> (A ~> M(B)) ~> M(B))
+    × (
+        loop: ∀S. ∀R. S -> (S -> M(Step(S)(R))) ~> M(R) := start => step => step(start) >>= match {
+            Step::again(next) => M::loop(next)(step),
+            Step::done(result) => M::pure(result),
+        }
+    );
 
 # Joining stops at the first `none`.
 instance Monad(Option) := (
@@ -30,6 +49,10 @@ instance Monad(Option) := (
 
 # The compiler joins these.
 instance Monad(IO);
+
+/// Repeats the action that `make` returns, without an end. An `Option` ends at the first `none`.
+const forever: ∀M where M is Monad. ∀A. ∀B. (Unit -> M(A)) -> M(B) :=
+    make => M::loop(())(_ => make(()) >>= (_ => M::pure(Step::again(()))));
 
 /// Types with `+`. Adding `zero` changes nothing.
 class Add: $ -> $ := T => ((+): T -> T ~> T) × (zero: T);

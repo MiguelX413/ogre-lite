@@ -96,7 +96,6 @@ fn keywords_are_exact_and_lowercase() {
         Keyword::Then,
         Keyword::Else,
         Keyword::Match,
-        Keyword::Loop,
         Keyword::Let,
         Keyword::Type,
         Keyword::Class,

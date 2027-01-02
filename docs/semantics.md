@@ -15,9 +15,9 @@ checking](type-checking.md) lists what the compiler checks so far.
 - A name defined at the top of a file is visible in the whole file. A `let` name is visible
   after its definition, and can hide an earlier name.
 - The names in a leading `∀T.` are also visible in the value of the binding.
-- The [standard file](../resolver/src/prelude.ogre) defines `Bool`, `true`, `false`, `Option`, `Box`,
-  and classes such as `Num` and `Monad` for every program. A file's own definition hides the
-  standard one, but syntax such as `if` and `@{ }` still uses the standard one.
+- The [standard file](../resolver/src/prelude.ogre) defines `Bool`, `true`, `false`, `Option`, `Box`, `Step`,
+  `loop`, `forever`, and classes such as `Num` and `Monad` for every program. A file's own definition
+  hides the standard one, but syntax such as `if` and `@{ }` still uses the standard one.
 - Two declarations in a file can't share a name, and neither can two parts of one pattern.
   `U24` and similar names can't be defined again.
 - A `let` name or closure argument that nothing uses is a warning, unless it starts with
@@ -66,6 +66,23 @@ checking](type-checking.md) lists what the compiler checks so far.
 - Integers of different types only mix after a conversion. `U8::from(n)` needs a proof that
   `n` fits, `U8::wrapping_from(n)` keeps the lowest bits, and `U8::checked_from(n)` gives an
   `Option(U8)`.
+
+## Loops
+
+- `loop(start)(step)` calls `step` with `start`. If that returns `Step::again(next)`, it calls `step` with
+  `next`, and so on. `Step::done(result)` ends the loop with that result.
+
+  ```ogre
+  const sum_to: U24 -> U24 := n => loop((n, 0))(match {
+      (0, total) => Step::done(total),
+      (i, total) => Step::again((i - 1, total + i)),
+  });
+  ```
+- A loop can go on for as long as it has to, while a function that calls itself can run out of memory for
+  its calls.
+- `loop` is an ordinary function, so nothing changes while it runs. Each round gets its values from the
+  one before.
+- Nothing shows that a loop ends, so proofs and conditions can't use one.
 
 ## Products
 
@@ -277,12 +294,21 @@ const add_zero: ∀T where T is Add. T -> T := x => T::zero + x;
   warning.
 - A plain block inside `@{ }` is pure and can't use `<-` or `ret`.
 - With `Option`, a step that is `none` ends the block with `none`.
+- `M::loop(start)(step)` is a [loop](#loops) whose `step` returns an action. `forever(make)` repeats the
+  action that `make` returns without an end:
+
+  ```ogre
+  const count: Int -> IO(Int) := n => IO::loop((n, 0))((left, total) => @{
+      ret if left <= 0 then Step::done(total) else Step::again((left - 1, total + 1));
+  });
+  const spin: IO(Unit) := forever(() => IO::pure(()));
+  ```
 - Running a program runs its constant `main: IO(Unit)`.
 
 ```ogre
 class Monad: ($ -> $) -> $ := M =>
     (pure: ∀A. A -> M(A))
-    × ((>>=): ∀A. ∀B. M(A) -> (A ~> M(B)) ~> M(B));
+    × ((>>=): ∀A. ∀B. M(A) -> (A ~> M(B)) ~> M(B));    # and `loop`, which follows from these
 
 instance Monad(Option) := (
     pure := x => Option::some(x),

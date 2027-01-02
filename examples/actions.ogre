@@ -115,6 +115,12 @@ const run_twice: ∀M where M is Monad. (Unit -> M(Unit)) -> M(Unit) := make => 
     make()
 };
 
+# `forever` is in the standard file, like `IO::loop` for actions that stop at some point.
+const repeat_lines: IO(Unit) := forever(() => @{
+    let line <- read_line;
+    print(line);
+});
+
 
 # --- Running a program runs `main`. ---
 

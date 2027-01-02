@@ -76,7 +76,6 @@ impl Display for Keyword {
             Self::Then => write!(f, "then"),
             Self::Else => write!(f, "else"),
             Self::Match => write!(f, "match"),
-            Self::Loop => write!(f, "loop"),
             Self::Let => write!(f, "let"),
             Self::Type => write!(f, "type"),
             Self::Class => write!(f, "class"),
