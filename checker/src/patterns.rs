@@ -125,6 +125,9 @@ impl Checker<'_> {
                     self.members.get(&at.sibling(*callee)),
                     Some(Target::Case(_))
                 );
+                if borrowed.is_none() {
+                    self.note_taken_apart(id, ty, !is_case);
+                }
                 let value = value.map(|value| self.without_promise(value));
                 let value = match value.as_deref() {
                     Some(Value::Case { contents, .. }) if is_case => Some(Rc::clone(contents)),

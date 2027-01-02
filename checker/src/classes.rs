@@ -7,6 +7,7 @@ use crate::evaluate::{Stop, variable};
 use crate::infer::function;
 use crate::numbers::ObligationKind;
 use crate::operators::boolean_type;
+use crate::ownership::Ownership;
 use crate::value::{Environment, Lazy, Location, Part, Value, ValueRef};
 use ast::{Binding, Calls, ExprId, ExprKind};
 use std::collections::HashSet;
@@ -408,12 +409,15 @@ impl<'a> Checker<'a> {
         for required in self.requirements(&constraint) {
             self.require_instance(required, span);
         }
+        if self.is_drop(constraint.class) {
+            self.check_drop(&instance, &constraint, span);
+        }
         let Some(initializer) = initializer else {
             return self.check_inherited(constraint, span);
         };
         // Otherwise, someone could say it about a type that contains something else.
         if id.file != PRELUDE && constraint.class == self.standard_class_id("Copy") {
-            self.report(DiagnosticKind::WrittenCopy, span);
+            self.report(Ownership::WrittenCopy, span);
             return;
         }
         let operations = self.operations(&constraint);
@@ -450,6 +454,10 @@ impl<'a> Checker<'a> {
             }
             return;
         };
+        // The contents are freed too, so this would do it twice.
+        if self.is_drop(constraint.class) {
+            return self.report(Ownership::InheritedDrop, span);
+        }
         let contents = self.contents(definition, arguments);
         let contents = self.or_report(contents, span);
         // A type function, such as `Box` for a class like `Monad`.

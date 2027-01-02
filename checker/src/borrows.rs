@@ -8,6 +8,7 @@ use crate::diagnostics::DiagnosticKind;
 use crate::elision::Elided;
 use crate::evaluate::Stop;
 use crate::infer::universe;
+use crate::ownership::Ownership;
 use crate::value::{Environment, Location, Value, ValueRef};
 use ast::{ExprId, ExprKind, NameKind, UnaryOp};
 use std::rc::Rc;
@@ -113,10 +114,7 @@ impl Checker<'_> {
             Some(Elided::Several) => true,
             _ => return,
         };
-        self.report(
-            DiagnosticKind::LifetimeNeeded { has_several },
-            self.span(id),
-        );
+        self.report(Ownership::LifetimeNeeded { has_several }, self.span(id));
     }
     /// The type of what a borrowed value looks at, or the type itself.
     pub(crate) fn behind(&mut self, ty: &ValueRef) -> ValueRef {

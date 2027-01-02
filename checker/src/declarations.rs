@@ -62,6 +62,8 @@ pub(crate) struct Context {
     /// The expressions that can run when the program does.
     pub(crate) roots: Vec<ExprId>,
     pub(crate) operator_functions: Vec<OperatorFunction>,
+    /// The types of values that patterns take apart, and whether that is `Type::new(...)`.
+    pub(crate) taken_apart: Vec<(ValueRef, bool, Span)>,
     /// Arrows to be worked out, which are `->` if nothing needs another one.
     pub(crate) open_calls: Vec<usize>,
     /// Which lifetimes met while comparing types, and the expression whose type was compared last.
@@ -327,7 +329,8 @@ impl<'a> Checker<'a> {
         }
     }
 
-    pub(crate) fn report(&mut self, kind: DiagnosticKind, span: Span) {
+    pub(crate) fn report(&mut self, kind: impl Into<DiagnosticKind>, span: Span) {
+        let kind = kind.into();
         if let Some(captured) = &mut self.context.captured {
             captured.push(kind);
             return;

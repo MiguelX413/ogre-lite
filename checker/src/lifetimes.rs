@@ -7,8 +7,8 @@
 
 use crate::constraints::Constrained;
 use crate::declarations::Checker;
-use crate::diagnostics::DiagnosticKind;
 use crate::elision::Elided;
+use crate::ownership::Ownership;
 use crate::value::{Environment, Location, Part, Value, ValueRef};
 use ast::{ExprId, ExprKind, UnaryOp};
 use resolver::Builtin;
@@ -285,7 +285,7 @@ impl Checker<'_> {
                 && self.types.get(&at).is_some_and(is_type)
                 && self.elided(at).is_none()
             {
-                let kind = DiagnosticKind::LifetimeNeeded { has_several: false };
+                let kind = Ownership::LifetimeNeeded { has_several: false };
                 self.report(kind, expression.span);
             }
         }
@@ -303,7 +303,7 @@ impl Checker<'_> {
         for result in results.into_inner() {
             let regions = self.regions(&result);
             if regions.into_iter().any(|region| !self.is_fixed(region)) {
-                let kind = DiagnosticKind::LifetimeNeeded { has_several: false };
+                let kind = Ownership::LifetimeNeeded { has_several: false };
                 return self.report(kind, self.span(initializer));
             }
         }
@@ -324,7 +324,7 @@ impl Checker<'_> {
             });
             let span = span.unwrap_or(root);
             if is_wrong && reported.insert((span.byte_start, span.byte_end)) {
-                self.report(DiagnosticKind::WrongLifetime, span);
+                self.report(Ownership::WrongLifetime, span);
             }
         }
     }

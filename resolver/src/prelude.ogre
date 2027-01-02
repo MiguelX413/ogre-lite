@@ -78,6 +78,10 @@ class Clone: $ -> $ := T => (clone: &T -> T);
 /// borrowed one. Products and sums have it if all their parts do.
 class Copy: (T: $) where T is Clone -> $ := _ => Unit;
 
+/// Types with something to do when a value is freed, such as closing a file. The action that `drop`
+/// returns runs right before that. The parts of the value are freed after it.
+class Drop: $ -> $ := T => (drop: &T -> IO(Unit));
+
 /// Types with `==`. `a != b` always means `!(a == b)`. Products and sums have it if all their
 /// parts do. They are equal if they have the same case and all their parts are equal.
 ///

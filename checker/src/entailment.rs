@@ -52,7 +52,10 @@ impl Checker<'_> {
         answer
     }
     /// The arguments that an instance gives its class, with an open type for each name.
-    fn open_instance(&mut self, instance: &Instance) -> Option<(Environment, Vec<ValueRef>)> {
+    pub(crate) fn open_instance(
+        &mut self,
+        instance: &Instance,
+    ) -> Option<(Environment, Vec<ValueRef>)> {
         let mut environment = Environment::default();
         for (name, _) in &instance.names {
             let choice = Lazy::Ready(self.unlisted_type());

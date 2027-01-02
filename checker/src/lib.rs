@@ -39,6 +39,7 @@ mod evaluate;
 mod examples;
 mod facts;
 pub use examples::{check_example, example_problems, problems_in_example};
+mod freeing;
 mod generics;
 mod infer;
 mod layouts;
@@ -50,6 +51,7 @@ mod names;
 mod numbers;
 mod operations;
 mod operators;
+mod ownership;
 mod patterns;
 mod positivity;
 mod problems;
@@ -65,6 +67,7 @@ mod widths;
 use ast::ExprId;
 pub use diagnostics::{Diagnostic, DiagnosticKind, Spelling};
 pub use names::{Member, NameInfo};
+pub use ownership::Ownership;
 use parser::ParsedFile;
 pub use problems::{Problem, problems};
 use resolver::{Resolution, prelude, resolve};
@@ -133,6 +136,8 @@ fn grow<T>(step: impl FnOnce() -> T) -> T {
     stacker::maybe_grow(64 * 1024, 1024 * 1024, step)
 }
 
+#[cfg(test)]
+mod freeing_tests;
 #[cfg(test)]
 mod lifetime_tests;
 #[cfg(test)]

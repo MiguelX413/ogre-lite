@@ -202,6 +202,29 @@ const double: Int -> Int := n => Int::clone(&n) + n;
 - Constants last forever: `&primes` can go anywhere. Values without a name, as in `&f(x)`, last until the
   end of the block or function around them.
 
+### Freeing values
+
+- A value is freed at the end of its block or function, unless it was given away. The newest one comes
+  first.
+  If only some branches of an `if` or `match` give it away, the others free it when they end.
+- A `type` with an instance of `Drop` can do something right before that, such as closing a file. `drop` looks
+  at the value and returns the action to run. After that, the parts of the value are freed.
+
+  ```ogre
+  const close_handle: U32 -> IO(Unit) := _ => IO::pure(());
+  type File := (handle: U32) × (name: Int);
+  instance Drop(File) := (
+      drop := file => close_handle(*file.handle)
+  );
+  ```
+- This also happens where pure code frees a value. `drop` runs by itself, so nobody can call it.
+- A value whose type has `Drop` can't be taken apart, neither by a pattern nor by giving away
+  `file.name`. Looking at its parts is fine, as in `&file.name`, and so is copying one.
+- What such a value borrows must still be there when it is freed. That also goes for functions and
+  actions that come from a call, since their types don't say what is in them.
+- An instance of `Drop` is for all values of a `type`, so it can't have conditions. The type can't have
+  `Copy` too.
+
 ## Constraints
 
 - `A where condition` is the type of the values of `A` for which the condition is true.

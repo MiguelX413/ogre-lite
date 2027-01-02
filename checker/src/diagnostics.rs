@@ -1,3 +1,4 @@
+use crate::ownership::Ownership;
 use std::fmt::{Display, Formatter};
 use syntax::{Lint, Severity, Span};
 
@@ -43,34 +44,6 @@ pub enum DiagnosticKind {
     RecursiveTypeNeeded,
     /// No use of a `∀` type could decide what its name stands for.
     UnusedQuantifier,
-    /// A value is used after it was given away.
-    UsedAgain {
-        name: String,
-    },
-    /// A function that has to have `->` gives away something that it only has once.
-    GivesAway {
-        name: String,
-        /// How the function starts, such as `x => …`.
-        function: String,
-    },
-    /// The same for an operator in parentheses, such as `(+)`.
-    OperatorGivesAway,
-    /// Something borrowed is used after the value was given away.
-    BorrowedGone {
-        name: String,
-    },
-    /// A borrowed value leaves the block or function that the value belongs to.
-    BorrowedTooLong {
-        /// This is `None` for a value without a name.
-        name: Option<String>,
-    },
-    /// A lifetime in the type of a function that its body doesn't keep to.
-    WrongLifetime,
-    /// An `&` in a type whose lifetime can't be left out.
-    LifetimeNeeded {
-        /// Whether more than one could fit. Otherwise there is none.
-        has_several: bool,
-    },
     /// A class whose kind isn't a function to `$`.
     ClassKind,
     /// A class requires itself, possibly through another one.
@@ -105,8 +78,6 @@ pub enum DiagnosticKind {
     NothingToInherit {
         ty: String,
     },
-    /// An instance of `Copy` with a value.
-    WrittenCopy,
     /// A class has an operator that no class can define.
     FixedOperator {
         name: String,
@@ -207,6 +178,7 @@ pub enum DiagnosticKind {
     TooManySteps,
     /// A lint, whose severity comes from the lint levels.
     Lint(Lint),
+    Ownership(Ownership),
 }
 
 impl DiagnosticKind {
@@ -241,23 +213,7 @@ impl DiagnosticKind {
             Self::ReservedCase => {
                 "a case can't be called `new`, since every `type` has that already"
             }
-            Self::OperatorGivesAway => {
-                "this gives its first argument away, so it needs `~>` after that"
-            }
-            Self::BorrowedTooLong { name: None } => {
-                "this borrows a value that doesn't last long enough"
-            }
-            Self::WrongLifetime => "this might not last as long as the type of the function says",
-            Self::LifetimeNeeded { has_several: true } => {
-                "several lifetimes could fit here, so this must name one, as in `Ref(a)(T)`"
-            }
-            Self::LifetimeNeeded { has_several: false } => {
-                "nothing says how long this lasts, so it must name a lifetime, as in `Ref(a)(T)`"
-            }
             Self::RepeatedPart => "another part already has this name",
-            Self::WrittenCopy => {
-                "only a `type` can have `Copy`, without a value, as in `instance Copy(Type);`"
-            }
             Self::DivisionByZero => "this divides by zero",
             Self::MaybeDivisionByZero => "this could divide by zero",
             Self::FalseClaim => "this claim is false",
@@ -274,10 +230,6 @@ impl DiagnosticKind {
             | Self::ExpectedAction { .. }
             | Self::ParameterTypeNeeded { ty: Some(_) }
             | Self::NotAFunction { .. }
-            | Self::UsedAgain { .. }
-            | Self::BorrowedGone { .. }
-            | Self::BorrowedTooLong { name: Some(_) }
-            | Self::GivesAway { .. }
             | Self::NumberOutOfRange { .. }
             | Self::MaybeOutOfRange { .. }
             | Self::NotConvertible { .. }
@@ -300,6 +252,7 @@ impl DiagnosticKind {
             | Self::NoSuchMember { .. }
             | Self::RunTimeValue { .. }
             | Self::OpenLayout { .. }
+            | Self::Ownership(_)
             | Self::Lint(_) => return None,
         };
         Some(message)
@@ -355,26 +308,18 @@ impl DiagnosticKind {
     }
 }
 
+impl From<Ownership> for DiagnosticKind {
+    fn from(problem: Ownership) -> Self {
+        Self::Ownership(problem)
+    }
+}
+
 impl Display for DiagnosticKind {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Ownership(problem) => problem.fmt(f),
             Self::Mismatch { expected, found } => {
                 write!(f, "expected `{expected}`, found `{found}`")
-            }
-            Self::UsedAgain { name } => {
-                write!(f, "`{name}` was already given away")
-            }
-            Self::BorrowedGone { name } => {
-                write!(f, "this borrows `{name}`, which was already given away")
-            }
-            Self::BorrowedTooLong { name: Some(name) } => {
-                write!(f, "this borrows `{name}`, which doesn't last long enough")
-            }
-            Self::GivesAway { name, function } => {
-                write!(
-                    f,
-                    "this gives away `{name}`, so the type of `{function}` needs `~>`"
-                )
             }
             Self::ExpectedType { found } => {
                 write!(f, "expected a type, found a value of type `{found}`")

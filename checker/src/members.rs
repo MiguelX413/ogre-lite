@@ -1,13 +1,14 @@
 //! Finds what the names and positions after `.` and `::` refer to.
 
 use crate::borrows::borrowed_if;
-use crate::classes::Constraint;
+use crate::classes::{Constraint, DeclarationId};
 use crate::conversions::Conversion;
 use crate::declarations::Checker;
 use crate::diagnostics::DiagnosticKind;
 use crate::entailment::Answer;
 use crate::evaluate::Stop;
 use crate::infer::function;
+use crate::ownership::Ownership;
 use crate::value::{NewType, Part, Value, ValueRef};
 use ast::{ExprId, ExprKind, MemberKind, MemberName};
 use std::rc::Rc;
@@ -260,8 +261,15 @@ impl Checker<'_> {
         };
         self.refer(self.at(id), operation.origin);
         self.note_supplier(id, &constraint);
+        self.check_operation(constraint.class, span);
         self.require_instance(constraint, span);
         Some(operation.ty)
+    }
+    /// Only the compiler calls `drop`, since it would run twice otherwise.
+    fn check_operation(&mut self, class: DeclarationId, span: Span) {
+        if self.is_drop(class) {
+            self.report(Ownership::CalledDrop, span);
+        }
     }
     /// An operation of a class.
     pub(crate) fn operation(
@@ -310,6 +318,7 @@ impl Checker<'_> {
         let (constraint, answer, operation) = found.pop()?;
         self.refer(self.at(id), operation.origin);
         self.note_supplier(id, &constraint);
+        self.check_operation(constraint.class, span);
         if answer == Answer::Later {
             self.note_later(span);
         } else {
